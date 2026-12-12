@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import {Search} from 'lucide-react';
 import {toast} from 'sonner';
@@ -8,8 +8,9 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
+import {ADMIN_PAGE_SIZE} from '@/components/common/admin/constants';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import type {AdminUser} from '@/lib/services/auth';
 import {toErrorMessage} from '@/lib/services/core';
@@ -20,22 +21,31 @@ import {UserInventoryDialog} from './UserInventoryDialog';
 import {UserPasswordDialog} from './UserPasswordDialog';
 import {UserRow} from './UserRow';
 import {UserWalletDialog} from './UserWalletDialog';
-import {PAGE_SIZE, STATUS_FILTERS, statusParams, type StatusFilter} from './constants';
+import {STATUS_FILTERS, statusParams, type StatusFilter} from './constants';
 
 /**
  * 用户管理: 搜索、状态筛选, 编辑资料、修改密码、封禁、停用, 调整钱包和背包
  * 可从可疑名单带 ?keyword= 跳转过来
  */
 export function UsersMain() {
-  const {user: me} = useAuth();
-  const isAdmin = !!me?.is_admin;
   const searchParams = useSearchParams();
-  const [keywordInput, setKeywordInput] = useState(searchParams.get('keyword') ?? '');
-  const [keyword, setKeyword] = useState(keywordInput.trim());
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<{ total: number; users: AdminUser[] } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    user: me,
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      ({current: page, keyword: kw}) =>
+        services.authAdmin.listUsers({current: page, size: ADMIN_PAGE_SIZE, keyword: kw || undefined, ...statusParams(status)}),
+      [status],
+      searchParams.get('keyword') ?? '',
+  );
 
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [password, setPassword] = useState<AdminUser | null>(null);
@@ -43,30 +53,6 @@ export function UsersMain() {
   const [disabling, setDisabling] = useState<AdminUser | null>(null);
   const [wallet, setWallet] = useState<AdminUser | null>(null);
   const [inventory, setInventory] = useState<AdminUser | null>(null);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(await services.authAdmin.listUsers({current, size: PAGE_SIZE, keyword: keyword || undefined, ...statusParams(status)}));
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   const runAction = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -153,7 +139,7 @@ export function UsersMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <EditUserDialog user={editing} onClose={() => setEditing(null)} onSaved={load} />
       <UserPasswordDialog user={password} onClose={() => setPassword(null)} />

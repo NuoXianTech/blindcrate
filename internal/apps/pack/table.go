@@ -205,3 +205,37 @@ func (t *Table[M, R]) entry(r *Run, req *R) *Entry {
 	}
 	return e
 }
+
+// OrderBy 按指定排序读取全部行, 用于 Table.Query
+func OrderBy(order string) func(*gorm.DB) *gorm.DB {
+	return func(tx *gorm.DB) *gorm.DB { return tx.Order(order) }
+}
+
+// FindBy 按单个字段查找已有的一行写入 current, 用于 Table.Find; unscoped 为 true 时包含已软删除的行
+func FindBy[M, R any](column string, value func(*R) any, unscoped bool) func(tx *gorm.DB, req *R, current *M) (bool, error) {
+	return func(tx *gorm.DB, req *R, current *M) (bool, error) {
+		if unscoped {
+			tx = tx.Unscoped()
+		}
+		res := tx.Where(column+" = ?", value(req)).Limit(1).Find(current)
+		return res.RowsAffected > 0, res.Error
+	}
+}
+
+// FindByCode 按 code 字段查找已有的一行写入 current, 用于 Table.Find; unscoped 为 true 时包含已软删除的行
+func FindByCode[M, R any](code func(*R) string, unscoped bool) func(tx *gorm.DB, req *R, current *M) (bool, error) {
+	return FindBy[M, R]("code", func(req *R) any { return code(req) }, unscoped)
+}
+
+// SaveApplied 通用的 Table.Save 实现: current 为 nil 时新建空模型, 调用 apply 填充并校验后保存
+func SaveApplied[M, R any](apply func(tx *gorm.DB, target *M, req *R) error) func(tx *gorm.DB, r *Run, current *M, req *R) error {
+	return func(tx *gorm.DB, _ *Run, current *M, req *R) error {
+		if current == nil {
+			current = new(M)
+		}
+		if err := apply(tx, current, req); err != nil {
+			return err
+		}
+		return tx.Save(current).Error
+	}
+}

@@ -25,10 +25,11 @@
 package bot
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 )
 
 func TestValidateName(t *testing.T) {
@@ -67,8 +68,7 @@ func TestValidate(t *testing.T) {
 	for _, c := range cases {
 		p := valid()
 		c.modify(&p)
-		var invalid *InvalidError
-		if err := Validate(nil, &p); !errors.As(err, &invalid) || invalid.Reason != c.want {
+		if err := Validate(nil, &p); fault.KindOf(err) != fault.KindInvalid || err.Error() != c.want {
 			t.Errorf("%s: got %v, want %s", c.name, err, c.want)
 		}
 	}

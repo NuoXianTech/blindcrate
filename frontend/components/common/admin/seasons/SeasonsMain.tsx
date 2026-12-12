@@ -1,36 +1,50 @@
 'use client';
 
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
+import {ADMIN_PAGE_SIZE} from '@/components/common/admin/constants';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
 import type {Tier} from '@/lib/services/ranked';
-import type {ListSeasonsData, Season} from '@/lib/services/season';
+import type {Season} from '@/lib/services/season';
 import {SeasonActionDialog, type SeasonAction} from './SeasonActionDialog';
 import {SeasonDialog, type SeasonOptions} from './SeasonDialog';
 import {SeasonRow} from './SeasonRow';
-import {PAGE_SIZE, STATUS_FILTERS, type StatusFilter} from './constants';
+import {STATUS_FILTERS, type StatusFilter} from './constants';
 
 /**
  * 赛季管理: 搜索和状态筛选, 新建、编辑、提前结束、删除
  */
 export function SeasonsMain() {
-  const {user: me} = useAuth();
-  const isAdmin = !!me?.is_admin;
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListSeasonsData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    isAdmin,
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      ({current: page, keyword: kw}) =>
+        services.seasonAdmin.listSeasons({
+          current: page,
+          size: ADMIN_PAGE_SIZE,
+          keyword: kw || undefined,
+          status: status === 'all' ? undefined : status,
+        }),
+      [status],
+  );
 
   const catalog = useAdminCatalog();
   const [tiers, setTiers] = useState<Tier[] | null>(null);
@@ -38,31 +52,6 @@ export function SeasonsMain() {
   // null: 关闭; "new": 新建; 赛季: 编辑
   const [editing, setEditing] = useState<Season | 'new' | null>(null);
   const [acting, setActing] = useState<{ season: Season; action: SeasonAction } | null>(null);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.seasonAdmin.listSeasons({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            status: status === 'all' ? undefined : status,
-          }),
-      );
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
 
   // 段位只在编辑奖励时用到, 挂载时拉取一次
   useEffect(() => {
@@ -78,12 +67,6 @@ export function SeasonsMain() {
     tiers: tiers ?? [],
     loaded: catalog.loaded && tiers !== null,
   }), [catalog.items, catalog.currencies, catalog.loaded, tiers]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -160,7 +143,7 @@ export function SeasonsMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <SeasonDialog season={editing} options={options} onClose={() => setEditing(null)} onSaved={load} />
       <SeasonActionDialog target={acting} onClose={() => setActing(null)} onSaved={load} />

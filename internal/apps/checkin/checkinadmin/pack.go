@@ -30,6 +30,7 @@ import (
 	"strconv"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/checkin"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/pack"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"gorm.io/gorm"
@@ -51,16 +52,13 @@ func init() {
 	// 签到奖励按天对应; 新增的天数需要与已有的连续, 包中按天排列时依次导入即可
 	pack.RegisterTable(pack.Table[checkin.Day, DayPack]{
 		Code: PackCheckinDays, Label: "签到奖励", Hint: "按天对应; 包中没有的天数保留", Order: OrderCheckinDays,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("day") },
+		Query: pack.OrderBy("day"),
 		Pack: func(d *checkin.Day, _ func(string) string) DayPack {
 			return DayPack{Day: d.Day, Reward: d.Reward}
 		},
 		Key:  func(req *DayPack) string { return strconv.Itoa(int(req.Day)) },
 		Name: func(req *DayPack) string { return fmt.Sprintf("第 %d 天", req.Day) },
-		Find: func(tx *gorm.DB, req *DayPack, current *checkin.Day) (bool, error) {
-			err := tx.Where("day = ?", req.Day).Limit(1).Find(current).Error
-			return current.Day != 0, err
-		},
+		Find: pack.FindBy[checkin.Day]("day", func(req *DayPack) any { return req.Day }, false),
 		// 先锁整张表再锁这一天, 与后台整体保存的顺序相同
 		Save: func(tx *gorm.DB, _ *pack.Run, current *checkin.Day, req *DayPack) error {
 			if err := lockDays(tx); err != nil {
@@ -71,7 +69,7 @@ func init() {
 				if err := lockDay(tx, target, req.Day); err != nil {
 					if errors.Is(err, gorm.ErrRecordNotFound) {
 						// 比较之后被后台删掉了
-						return &checkin.InvalidError{Reason: fmt.Sprintf(checkin.DayGap, req.Day)}
+						return fault.Invalid(checkin.DayGap, req.Day)
 					}
 					return err
 				}
@@ -81,7 +79,7 @@ func init() {
 					return err
 				}
 				if before != int64(req.Day-1) {
-					return &checkin.InvalidError{Reason: fmt.Sprintf(checkin.DayGap, req.Day)}
+					return fault.Invalid(checkin.DayGap, req.Day)
 				}
 				target = &checkin.Day{Day: req.Day}
 			}

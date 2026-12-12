@@ -36,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/storage"
@@ -107,13 +108,13 @@ func MaxSize(ctx context.Context) (int64, error) {
 func CheckPurpose(ctx context.Context, purpose string, isAdmin bool) error {
 	spec, ok := purposes[purpose]
 	if !ok {
-		return &InvalidError{Reason: PurposeInvalid}
+		return fault.Invalid(PurposeInvalid)
 	}
 	if isAdmin {
 		return nil
 	}
 	if spec.adminOnly {
-		return &ForbiddenError{Reason: AdminRequired}
+		return fault.Forbidden(AdminRequired)
 	}
 	if purpose == PurposeAvatar {
 		cfg, err := settings.Upload.Get(ctx)
@@ -121,7 +122,7 @@ func CheckPurpose(ctx context.Context, purpose string, isAdmin bool) error {
 			return err
 		}
 		if !cfg.AvatarEnabled {
-			return &ForbiddenError{Reason: AvatarDisabled}
+			return fault.Forbidden(AvatarDisabled)
 		}
 	}
 	return nil
@@ -245,10 +246,10 @@ func prepare(ctx context.Context, req *SaveRequest) (*processed, error) {
 		return nil, err
 	}
 	if len(req.Data) == 0 {
-		return nil, &InvalidError{Reason: FileRequired}
+		return nil, fault.Invalid(FileRequired)
 	}
 	if int64(len(req.Data)) > int64(cfg.MaxSizeKB)<<10 {
-		return nil, &InvalidError{Reason: fmt.Sprintf(FileTooLarge, cfg.MaxSizeKB)}
+		return nil, fault.Invalid(FileTooLarge, cfg.MaxSizeKB)
 	}
 	if err := checkFormat(cfg, http.DetectContentType(req.Data)); err != nil {
 		return nil, err
@@ -278,9 +279,9 @@ func checkFormat(cfg *settings.UploadSettings, contentType string) error {
 		names = append(names, f.name)
 	}
 	if len(names) == 0 {
-		return &InvalidError{Reason: FormatDisabled}
+		return fault.Invalid(FormatDisabled)
 	}
-	return &InvalidError{Reason: fmt.Sprintf(FormatNotAllowed, strings.Join(names, "、"))}
+	return fault.Invalid(FormatNotAllowed, strings.Join(names, "、"))
 }
 
 // lockKey 在事务中按存储 key 加咨询锁, 事务结束时释放

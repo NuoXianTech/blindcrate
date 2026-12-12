@@ -1,9 +1,6 @@
 import type {AdminUser, ListUsersParams} from '@/lib/services/auth';
 import {ROUTES} from '@/lib/access';
 
-/** 用户列表每页条数 */
-export const PAGE_SIZE = 20;
-
 /** 用户状态筛选 */
 export type StatusFilter = 'all' | 'admin' | 'banned' | 'disabled';
 

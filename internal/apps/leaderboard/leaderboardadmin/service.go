@@ -26,53 +26,30 @@ package leaderboardadmin
 
 import (
 	"context"
-	"errors"
 	"strings"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
-	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/leaderboard"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // QueryLeaderboards 获取榜单列表, 按排序值排列
 func QueryLeaderboards(ctx context.Context, req *ListLeaderboardsRequest) (int64, []leaderboard.Board, error) {
-	offset := (req.Current - 1) * req.Size
-
-	query := db.DB(ctx).Model(&leaderboard.Board{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("code ILIKE ? OR name ILIKE ?", keyword, keyword)
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&leaderboard.Board{}), req.Keyword, "code", "name")
 	if req.IsEnabled != nil {
 		query = query.Where("is_enabled = ?", *req.IsEnabled)
 	}
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
-	}
-
-	boards := []leaderboard.Board{}
-	if err := query.Order("sort_order, id").Offset(offset).Limit(req.Size).Find(&boards).Error; err != nil {
-		return 0, nil, err
-	}
-	return total, boards, nil
+	return db.Paginate[leaderboard.Board](query, req.Current, req.Size, "sort_order, id")
 }
 
 // doCreateLeaderboard 新建榜单
 func doCreateLeaderboard(ctx context.Context, req *LeaderboardRequest) (*leaderboard.Board, error) {
 	target := &leaderboard.Board{}
-	tx := db.DB(ctx)
-	if err := ApplyLeaderboard(tx, target, req); err != nil {
+	if err := ApplyLeaderboard(db.DB(ctx), target, req); err != nil {
 		return nil, err
 	}
-	if err := tx.Create(target).Error; err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, fault.Conflict(leaderboard.CodeTaken)
-		}
+	if err := admin.Create(ctx, target, leaderboard.CodeTaken); err != nil {
 		return nil, err
 	}
 	return target, nil
@@ -82,57 +59,19 @@ func doCreateLeaderboard(ctx context.Context, req *LeaderboardRequest) (*leaderb
 //
 // 修改后缓存的前 N 名随即失效。
 func doUpdateLeaderboard(ctx context.Context, boardID uint64, req *LeaderboardRequest) (*leaderboard.Board, map[string]interface{}, error) {
-	var (
-		target  leaderboard.Board
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockLeaderboard(tx, &target, boardID); err != nil {
-			return err
-		}
-		old := target
-		if err := ApplyLeaderboard(tx, &target, req); err != nil {
-			return err
-		}
-		changes = audit.Changes(leaderboardFields(&old), leaderboardFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, nil, fault.Conflict(leaderboard.CodeTaken)
-		}
-		return nil, nil, err
-	}
-	return &target, changes, nil
+	return admin.Update(ctx, boardID, leaderboard.BoardNotFound, leaderboard.CodeTaken, func(tx *gorm.DB, target *leaderboard.Board) error {
+		return ApplyLeaderboard(tx, target, req)
+	}, leaderboardFields)
 }
 
 // doDeleteLeaderboard 删除榜单, 统计数据不受影响
 func doDeleteLeaderboard(ctx context.Context, boardID uint64) (*leaderboard.Board, error) {
-	var target leaderboard.Board
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockLeaderboard(tx, &target, boardID); err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
+	return admin.Delete[leaderboard.Board](ctx, boardID, leaderboard.BoardNotFound, nil)
 }
 
 // LockLeaderboard 锁定榜单, 防止并发修改和删除互相覆盖
 func LockLeaderboard(tx *gorm.DB, target *leaderboard.Board, boardID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), boardID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(leaderboard.BoardNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, boardID, leaderboard.BoardNotFound)
 }
 
 // ApplyLeaderboard 写入榜单字段并校验

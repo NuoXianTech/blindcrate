@@ -37,8 +37,6 @@ import (
 
 // QueryUsersList 获取用户列表
 func QueryUsersList(ctx context.Context, req *ListUsersRequest) (int64, []auth.User, error) {
-	offset := (req.Current - 1) * req.Size
-
 	query := db.DB(ctx).Model(&auth.User{})
 	if req.Keyword != "" {
 		keyword := db.EscapeLike(strings.ToLower(req.Keyword)) + "%"
@@ -57,18 +55,7 @@ func QueryUsersList(ctx context.Context, req *ListUsersRequest) (int64, []auth.U
 			query = query.Where("banned_until IS NULL OR banned_until <= ?", time.Now())
 		}
 	}
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
-	}
-
-	users := []auth.User{}
-	if err := query.Order("id DESC").Offset(offset).Limit(req.Size).Find(&users).Error; err != nil {
-		return 0, nil, err
-	}
-
-	return total, users, nil
+	return db.Paginate[auth.User](query, req.Current, req.Size, "id DESC")
 }
 
 // updateOtherUser 管理员修改其他用户的字段, 不允许操作自己

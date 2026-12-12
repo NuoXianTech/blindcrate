@@ -1,39 +1,58 @@
 'use client';
 
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
+import {
+  ADMIN_PAGE_SIZE,
+  ENABLED_STATUS_FILTERS,
+  statusToEnabled,
+  type StatusFilter,
+} from '@/components/common/admin/constants';
 import {scopeOptions} from '@/components/common/admin/editors';
-import {useAuth} from '@/components/common/auth';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
-import type {AdminMission, ListMissionsData, MissionCycle, MissionOptions} from '@/lib/services/mission';
+import type {AdminMission, MissionCycle, MissionOptions} from '@/lib/services/mission';
 import type {AdminVenue} from '@/lib/services/venue';
-import {DeleteMissionDialog} from './DeleteMissionDialog';
 import {MissionDialog, type MissionFormOptions, type MissionTarget} from './MissionDialog';
 import {MissionRow} from './MissionRow';
-import {ALL, PAGE_SIZE, STATUS_FILTERS, VENUE_LIMIT, toRequest, type StatusFilter} from './constants';
+import {ALL, VENUE_LIMIT, toRequest} from './constants';
 
 /**
  * 任务管理: 搜索、按周期和启用状态筛选, 新建、编辑、复制、启停、删除
  */
 export function MissionsMain() {
-  const {user: me} = useAuth();
-  const isAdmin = !!me?.is_admin;
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [cycle, setCycle] = useState(ALL);
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListMissionsData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    isAdmin,
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      ({current: page, keyword: kw}) =>
+        services.missionAdmin.listMissions({
+          current: page,
+          size: ADMIN_PAGE_SIZE,
+          keyword: kw || undefined,
+          cycle: cycle === ALL ? undefined : cycle as MissionCycle,
+          is_enabled: statusToEnabled(status),
+        }),
+      [cycle, status],
+  );
 
   const catalog = useAdminCatalog();
   const [choices, setChoices] = useState<MissionOptions | null>(null);
@@ -42,32 +61,6 @@ export function MissionsMain() {
 
   const [editing, setEditing] = useState<MissionTarget | null>(null);
   const [deleting, setDeleting] = useState<AdminMission | null>(null);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.missionAdmin.listMissions({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            cycle: cycle === ALL ? undefined : cycle as MissionCycle,
-            is_enabled: status === 'all' ? undefined : status === 'enabled',
-          }),
-      );
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, cycle, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
 
   // 周期、指标、条件类型和地图在列表和编辑时都要用到, 挂载时拉取一次
   useEffect(() => {
@@ -94,12 +87,6 @@ export function MissionsMain() {
     scopes: scopeOptions(venues ?? []),
     loaded: catalog.loaded && choices !== null && types !== null && venues !== null,
   }), [catalog.items, catalog.currencies, catalog.loaded, choices, types, venues]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (mission: AdminMission) => {
@@ -165,7 +152,7 @@ export function MissionsMain() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {STATUS_FILTERS.map((f) => (
+            {ENABLED_STATUS_FILTERS.map((f) => (
               <SelectItem key={f.value} value={f.value}>
                 {f.label}
               </SelectItem>
@@ -214,10 +201,22 @@ export function MissionsMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <MissionDialog target={editing} options={options} onClose={() => setEditing(null)} onSaved={load} />
-      <DeleteMissionDialog mission={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`删除后玩家看不到这个任务, 已领取的奖励不收回。代码 ${deleting?.code ?? ''} 之后也不能再用。只是暂时不想开放的话, 停用即可。`}
+        confirmLabel="删除"
+        onConfirm={async () => {
+          if (!deleting) return;
+          await services.missionAdmin.deleteMission(deleting.id);
+          toast.success(`已删除 ${deleting.name}`);
+          load();
+        }}
+      />
     </div>
   );
 }

@@ -33,7 +33,7 @@ import (
 func init() {
 	pack.RegisterTable(pack.Table[leaderboard.Board, LeaderboardRequest]{
 		Code: pack.PackLeaderboards, Label: "榜单", Hint: "按代码对应", Order: pack.OrderLeaderboards,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order, id") },
+		Query: pack.OrderBy("sort_order, id"),
 		Pack: func(b *leaderboard.Board, _ func(string) string) LeaderboardRequest {
 			return LeaderboardRequest{
 				Code:        b.Code,
@@ -57,20 +57,8 @@ func init() {
 				req.Scope = pack.RenameScope(req.Scope, old, next)
 			}
 		},
-		Find: func(tx *gorm.DB, req *LeaderboardRequest, current *leaderboard.Board) (bool, error) {
-			err := tx.Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Find: pack.FindByCode[leaderboard.Board](func(req *LeaderboardRequest) string { return req.Code }, false),
 		Lock: func(tx *gorm.DB, current *leaderboard.Board) error { return LockLeaderboard(tx, current, current.ID) },
-		Save: func(tx *gorm.DB, _ *pack.Run, current *leaderboard.Board, req *LeaderboardRequest) error {
-			target := current
-			if target == nil {
-				target = &leaderboard.Board{}
-			}
-			if err := ApplyLeaderboard(tx, target, req); err != nil {
-				return err
-			}
-			return tx.Save(target).Error
-		},
+		Save: pack.SaveApplied(ApplyLeaderboard),
 	})
 }

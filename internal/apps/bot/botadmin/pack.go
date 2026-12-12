@@ -40,58 +40,38 @@ func init() {
 	// 风格按代码对应; 同代码的风格已删除时只能改名导入
 	pack.RegisterTable(pack.Table[bot.Persona, PersonaRequest]{
 		Code: bot.PackPersonas, Label: "人机风格", Hint: "按代码对应", Order: OrderBotPersonas,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("id") },
+		Query: pack.OrderBy("id"),
 		Pack: func(p *bot.Persona, _ func(string) string) PersonaRequest {
 			return PersonaRequest{Code: p.Code, Name: p.Name, Description: p.Description, Strategy: p.Strategy, Params: p.Params}
 		},
 		Key:    func(req *PersonaRequest) string { return req.Code },
 		Name:   func(req *PersonaRequest) string { return req.Name },
 		Taken:  bot.CodeTaken,
-		Rename: func(req *PersonaRequest, code string) { req.Code = code },
-		Find: func(tx *gorm.DB, req *PersonaRequest, current *bot.Persona) (bool, error) {
-			err := tx.Unscoped().Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Rename:  func(req *PersonaRequest, code string) { req.Code = code },
+		Find:    pack.FindByCode[bot.Persona](func(req *PersonaRequest) string { return req.Code }, true),
 		Deleted: func(p *bot.Persona) bool { return p.DeletedAt.Valid },
 		Lock:    func(tx *gorm.DB, current *bot.Persona) error { return LockPersona(tx, current, current.ID) },
-		Save: func(tx *gorm.DB, _ *pack.Run, current *bot.Persona, req *PersonaRequest) error {
-			target := current
-			if target == nil {
-				target = &bot.Persona{}
-			}
+		Save: pack.SaveApplied(func(tx *gorm.DB, target *bot.Persona, req *PersonaRequest) error {
 			ApplyPersona(target, req)
-			if err := bot.Validate(tx, target); err != nil {
-				return err
-			}
-			return tx.Save(target).Error
-		},
+			return bot.Validate(tx, target)
+		}),
 	})
 
 	// 昵称按昵称对应
 	pack.RegisterTable(pack.Table[bot.Name, NameRequest]{
 		Code: bot.PackNames, Label: "人机昵称", Hint: "按昵称对应", Order: OrderBotNames,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("id") },
+		Query: pack.OrderBy("id"),
 		Pack: func(n *bot.Name, _ func(string) string) NameRequest {
 			return NameRequest{Name: n.Name, IsEnabled: n.IsEnabled}
 		},
 		Key:   func(req *NameRequest) string { return req.Name },
 		Name:  func(req *NameRequest) string { return req.Name },
 		Taken: bot.NameTaken,
-		Find: func(tx *gorm.DB, req *NameRequest, current *bot.Name) (bool, error) {
-			err := tx.Where("name = ?", req.Name).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
-		Lock: func(tx *gorm.DB, current *bot.Name) error { return LockName(tx, current, current.ID) },
-		Save: func(tx *gorm.DB, _ *pack.Run, current *bot.Name, req *NameRequest) error {
-			target := current
-			if target == nil {
-				target = &bot.Name{}
-			}
+		Find:  pack.FindBy[bot.Name]("name", func(req *NameRequest) any { return req.Name }, false),
+		Lock:  func(tx *gorm.DB, current *bot.Name) error { return LockName(tx, current, current.ID) },
+		Save: pack.SaveApplied(func(_ *gorm.DB, target *bot.Name, req *NameRequest) error {
 			ApplyName(target, req)
-			if err := bot.ValidateName(target.Name); err != nil {
-				return err
-			}
-			return tx.Save(target).Error
-		},
+			return bot.ValidateName(target.Name)
+		}),
 	})
 }

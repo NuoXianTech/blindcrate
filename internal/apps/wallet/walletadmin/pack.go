@@ -43,7 +43,7 @@ type CurrencyPack struct {
 func init() {
 	pack.RegisterTable(pack.Table[wallet.Currency, CurrencyPack]{
 		Code: pack.PackCurrencies, Label: "货币", Hint: "按代码对应", Order: pack.OrderCurrencies,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order, code") },
+		Query: pack.OrderBy("sort_order, code"),
 		Pack: func(c *wallet.Currency, _ func(string) string) CurrencyPack {
 			return CurrencyPack{Code: c.Code, CurrencyRequest: CurrencyRequest{
 				Name:      c.Name,
@@ -55,10 +55,7 @@ func init() {
 		Key:   func(req *CurrencyPack) string { return req.Code },
 		Name:  func(req *CurrencyPack) string { return req.Name },
 		Taken: wallet.CurrencyTaken,
-		Find: func(tx *gorm.DB, req *CurrencyPack, current *wallet.Currency) (bool, error) {
-			err := tx.Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.Code != "", err
-		},
+		Find:  pack.FindByCode[wallet.Currency](func(req *CurrencyPack) string { return req.Code }, false),
 		Lock: func(tx *gorm.DB, current *wallet.Currency) error {
 			if err := current.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), current.Code); err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {

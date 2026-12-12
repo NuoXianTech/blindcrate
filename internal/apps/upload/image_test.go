@@ -27,12 +27,13 @@ package upload
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"testing"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 )
 
 // encode 生成一张 w×h 的测试图片, alpha 为 true 时左上角透明
@@ -109,12 +110,11 @@ func TestProcess(t *testing.T) {
 }
 
 func TestProcessInvalid(t *testing.T) {
-	var invalid *InvalidError
-	if _, err := process([]byte("not an image"), purposeSpec{maxSide: 512}); !errors.As(err, &invalid) {
+	if _, err := process([]byte("not an image"), purposeSpec{maxSide: 512}); fault.KindOf(err) != fault.KindInvalid {
 		t.Errorf("garbage: got %v", err)
 	}
 	truncated := encode(t, 100, 100, "png", false)
-	if _, err := process(truncated[:len(truncated)/2], purposeSpec{maxSide: 512}); !errors.As(err, &invalid) {
+	if _, err := process(truncated[:len(truncated)/2], purposeSpec{maxSide: 512}); fault.KindOf(err) != fault.KindInvalid {
 		t.Errorf("truncated: got %v", err)
 	}
 }

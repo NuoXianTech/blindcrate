@@ -26,29 +26,22 @@ package seasonadmin
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"strings"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // QuerySeasons 获取赛季列表, 按开始时间从晚到早排列
 func QuerySeasons(ctx context.Context, req *ListSeasonsRequest) (int64, []season.View, error) {
-	offset := (req.Current - 1) * req.Size
 	now := time.Now()
-
-	query := db.DB(ctx).Model(&season.Season{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("code ILIKE ? OR name ILIKE ?", keyword, keyword)
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&season.Season{}), req.Keyword, "code", "name")
 	// 与 season.Season.StatusAt 一致
 	switch req.Status {
 	case season.StatusUpcoming:
@@ -61,13 +54,8 @@ func QuerySeasons(ctx context.Context, req *ListSeasonsRequest) (int64, []season
 		query = query.Where("settled_at IS NOT NULL")
 	}
 
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
-	}
-
-	var seasons []season.Season
-	if err := query.Order("starts_at DESC, id DESC").Offset(offset).Limit(req.Size).Find(&seasons).Error; err != nil {
+	total, seasons, err := db.Paginate[season.Season](query, req.Current, req.Size, "starts_at DESC, id DESC")
+	if err != nil {
 		return 0, nil, err
 	}
 	views := make([]season.View, len(seasons))
@@ -215,20 +203,12 @@ func updateSeason(tx *gorm.DB, target *season.Season, req *SeasonRequest, now ti
 
 // doDeleteSeason 删除未开始的赛季
 func doDeleteSeason(ctx context.Context, seasonID uint64) (*season.Season, error) {
-	var target season.Season
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockSeason(tx, &target, seasonID); err != nil {
-			return err
-		}
+	return admin.Delete(ctx, seasonID, season.SeasonNotFound, func(_ *gorm.DB, target *season.Season) error {
 		if target.StatusAt(time.Now()) != season.StatusUpcoming {
 			return fault.Conflict(season.DeleteStarted)
 		}
-		return tx.Delete(&target).Error
+		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
 }
 
 // doEndSeason 提前结束进行中的赛季, 结束时间改为当前时间, 返回结束后的赛季和修改的字段
@@ -259,13 +239,7 @@ func doEndSeason(ctx context.Context, seasonID uint64) (*season.View, map[string
 
 // lockSeason 锁定赛季, 防止并发修改、删除和结束互相覆盖
 func lockSeason(tx *gorm.DB, target *season.Season, seasonID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), seasonID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(season.SeasonNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, seasonID, season.SeasonNotFound)
 }
 
 // seasonFields 赛季可修改的字段, 用于操作日志; 时间统一为 UTC 的 RFC3339 格式, 便于比较

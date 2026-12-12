@@ -154,8 +154,7 @@ func TestReadPackInvalid(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, err := pack.ReadPack(buildPack(t, c.files))
-		var packErr *pack.PackError
-		if !errors.As(err, &packErr) || err.Error() != c.want {
+		if fault.KindOf(err) != fault.KindInvalid || err.Error() != c.want {
 			t.Errorf("%s: err = %v, want %q", c.name, err, c.want)
 		}
 	}

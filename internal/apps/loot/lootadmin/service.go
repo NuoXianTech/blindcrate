@@ -33,7 +33,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
@@ -41,7 +41,6 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // lootPoolCodePattern 掉落池代码, 小写字母、数字和下划线
@@ -60,11 +59,7 @@ type LootPoolListItem struct {
 func QueryLootPools(ctx context.Context, req *ListLootPoolsRequest) (int64, []LootPoolListItem, error) {
 	offset := (req.Current - 1) * req.Size
 
-	query := db.DB(ctx).Model(&loot.Pool{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("code ILIKE ? OR name ILIKE ?", keyword, keyword)
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&loot.Pool{}), req.Keyword, "code", "name")
 	if req.IsEnabled != nil {
 		query = query.Where("is_enabled = ?", *req.IsEnabled)
 	}
@@ -89,10 +84,7 @@ func doCreateLootPool(ctx context.Context, req *LootPoolRequest) (*loot.Pool, er
 	if err := ApplyLootPool(target, req); err != nil {
 		return nil, err
 	}
-	if err := db.DB(ctx).Create(target).Error; err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, fault.Conflict(loot.PoolCodeTaken)
-		}
+	if err := admin.Create(ctx, target, loot.PoolCodeTaken); err != nil {
 		return nil, err
 	}
 	return target, nil
@@ -102,54 +94,20 @@ func doCreateLootPool(ctx context.Context, req *LootPoolRequest) (*loot.Pool, er
 //
 // 修改代码后, 仍使用旧代码的玩法会找不到掉落池。
 func doUpdateLootPool(ctx context.Context, poolID uint64, req *LootPoolRequest) (*loot.Pool, map[string]interface{}, error) {
-	var (
-		target  loot.Pool
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockLootPool(tx, &target, poolID); err != nil {
-			return err
-		}
-		old := target
-		if err := ApplyLootPool(&target, req); err != nil {
-			return err
-		}
-		changes = audit.Changes(lootPoolFields(&old), lootPoolFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, nil, fault.Conflict(loot.PoolCodeTaken)
-		}
-		return nil, nil, err
-	}
-	return &target, changes, nil
+	return admin.Update(ctx, poolID, loot.PoolNotFound, loot.PoolCodeTaken, func(_ *gorm.DB, target *loot.Pool) error {
+		return ApplyLootPool(target, req)
+	}, lootPoolFields)
 }
 
 // doDeleteLootPool 删除掉落池及其条目, 返回被删除的掉落池和条目数
 func doDeleteLootPool(ctx context.Context, poolID uint64) (*loot.Pool, int64, error) {
-	var (
-		target  loot.Pool
-		entries int64
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockLootPool(tx, &target, poolID); err != nil {
-			return err
-		}
+	var entries int64
+	target, err := admin.Delete[loot.Pool](ctx, poolID, loot.PoolNotFound, func(tx *gorm.DB, _ *loot.Pool) error {
 		result := tx.Where("pool_id = ?", poolID).Delete(&loot.Entry{})
-		if result.Error != nil {
-			return result.Error
-		}
 		entries = result.RowsAffected
-		return tx.Delete(&target).Error
+		return result.Error
 	})
-	if err != nil {
-		return nil, 0, err
-	}
-	return &target, entries, nil
+	return target, entries, err
 }
 
 // queryLootPoolEntries 获取掉落池及其全部条目
@@ -277,13 +235,7 @@ func CheckLootTargets(tx *gorm.DB, entries []loot.Entry) error {
 
 // LockLootPool 锁定掉落池, 防止并发修改、替换条目和删除互相覆盖
 func LockLootPool(tx *gorm.DB, target *loot.Pool, poolID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), poolID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(loot.PoolNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, poolID, loot.PoolNotFound)
 }
 
 // ApplyLootPool 校验请求并写入掉落池字段

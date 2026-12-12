@@ -1,18 +1,7 @@
 'use client';
 
-import {LoaderCircle} from 'lucide-react';
 import {toast} from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import {useSubmit} from '@/hooks/use-submit';
+import {ConfirmDialog} from '@/components/common/layout';
 import services from '@/lib/services';
 import type {Season} from '@/lib/services/season';
 
@@ -38,39 +27,26 @@ export function SeasonActionDialog({target, onClose, onSaved}: {
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const {pending, submit} = useSubmit();
   const action = target ? ACTIONS[target.action] : null;
 
-  const handleConfirm = submit(async () => {
-    if (!target) return;
-    if (target.action === 'delete') {
-      await services.seasonAdmin.deleteSeason(target.season.id);
-      toast.success(`已删除 ${target.season.name}`);
-    } else {
-      await services.seasonAdmin.endSeason(target.season.id);
-      toast.success(`已结束 ${target.season.name}`);
-    }
-    onSaved();
-    onClose();
-  });
-
   return (
-    <AlertDialog open={!!target} onOpenChange={(open) => !open && !pending && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {action?.label} {target?.season.name}
-          </AlertDialogTitle>
-          <AlertDialogDescription>{action?.description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={pending} onClick={handleConfirm}>
-            {pending && <LoaderCircle className="animate-spin" />}
-            {action?.label}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={!!target}
+      onClose={onClose}
+      title={`${action?.label ?? ''} ${target?.season.name ?? ''}`}
+      description={action?.description}
+      confirmLabel={action?.label}
+      onConfirm={async () => {
+        if (!target) return;
+        if (target.action === 'delete') {
+          await services.seasonAdmin.deleteSeason(target.season.id);
+          toast.success(`已删除 ${target.season.name}`);
+        } else {
+          await services.seasonAdmin.endSeason(target.season.id);
+          toast.success(`已结束 ${target.season.name}`);
+        }
+        onSaved();
+      }}
+    />
   );
 }

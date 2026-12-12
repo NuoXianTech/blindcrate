@@ -25,7 +25,6 @@
 package bot
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -33,6 +32,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"gorm.io/gorm"
 )
 
@@ -127,8 +127,7 @@ func TestValidateParams(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, err := validateParams(nil, c.strategy, c.params)
-		var invalid *InvalidError
-		if !errors.As(err, &invalid) || !strings.HasPrefix(invalid.Reason, c.want) {
+		if fault.KindOf(err) != fault.KindInvalid || !strings.HasPrefix(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %s", c.name, err, c.want)
 		}
 	}

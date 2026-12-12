@@ -35,6 +35,7 @@ import (
 	"image/png"
 	"io"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // 注册 webp 解码
 )
@@ -65,17 +66,17 @@ func (p *processed) key(purpose string) (key, hash string) {
 func process(data []byte, spec purposeSpec) (*processed, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, &InvalidError{Reason: ImageInvalid}
+		return nil, fault.Invalid(ImageInvalid)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
-		return nil, &InvalidError{Reason: ImageInvalid}
+		return nil, fault.Invalid(ImageInvalid)
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-		return nil, &InvalidError{Reason: fmt.Sprintf(ImageTooLarge, maxPixels/10_000)}
+		return nil, fault.Invalid(ImageTooLarge, maxPixels/10_000)
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, &InvalidError{Reason: ImageInvalid}
+		return nil, fault.Invalid(ImageInvalid)
 	}
 	alpha := !isOpaque(img)
 	if spec.square {

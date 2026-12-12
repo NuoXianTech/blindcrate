@@ -2,18 +2,6 @@ import {COLLECTIBLE} from '@/components/common/admin/items/constants';
 import type {AdminCodexSet, CodexSetRequest} from '@/lib/services/codex';
 import type {AdminItem} from '@/lib/services/item';
 
-/** 收集组列表每页条数 */
-export const PAGE_SIZE = 20;
-
-/** 启用状态筛选 */
-export type StatusFilter = 'all' | 'enabled' | 'disabled';
-
-export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  {value: 'all', label: '全部状态'},
-  {value: 'enabled', label: '已启用'},
-  {value: 'disabled', label: '已停用'},
-];
-
 /** 与后端 codex.Validate 一致 */
 export const CODE_PATTERN = /^[a-z0-9_]{1,32}$/;
 export const MAX_SORT_ORDER = 1_000_000;

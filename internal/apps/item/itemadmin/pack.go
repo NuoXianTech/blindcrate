@@ -44,7 +44,7 @@ func init() {
 	// 品质按等级对应; 等级相同而代码不同的不能导入, 代码不能修改
 	pack.RegisterTable(pack.Table[item.Quality, CreateQualityRequest]{
 		Code: pack.PackQualities, Label: "品质", Hint: "按等级对应", Order: pack.OrderQualities,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("level") },
+		Query: pack.OrderBy("level"),
 		Pack: func(q *item.Quality, _ func(string) string) CreateQualityRequest {
 			return CreateQualityRequest{Level: q.Level, Code: q.Code, QualityRequest: QualityRequest{
 				Name:      q.Name,
@@ -57,10 +57,7 @@ func init() {
 		Key:   func(req *CreateQualityRequest) string { return strconv.Itoa(int(req.Level)) },
 		Name:  func(req *CreateQualityRequest) string { return req.Name },
 		Taken: item.QualityTaken,
-		Find: func(tx *gorm.DB, req *CreateQualityRequest, current *item.Quality) (bool, error) {
-			err := tx.Where("level = ?", req.Level).Limit(1).Find(current).Error
-			return current.Level != 0, err
-		},
+		Find:  pack.FindBy[item.Quality]("level", func(req *CreateQualityRequest) any { return req.Level }, false),
 		Check: func(_ *gorm.DB, current *item.Quality, found bool, req *CreateQualityRequest) (string, error) {
 			if found && current.Code != req.Code {
 				return fmt.Sprintf(item.QualityCodeDiffers, current.Level, current.Code), nil
@@ -86,7 +83,7 @@ func init() {
 	// 物品按 ID 对应: 掉落池、收集组和奖励都按 ID 引用物品, 所以不能改名导入
 	pack.RegisterTable(pack.Table[item.Item, ItemPack]{
 		Code: pack.PackItems, Label: "物品", Hint: "按 ID 对应, 带上物品图片", Order: pack.OrderItems,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("id") },
+		Query: pack.OrderBy("id"),
 		Pack: func(it *item.Item, image func(string) string) ItemPack {
 			return ItemPack{ID: it.ID, ItemRequest: ItemRequest{
 				Code:         it.Code,
@@ -113,10 +110,7 @@ func init() {
 				effect.Renamed(req.Effect, req.EffectParams, source, old, next)
 			}
 		},
-		Find: func(tx *gorm.DB, req *ItemPack, current *item.Item) (bool, error) {
-			err := tx.Unscoped().Where("id = ?", req.ID).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Find:    pack.FindBy[item.Item]("id", func(req *ItemPack) any { return req.ID }, true),
 		Deleted: func(it *item.Item) bool { return it.DeletedAt.Valid },
 		Image:   func(req *ItemPack) (string, *string) { return item.ImagePurpose, &req.ImageURL },
 		Lock:    func(tx *gorm.DB, current *item.Item) error { return LockItem(tx, current, current.ID) },

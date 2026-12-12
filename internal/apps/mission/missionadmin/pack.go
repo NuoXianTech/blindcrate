@@ -40,7 +40,7 @@ func init() {
 	// 任务按代码对应; 同代码的任务已删除时只能改名导入
 	pack.RegisterTable(pack.Table[mission.Mission, MissionRequest]{
 		Code: PackMissions, Label: "任务", Hint: "按代码对应", Order: OrderMissions,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order, id") },
+		Query: pack.OrderBy("sort_order, id"),
 		Pack: func(m *mission.Mission, _ func(string) string) MissionRequest {
 			return MissionRequest{
 				Code:         m.Code,
@@ -67,10 +67,7 @@ func init() {
 			}
 			pack.RenameConditions(req.Requirements, section, old, next)
 		},
-		Find: func(tx *gorm.DB, req *MissionRequest, current *mission.Mission) (bool, error) {
-			err := tx.Unscoped().Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Find:    pack.FindByCode[mission.Mission](func(req *MissionRequest) string { return req.Code }, true),
 		Deleted: func(m *mission.Mission) bool { return m.DeletedAt.Valid },
 		Lock:    func(tx *gorm.DB, current *mission.Mission) error { return LockMission(tx, current, current.ID) },
 		Save: func(tx *gorm.DB, _ *pack.Run, current *mission.Mission, req *MissionRequest) error {

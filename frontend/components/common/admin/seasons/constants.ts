@@ -1,8 +1,5 @@
 import {SEASON_STATUS, type SeasonStatus} from '@/lib/services/season';
 
-/** 赛季列表每页条数 */
-export const PAGE_SIZE = 20;
-
 /** 与后端 season.Validate 一致 */
 export const CODE_PATTERN = /^[a-z0-9_]{1,24}$/;
 

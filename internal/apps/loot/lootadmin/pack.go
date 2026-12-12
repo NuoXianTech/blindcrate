@@ -74,11 +74,8 @@ func init() {
 		Name:   func(req *PoolPack) string { return req.Name },
 		Taken:  loot.PoolCodeTaken,
 		Rename: func(req *PoolPack, code string) { req.Code = code },
-		Find: func(tx *gorm.DB, req *PoolPack, current *loot.Pool) (bool, error) {
-			err := tx.Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
-		Lock: func(tx *gorm.DB, current *loot.Pool) error { return LockLootPool(tx, current, current.ID) },
+		Find:   pack.FindByCode[loot.Pool](func(req *PoolPack) string { return req.Code }, false),
+		Lock:   func(tx *gorm.DB, current *loot.Pool) error { return LockLootPool(tx, current, current.ID) },
 		// 条目整体替换, 与后台保存条目的规则相同
 		Save: func(tx *gorm.DB, _ *pack.Run, current *loot.Pool, req *PoolPack) error {
 			target := current

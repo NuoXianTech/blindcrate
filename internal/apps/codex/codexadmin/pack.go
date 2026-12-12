@@ -70,11 +70,8 @@ func init() {
 		Key:    func(req *SetRequest) string { return req.Code },
 		Name:   func(req *SetRequest) string { return req.Name },
 		Taken:  codex.CodeTaken,
-		Rename: func(req *SetRequest, code string) { req.Code = code },
-		Find: func(tx *gorm.DB, req *SetRequest, current *codex.Set) (bool, error) {
-			err := tx.Unscoped().Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Rename:  func(req *SetRequest, code string) { req.Code = code },
+		Find:    pack.FindByCode[codex.Set](func(req *SetRequest) string { return req.Code }, true),
 		Deleted: func(s *codex.Set) bool { return s.DeletedAt.Valid },
 		Lock:    func(tx *gorm.DB, current *codex.Set) error { return LockSet(tx, current, current.ID) },
 		Save: func(tx *gorm.DB, _ *pack.Run, current *codex.Set, req *SetRequest) error {

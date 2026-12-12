@@ -64,41 +64,21 @@ type CheckinSettings struct {
 	Enabled bool `json:"enabled" label:"开启签到" help:"关闭后大厅不显示签到, 也不能签到; 再次开启时, 关闭期间断开的连续天数不会恢复"`
 }
 
-// InvalidError 签到奖励配置不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
-// RejectedError 不能签到, Error 返回的提示可以直接展示给玩家
-type RejectedError struct {
-	Reason string
-}
-
-func (e *RejectedError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *RejectedError) Kind() fault.Kind { return fault.KindForbidden }
-
-// ValidateDay 保存某一天的奖励前校验, 校验后合并奖励中的同类项; 不合法时返回 *InvalidError
+// ValidateDay 保存某一天的奖励前校验, 校验后合并奖励中的同类项; 不合法时返回 fault.KindInvalid 错误
 func ValidateDay(tx *gorm.DB, d *Day) error {
 	if d.Day < 1 || d.Day > MaxDays {
-		return &InvalidError{Reason: DayInvalid}
+		return fault.Invalid(DayInvalid)
 	}
 	bundle, err := reward.Check(tx, d.Reward)
 	if err != nil {
 		var invalid *reward.InvalidError
 		if errors.As(err, &invalid) {
-			return &InvalidError{Reason: fmt.Sprintf(DayRewardInvalid, d.Day, invalid.Reason)}
+			return fault.Invalid(DayRewardInvalid, d.Day, invalid.Reason)
 		}
 		return err
 	}
 	if bundle.IsEmpty() {
-		return &InvalidError{Reason: fmt.Sprintf(DayRewardEmpty, d.Day)}
+		return fault.Invalid(DayRewardEmpty, d.Day)
 	}
 	d.Reward = bundle
 	return nil
@@ -224,7 +204,7 @@ func Checkin(ctx context.Context, userID uint64) (*CheckinResult, error) {
 		return nil, err
 	}
 	if !cfg.Enabled {
-		return nil, &RejectedError{Reason: CheckinDisabled}
+		return nil, fault.Forbidden(CheckinDisabled)
 	}
 	var (
 		record   Record
@@ -242,7 +222,7 @@ func Checkin(ctx context.Context, userID uint64) (*CheckinResult, error) {
 			return err
 		}
 		if len(days) == 0 {
-			return &RejectedError{Reason: DaysEmpty}
+			return fault.Forbidden(DaysEmpty)
 		}
 		last, err := lastRecord(tx, userID, today, yesterday)
 		if err != nil {
@@ -277,9 +257,9 @@ func Checkin(ctx context.Context, userID uint64) (*CheckinResult, error) {
 		})
 		switch reward.FailureOf(err) {
 		case reward.Unavailable:
-			return &RejectedError{Reason: RewardUnavailable}
+			return fault.Forbidden(RewardUnavailable)
 		case reward.TooLarge:
-			return &RejectedError{Reason: RewardTooLarge}
+			return fault.Forbidden(RewardTooLarge)
 		}
 		return err
 	})

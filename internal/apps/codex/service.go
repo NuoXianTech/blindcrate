@@ -58,39 +58,29 @@ var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 // maxMissingShown 物品不合法时提示中最多列出的物品 ID 数
 const maxMissingShown = 10
 
-// InvalidError 收集组配置不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
 // Validate 保存收集组前校验配置, 校验后物品去重并从小到大排列, 奖励合并同类项
 //
-// 配置不合法时返回 *InvalidError; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
+// 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
 // 新加入的物品需为未删除的藏品, 可以是已下架的: 下架期间不计入进度, 重新上架后再计入。
 // kept 为修改前已在组内的物品, 其中之后被删除或不再是藏品的可以保留, 同样不计入进度, 启停和修改其他字段时不必先移除。
 func Validate(tx *gorm.DB, s *Set, kept []uint64) error {
 	if !codePattern.MatchString(s.Code) {
-		return &InvalidError{Reason: CodeInvalid}
+		return fault.Invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(s.Name); n < 1 || n > maxNameLength {
-		return &InvalidError{Reason: NameInvalid}
+		return fault.Invalid(NameInvalid)
 	}
 	if utf8.RuneCountInString(s.Description) > maxDescriptionLength {
-		return &InvalidError{Reason: DescriptionInvalid}
+		return fault.Invalid(DescriptionInvalid)
 	}
 	ids := slices.Clone(s.ItemIDs)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
 	if len(ids) == 0 {
-		return &InvalidError{Reason: ItemsEmpty}
+		return fault.Invalid(ItemsEmpty)
 	}
 	if len(ids) > MaxSetItems {
-		return &InvalidError{Reason: ItemsTooMany}
+		return fault.Invalid(ItemsTooMany)
 	}
 	var found []uint64
 	if err := tx.Model(&item.Item{}).Where("id IN ? AND category = ?", ids, item.CategoryCollectible).Pluck("id", &found).Error; err != nil {
@@ -104,7 +94,7 @@ func Validate(tx *gorm.DB, s *Set, kept []uint64) error {
 			}
 		}
 		if len(missing) > 0 {
-			return &InvalidError{Reason: fmt.Sprintf(ItemsInvalid, strings.Join(missing, ", "))}
+			return fault.Invalid(ItemsInvalid, strings.Join(missing, ", "))
 		}
 	}
 	s.ItemIDs = ids
@@ -112,12 +102,12 @@ func Validate(tx *gorm.DB, s *Set, kept []uint64) error {
 	if err != nil {
 		var invalid *reward.InvalidError
 		if errors.As(err, &invalid) {
-			return &InvalidError{Reason: fmt.Sprintf(RewardInvalid, invalid.Reason)}
+			return fault.Invalid(RewardInvalid, invalid.Reason)
 		}
 		return err
 	}
 	if bundle.IsEmpty() {
-		return &InvalidError{Reason: RewardEmpty}
+		return fault.Invalid(RewardEmpty)
 	}
 	s.Reward = bundle
 	return nil

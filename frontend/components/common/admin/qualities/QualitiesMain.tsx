@@ -1,18 +1,20 @@
 'use client';
 
 import {useCallback, useEffect, useState} from 'react';
+import {useRouter} from 'next/navigation';
 import {Pencil, Plus, Trash2} from 'lucide-react';
 import {toast} from 'sonner';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/components/common/auth';
-import {TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {ConfirmDialog, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useQualities} from '@/components/common/site';
 import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminQuality} from '@/lib/services/item';
+import {refreshQualities} from '@/lib/site-actions';
 import {EFFECTS} from './constants';
-import {DeleteQualityDialog} from './DeleteQualityDialog';
 import {QualityDialog} from './QualityDialog';
 import {QualityPreview} from './QualityPreview';
 
@@ -20,12 +22,15 @@ import {QualityPreview} from './QualityPreview';
  * 品质管理: 列出全部品质, 新建、编辑、删除
  */
 export function QualitiesMain() {
+  const router = useRouter();
+  const {refresh: refreshLiveQualities} = useQualities();
   const isAdmin = !!useAuth().user?.is_admin;
   const [qualities, setQualities] = useState<AdminQuality[] | null>(null);
 
   // null: 关闭; "new": 新建; 品质: 编辑
   const [editing, setEditing] = useState<AdminQuality | 'new' | null>(null);
   const [deleting, setDeleting] = useState<AdminQuality | null>(null);
+  const deletingInUse = !!deleting && deleting.item_count > 0;
 
   const load = useCallback(async () => {
     // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
@@ -87,7 +92,29 @@ export function QualitiesMain() {
       </div>
 
       <QualityDialog quality={editing} nextLevel={nextLevel} onClose={() => setEditing(null)} onSaved={load} />
-      <DeleteQualityDialog quality={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={
+          deletingInUse ?
+            `还有 ${deleting.item_count} 个物品使用这个品质, 请先在物品管理中把它们改为其他品质。` :
+            '删除后无法恢复; 已开局对局中这个品质的藏品保留原等级, 按未知品质展示。'
+        }
+        cancelLabel={deletingInUse ? '知道了' : '取消'}
+        confirmLabel="删除"
+        onConfirm={
+          deletingInUse ? undefined : async () => {
+            if (!deleting) return;
+            await services.itemAdmin.deleteQuality(deleting.level);
+            toast.success(`已删除 ${deleting.name}`);
+            // 已经删除, 浏览器品质和服务端缓存各自刷新, 失败不算删除失败。
+            await Promise.allSettled([refreshLiveQualities(), refreshQualities()]);
+            router.refresh();
+            load();
+          }
+        }
+      />
     </div>
   );
 }

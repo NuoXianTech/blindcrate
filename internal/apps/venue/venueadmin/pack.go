@@ -34,7 +34,7 @@ import (
 func init() {
 	pack.RegisterTable(pack.Table[venue.Venue, VenueRequest]{
 		Code: pack.PackVenues, Label: "地图", Hint: "按代码对应, 带上地图图片", Order: pack.OrderVenues,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order, id") },
+		Query: pack.OrderBy("sort_order, id"),
 		Pack: func(v *venue.Venue, image func(string) string) VenueRequest {
 			return VenueRequest{
 				Code:          v.Code,
@@ -61,24 +61,14 @@ func init() {
 		Taken:   venue.CodeTaken,
 		Rename:  func(req *VenueRequest, code string) { req.Code = code },
 		Renamed: venueRenamed,
-		Find: func(tx *gorm.DB, req *VenueRequest, current *venue.Venue) (bool, error) {
-			err := tx.Unscoped().Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Find:    pack.FindByCode[venue.Venue](func(req *VenueRequest) string { return req.Code }, true),
 		Deleted: func(v *venue.Venue) bool { return v.DeletedAt.Valid },
 		Image:   func(req *VenueRequest) (string, *string) { return venue.ImagePurpose, &req.ImageURL },
 		Lock:    func(tx *gorm.DB, current *venue.Venue) error { return LockVenue(tx, current, current.ID) },
-		Save: func(tx *gorm.DB, _ *pack.Run, current *venue.Venue, req *VenueRequest) error {
-			target := current
-			if target == nil {
-				target = &venue.Venue{}
-			}
+		Save: pack.SaveApplied(func(tx *gorm.DB, target *venue.Venue, req *VenueRequest) error {
 			ApplyVenue(target, req)
-			if err := venue.Validate(tx, target); err != nil {
-				return err
-			}
-			return tx.Save(target).Error
-		},
+			return venue.Validate(tx, target)
+		}),
 	})
 }
 

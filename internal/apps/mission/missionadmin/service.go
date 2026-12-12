@@ -26,10 +26,9 @@ package missionadmin
 
 import (
 	"context"
-	"errors"
 	"strings"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mission"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -41,11 +40,7 @@ import (
 func QueryMissions(ctx context.Context, req *ListMissionsRequest) (int64, []mission.Mission, error) {
 	offset := (req.Current - 1) * req.Size
 
-	query := db.DB(ctx).Model(&mission.Mission{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("code ILIKE ? OR name ILIKE ?", keyword, keyword)
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&mission.Mission{}), req.Keyword, "code", "name")
 	if req.Cycle != "" {
 		query = query.Where("cycle = ?", req.Cycle)
 	}
@@ -87,61 +82,26 @@ func doCreateMission(ctx context.Context, req *MissionRequest) (*mission.Mission
 
 // doUpdateMission 校验并修改任务, 返回修改后的任务和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateMission(ctx context.Context, missionID uint64, req *MissionRequest) (*mission.Mission, map[string]interface{}, error) {
-	var (
-		target  mission.Mission
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockMission(tx, &target, missionID); err != nil {
-			return err
-		}
+	return admin.Update(ctx, missionID, mission.MissionNotFound, "", func(tx *gorm.DB, target *mission.Mission) error {
 		if req.Code != target.Code {
 			return fault.Invalid(mission.CodeImmutable)
 		}
-		if err := CheckCycle(&target, req); err != nil {
+		if err := CheckCycle(target, req); err != nil {
 			return err
 		}
-		old := target
-		ApplyMission(&target, req)
-		if err := mission.Validate(tx, &target); err != nil {
-			return err
-		}
-		changes = audit.Changes(missionFields(&old), missionFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return &target, changes, nil
+		ApplyMission(target, req)
+		return mission.Validate(tx, target)
+	}, missionFields)
 }
 
 // doDeleteMission 软删除任务, 返回被删除的任务
 func doDeleteMission(ctx context.Context, missionID uint64) (*mission.Mission, error) {
-	var target mission.Mission
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockMission(tx, &target, missionID); err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
+	return admin.Delete[mission.Mission](ctx, missionID, mission.MissionNotFound, nil)
 }
 
 // LockMission 锁定任务, 防止并发修改、删除和领取互相覆盖
 func LockMission(tx *gorm.DB, target *mission.Mission, missionID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), missionID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(mission.MissionNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, missionID, mission.MissionNotFound)
 }
 
 // CheckCycle 已有任务的周期不能修改: 领取记录和幂等键按周期对应的统计周期区分, 改周期后已领取的会被当作未领取

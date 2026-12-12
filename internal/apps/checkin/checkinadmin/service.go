@@ -29,6 +29,7 @@ import (
 	"reflect"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/checkin"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -43,7 +44,7 @@ func lockDays(tx *gorm.DB) error {
 // doUpdateDays 整体保存签到奖励, 第 i 项为第 i+1 天; 多出的天数删除。返回保存后的奖励和本次修改的内容, 没有变化时不写库
 func doUpdateDays(ctx context.Context, rewards []reward.Bundle) ([]checkin.Day, map[string]interface{}, error) {
 	if len(rewards) < 1 || len(rewards) > checkin.MaxDays {
-		return nil, nil, &checkin.InvalidError{Reason: checkin.DaysInvalid}
+		return nil, nil, fault.Invalid(checkin.DaysInvalid)
 	}
 	var (
 		saved   []checkin.Day

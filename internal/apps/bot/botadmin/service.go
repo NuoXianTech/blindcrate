@@ -26,57 +26,40 @@ package botadmin
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // QueryNames 获取人机昵称列表, 按 ID 倒序
 func QueryNames(ctx context.Context, req *ListNamesRequest) (int64, []bot.Name, error) {
-	offset := (req.Current - 1) * req.Size
-
-	query := db.DB(ctx).Model(&bot.Name{})
-	if req.Keyword != "" {
-		query = query.Where("name ILIKE ?", "%"+db.EscapeLike(req.Keyword)+"%")
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&bot.Name{}), req.Keyword, "name")
 	if req.IsEnabled != nil {
 		query = query.Where("is_enabled = ?", *req.IsEnabled)
 	}
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
-	}
-	names := []bot.Name{}
-	if err := query.Order("id DESC").Offset(offset).Limit(req.Size).Find(&names).Error; err != nil {
-		return 0, nil, err
-	}
-	return total, names, nil
+	return db.Paginate[bot.Name](query, req.Current, req.Size, "id DESC")
 }
 
 // cleanNames 去掉首尾空白并校验, 返回去重后的昵称和本次重复的昵称
 func cleanNames(raw []string) ([]string, []string, error) {
 	switch {
 	case len(raw) == 0:
-		return nil, nil, &bot.InvalidError{Reason: bot.NamesEmpty}
+		return nil, nil, fault.Invalid(bot.NamesEmpty)
 	case len(raw) > bot.MaxBatchNames:
-		return nil, nil, &bot.InvalidError{Reason: bot.NamesTooMany}
+		return nil, nil, fault.Invalid(bot.NamesTooMany)
 	}
 	names := make([]string, 0, len(raw))
 	var repeated []string
 	for i, name := range raw {
 		name = strings.TrimSpace(name)
 		if bot.ValidateName(name) != nil {
-			return nil, nil, &bot.InvalidError{Reason: fmt.Sprintf(bot.NamesInvalid, i+1)}
+			return nil, nil, fault.Invalid(bot.NamesInvalid, i+1)
 		}
 		if slices.Contains(names, name) {
 			repeated = append(repeated, name)
@@ -122,58 +105,20 @@ func doCreateNames(ctx context.Context, req *CreateNamesRequest) (*CreateNamesRe
 
 // doUpdateName 校验并修改人机昵称, 返回修改后的昵称和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateName(ctx context.Context, nameID uint64, req *NameRequest) (*bot.Name, map[string]interface{}, error) {
-	var (
-		target  bot.Name
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockName(tx, &target, nameID); err != nil {
-			return err
-		}
-		old := target
-		ApplyName(&target, req)
-		if err := bot.ValidateName(target.Name); err != nil {
-			return err
-		}
-		changes = audit.Changes(nameFields(&old), nameFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, nil, fault.Conflict(bot.NameTaken)
-		}
-		return nil, nil, err
-	}
-	return &target, changes, nil
+	return admin.Update(ctx, nameID, bot.NameNotFound, bot.NameTaken, func(_ *gorm.DB, target *bot.Name) error {
+		ApplyName(target, req)
+		return bot.ValidateName(target.Name)
+	}, nameFields)
 }
 
 // doDeleteName 删除人机昵称, 返回被删除的昵称
 func doDeleteName(ctx context.Context, nameID uint64) (*bot.Name, error) {
-	var target bot.Name
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockName(tx, &target, nameID); err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
+	return admin.Delete[bot.Name](ctx, nameID, bot.NameNotFound, nil)
 }
 
 // LockName 锁定人机昵称, 防止并发修改和删除互相覆盖
 func LockName(tx *gorm.DB, target *bot.Name, nameID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), nameID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(bot.NameNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, nameID, bot.NameNotFound)
 }
 
 // ApplyName 写入人机昵称字段, 由 bot.ValidateName 校验
@@ -192,23 +137,8 @@ func nameFields(target *bot.Name) map[string]interface{} {
 
 // QueryPersonas 获取人机风格列表, 按 ID 排列
 func QueryPersonas(ctx context.Context, req *ListPersonasRequest) (int64, []bot.Persona, error) {
-	offset := (req.Current - 1) * req.Size
-
-	query := db.DB(ctx).Model(&bot.Persona{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("code ILIKE ? OR name ILIKE ?", keyword, keyword)
-	}
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
-	}
-	personas := []bot.Persona{}
-	if err := query.Order("id").Offset(offset).Limit(req.Size).Find(&personas).Error; err != nil {
-		return 0, nil, err
-	}
-	return total, personas, nil
+	query := db.WhereKeyword(db.DB(ctx).Model(&bot.Persona{}), req.Keyword, "code", "name")
+	return db.Paginate[bot.Persona](query, req.Current, req.Size, "id")
 }
 
 // doCreatePersona 校验并新建人机风格
@@ -232,43 +162,20 @@ func doCreatePersona(ctx context.Context, req *PersonaRequest) (*bot.Persona, er
 
 // doUpdatePersona 校验并修改人机风格, 返回修改后的风格和本次修改的字段, 没有任何字段变化时不写库
 func doUpdatePersona(ctx context.Context, personaID uint64, req *PersonaRequest) (*bot.Persona, map[string]interface{}, error) {
-	var (
-		target  bot.Persona
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockPersona(tx, &target, personaID); err != nil {
-			return err
-		}
+	return admin.Update(ctx, personaID, bot.PersonaNotFound, "", func(tx *gorm.DB, target *bot.Persona) error {
 		if req.Code != target.Code {
 			return fault.Invalid(bot.CodeImmutable)
 		}
-		old := target
-		ApplyPersona(&target, req)
-		if err := bot.Validate(tx, &target); err != nil {
-			return err
-		}
-		changes = audit.Changes(personaFields(&old), personaFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return &target, changes, nil
+		ApplyPersona(target, req)
+		return bot.Validate(tx, target)
+	}, personaFields)
 }
 
 // doDeletePersona 软删除人机风格, 返回被删除的风格; 被地图引用时返回 *InUseError
 //
 // 保存地图时会对引用的风格加共享锁, 这里先锁住风格再查地图, 不会漏掉并发保存的地图。
 func doDeletePersona(ctx context.Context, personaID uint64) (*bot.Persona, error) {
-	var target bot.Persona
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockPersona(tx, &target, personaID); err != nil {
-			return err
-		}
+	return admin.Delete(ctx, personaID, bot.PersonaNotFound, func(tx *gorm.DB, target *bot.Persona) error {
 		using, err := venue.UsingPersona(tx, target.Code)
 		if err != nil {
 			return err
@@ -276,23 +183,13 @@ func doDeletePersona(ctx context.Context, personaID uint64) (*bot.Persona, error
 		if using != "" {
 			return &InUseError{Venue: using}
 		}
-		return tx.Delete(&target).Error
+		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
 }
 
 // LockPersona 锁定人机风格, 防止并发修改和删除互相覆盖
 func LockPersona(tx *gorm.DB, target *bot.Persona, personaID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), personaID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(bot.PersonaNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, personaID, bot.PersonaNotFound)
 }
 
 // ApplyPersona 写入人机风格字段, 由 bot.Validate 校验

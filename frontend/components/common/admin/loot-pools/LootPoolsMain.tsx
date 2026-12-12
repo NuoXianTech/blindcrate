@@ -1,71 +1,57 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {
+  ACTIVE_STATUS_FILTERS,
+  ADMIN_PAGE_SIZE,
+  statusToEnabled,
+  type StatusFilter,
+} from '@/components/common/admin/constants';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {ListLootPoolsData, LootPoolListItem} from '@/lib/services/loot';
-import {DeleteLootPoolDialog} from './DeleteLootPoolDialog';
+import type {LootPoolListItem} from '@/lib/services/loot';
 import {EntriesDialog} from './EntriesDialog';
 import {LootPoolDialog} from './LootPoolDialog';
 import {LootPoolRow} from './LootPoolRow';
-import {PAGE_SIZE, STATUS_FILTERS, toRequest, type StatusFilter} from './constants';
+import {toRequest} from './constants';
 
 /**
  * 掉落池管理: 搜索和状态筛选, 新建、编辑、启停、删除, 编辑条目
  */
 export function LootPoolsMain() {
-  const {user: me} = useAuth();
-  const isAdmin = !!me?.is_admin;
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListLootPoolsData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      ({current: page, keyword: kw}) =>
+        services.lootAdmin.listLootPools({
+          current: page,
+          size: ADMIN_PAGE_SIZE,
+          keyword: kw || undefined,
+          is_enabled: statusToEnabled(status),
+        }),
+      [status],
+  );
 
   // null: 关闭; "new": 新建; 掉落池: 编辑
   const [editing, setEditing] = useState<LootPoolListItem | 'new' | null>(null);
   const [entriesOf, setEntriesOf] = useState<LootPoolListItem | null>(null);
   const [deleting, setDeleting] = useState<LootPoolListItem | null>(null);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.lootAdmin.listLootPools({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            is_enabled: status === 'all' ? undefined : status === 'enabled',
-          }),
-      );
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (pool: LootPoolListItem) => {
@@ -112,7 +98,7 @@ export function LootPoolsMain() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {STATUS_FILTERS.map((f) => (
+            {ACTIVE_STATUS_FILTERS.map((f) => (
               <SelectItem key={f.value} value={f.value}>
                 {f.label}
               </SelectItem>
@@ -153,11 +139,25 @@ export function LootPoolsMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <LootPoolDialog pool={editing} onClose={() => setEditing(null)} onSaved={load} />
       <EntriesDialog pool={entriesOf} onClose={() => setEntriesOf(null)} onSaved={load} />
-      <DeleteLootPoolDialog pool={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`删除后无法恢复, ${
+          deleting && deleting.entry_count > 0 ? `${deleting.entry_count} 个条目会一同删除。` : '当前没有条目。'
+        }引用了代码 ${deleting?.code ?? ''} 的地图将无法生成货仓, 需要先修改地图的档位。只是暂时不想用的话, 停用即可。`}
+        confirmLabel="删除"
+        onConfirm={async () => {
+          if (!deleting) return;
+          const {entry_count: entries} = await services.lootAdmin.deleteLootPool(deleting.id);
+          toast.success(entries > 0 ? `已删除 ${deleting.name} 和 ${entries} 个条目` : `已删除 ${deleting.name}`);
+          load();
+        }}
+      />
     </div>
   );
 }

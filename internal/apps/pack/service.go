@@ -102,18 +102,8 @@ type pack struct {
 	images   map[string]*zip.File // 按包中的路径, 如 images/item/ab/abcd.png
 }
 
-// PackError 配置包或处理方式不符合要求, 可以直接展示
-type PackError struct {
-	Reason string
-}
-
-func (e *PackError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *PackError) Kind() fault.Kind { return fault.KindInvalid }
-
 func packErrorf(format string, args ...any) error {
-	return &PackError{Reason: fmt.Sprintf(format, args...)}
+	return fault.Invalid(format, args...)
 }
 
 // packUpgrades 把旧格式版本的文件升级到下一个版本, 按版本号; 参数为包中各配置种类的 JSON

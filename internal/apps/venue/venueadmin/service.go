@@ -29,37 +29,21 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // QueryVenues 获取地图列表, 不含已删除的地图
 func QueryVenues(ctx context.Context, req *ListVenuesRequest) (int64, []venue.Venue, error) {
-	offset := (req.Current - 1) * req.Size
-
-	query := db.DB(ctx).Model(&venue.Venue{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("code ILIKE ? OR name ILIKE ?", keyword, keyword)
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&venue.Venue{}), req.Keyword, "code", "name")
 	if req.IsEnabled != nil {
 		query = query.Where("is_enabled = ?", *req.IsEnabled)
 	}
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
-	}
-
-	venues := []venue.Venue{}
-	if err := query.Order("sort_order, id").Offset(offset).Limit(req.Size).Find(&venues).Error; err != nil {
-		return 0, nil, err
-	}
-	return total, venues, nil
+	return db.Paginate[venue.Venue](query, req.Current, req.Size, "sort_order, id")
 }
 
 // doCreateVenue 校验并新建地图
@@ -110,17 +94,7 @@ func doUpdateVenue(ctx context.Context, venueID uint64, req *VenueRequest) (*ven
 
 // doDeleteVenue 软删除地图, 返回被删除的地图
 func doDeleteVenue(ctx context.Context, venueID uint64) (*venue.Venue, error) {
-	var target venue.Venue
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockVenue(tx, &target, venueID); err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
+	return admin.Delete[venue.Venue](ctx, venueID, venue.VenueNotFound, nil)
 }
 
 // doSimulateVenue 按保存时的规则校验并模拟, 不保存; 验算未通过时不拒绝, 结果中可以看到未通过的闸门
@@ -174,13 +148,7 @@ func doRecalibrateVenues(ctx context.Context) (*RecalibrateResponseData, error) 
 
 // LockVenue 锁定地图, 防止并发修改和删除互相覆盖
 func LockVenue(tx *gorm.DB, target *venue.Venue, venueID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), venueID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(venue.VenueNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, venueID, venue.VenueNotFound)
 }
 
 // ApplyVenue 写入地图字段, 由 venue.Validate 校验

@@ -1,40 +1,60 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {
+  ADMIN_PAGE_SIZE,
+  LISTING_STATUS_FILTERS,
+  statusToEnabled,
+  type StatusFilter,
+} from '@/components/common/admin/constants';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useQualities} from '@/components/common/site';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminItem, ItemCategory, ItemEffect} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
-import {DeleteItemDialog} from './DeleteItemDialog';
 import {ItemDialog} from './ItemDialog';
 import {ItemRow} from './ItemRow';
-import {PAGE_SIZE, STATUS_FILTERS, toRequest, type StatusFilter} from './constants';
+import {toRequest} from './constants';
 
 /**
  * 物品管理: 搜索、品质、类别和状态筛选, 新建、编辑、上下架、删除
  */
 export function ItemsMain() {
-  const {user: me} = useAuth();
   const {qualities, refresh: refreshQualities} = useQualities();
-  const isAdmin = !!me?.is_admin;
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [quality, setQuality] = useState('all');
   const [category, setCategory] = useState('all');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<{ total: number; items: AdminItem[] } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    isAdmin,
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      ({current: page, keyword: kw}) =>
+        services.itemAdmin.listItems({
+          current: page,
+          size: ADMIN_PAGE_SIZE,
+          keyword: kw || undefined,
+          quality: quality === 'all' ? undefined : Number(quality),
+          category: category === 'all' ? undefined : category,
+          is_enabled: statusToEnabled(status),
+        }),
+      [quality, category, status],
+  );
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [categories, setCategories] = useState<ItemCategory[]>([]);
   const [effects, setEffects] = useState<ItemEffect[]>([]);
@@ -60,39 +80,6 @@ export function ItemsMain() {
         })
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin, refreshQualities]);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.itemAdmin.listItems({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            quality: quality === 'all' ? undefined : Number(quality),
-            category: category === 'all' ? undefined : category,
-            is_enabled: status === 'all' ? undefined : status === 'enabled',
-          }),
-      );
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, quality, category, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   // 上下架也走修改接口, 需提交全部字段
   const toggleEnabled = async (item: AdminItem) => {
@@ -177,7 +164,7 @@ export function ItemsMain() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {STATUS_FILTERS.map((f) => (
+            {LISTING_STATUS_FILTERS.map((f) => (
               <SelectItem key={f.value} value={f.value}>
                 {f.label}
               </SelectItem>
@@ -224,7 +211,7 @@ export function ItemsMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <ItemDialog
         item={editing}
@@ -235,7 +222,23 @@ export function ItemsMain() {
         onClose={() => setEditing(null)}
         onSaved={load}
       />
-      <DeleteItemDialog item={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`删除后无法恢复, 物品 ID 不会被复用。${
+          deleting && deleting.holder_count > 0 ?
+            ` 当前有 ${deleting.holder_count} 名玩家持有, 他们背包中的物品会保留并显示为「未知物品 #${deleting.id}」。` :
+            ' 当前没有玩家持有。'
+        }只是不想再掉落或发放的话, 下架即可。`}
+        confirmLabel="删除"
+        onConfirm={async () => {
+          if (!deleting) return;
+          const {holder_count: holders} = await services.itemAdmin.deleteItem(deleting.id);
+          toast.success(holders > 0 ? `已删除 ${deleting.name}, ${holders} 名玩家的背包中保留为未知物品` : `已删除 ${deleting.name}`);
+          load();
+        }}
+      />
     </div>
   );
 }
