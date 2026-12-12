@@ -71,6 +71,7 @@ export function QualitiesMain() {
               <TableHead>等级</TableHead>
               <TableHead>品质</TableHead>
               <TableHead>颜色</TableHead>
+              <TableHead>藏品检视</TableHead>
               <TableHead className="text-right">扫描时长</TableHead>
               <TableHead className="text-right">排序</TableHead>
               <TableHead className="text-right">物品数</TableHead>
@@ -79,13 +80,13 @@ export function QualitiesMain() {
           </TableHeader>
           <TableBody>
             {!qualities ? (
-              <TableSkeleton cols={7} />
+              <TableSkeleton cols={8} />
             ) : qualities.length ? (
               qualities.map((q) => (
                 <QualityRow key={q.level} quality={q} onEdit={() => setEditing(q)} onDelete={() => setDeleting(q)} />
               ))
             ) : (
-              <TableEmpty colSpan={7}>还没有品质, 新建品质或在导入导出中导入配置包</TableEmpty>
+              <TableEmpty colSpan={8}>还没有品质, 新建品质或在导入导出中导入配置包</TableEmpty>
             )}
           </TableBody>
         </Table>
@@ -142,6 +143,9 @@ function QualityRow({quality: q, onEdit, onDelete}: {
           <span className="font-mono text-xs">{q.color}</span>
           {effect && <Badge variant="outline">{effect}</Badge>}
         </span>
+      </TableCell>
+      <TableCell>
+        {q.inspect_enabled ? <Badge variant="secondary">已开启</Badge> : <span className="text-xs text-muted-foreground">关闭</span>}
       </TableCell>
       <TableCell className="text-right font-mono tabular-nums">{q.scan_ms} 毫秒</TableCell>
       <TableCell className="text-right font-mono tabular-nums">{q.sort_order}</TableCell>

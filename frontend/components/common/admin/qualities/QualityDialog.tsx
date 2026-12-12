@@ -8,6 +8,7 @@ import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, Di
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
+import {Switch} from '@/components/ui/switch';
 import {SubmitButton} from '@/components/common/form';
 import {useQualities} from '@/components/common/site';
 import {check, useSubmit} from '@/hooks/use-submit';
@@ -83,6 +84,7 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
   const [name, setName] = useState(quality?.name ?? '');
   const [color, setColor] = useState(quality?.color ?? DEFAULT_COLOR);
   const [effect, setEffect] = useState(quality?.effect || NO_EFFECT);
+  const [inspectEnabled, setInspectEnabled] = useState(!!quality?.inspect_enabled);
   const [scanMs, setScanMs] = useState(String(quality?.scan_ms ?? 1000));
   const [sortOrder, setSortOrder] = useState(String(quality?.sort_order ?? nextLevel * 10));
 
@@ -91,6 +93,7 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
       name: name.trim(),
       color: color.trim().toLowerCase(),
       effect: effect === NO_EFFECT ? '' : effect,
+      inspect_enabled: inspectEnabled,
       scan_ms: readInteger(scanMs, '扫描时长', MIN_SCAN_MS, MAX_SCAN_MS),
       sort_order: readInteger(sortOrder, '排序', -MAX_SORT_ORDER, MAX_SORT_ORDER),
     };
@@ -215,6 +218,19 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
       <span className="-mt-2 text-xs text-muted-foreground">
         开箱时逐件扫描藏品, 品质越高可以扫得越久, 为 {MIN_SCAN_MS}-{MAX_SCAN_MS} 毫秒; 排序从小到大决定筛选和图例中的顺序
       </span>
+
+      <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor="quality-inspect-enabled">开箱藏品检视动画</Label>
+          <span className="text-xs text-muted-foreground">开启后, 货仓开出该品质藏品时自动播放检视动画</span>
+        </div>
+        <Switch
+          id="quality-inspect-enabled"
+          checked={inspectEnabled}
+          onCheckedChange={setInspectEnabled}
+          disabled={pending}
+        />
+      </div>
 
       <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
         <span className="text-sm text-muted-foreground">预览</span>

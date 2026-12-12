@@ -287,6 +287,7 @@ func ApplyQuality(target *item.Quality, req *QualityRequest) error {
 	target.Name = strings.TrimSpace(req.Name)
 	target.Color = strings.ToLower(req.Color)
 	target.Effect = req.Effect
+	target.InspectEnabled = req.InspectEnabled
 	target.ScanMs = req.ScanMs
 	target.SortOrder = req.SortOrder
 	return item.ValidateQuality(target)
@@ -298,8 +299,9 @@ func qualityFields(target *item.Quality) map[string]interface{} {
 		"code":       target.Code,
 		"name":       target.Name,
 		"color":      target.Color,
-		"effect":     target.Effect,
-		"scan_ms":    target.ScanMs,
+		"effect":          target.Effect,
+		"inspect_enabled": target.InspectEnabled,
+		"scan_ms":         target.ScanMs,
 		"sort_order": target.SortOrder,
 	}
 }

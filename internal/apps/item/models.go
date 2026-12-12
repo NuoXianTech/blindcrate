@@ -79,8 +79,9 @@ type Quality struct {
 	Code      string    `gorm:"size:32;not null;uniqueIndex:uniq_qualities_code" json:"code"` // 自然键, 导入导出时用来对应
 	Name      string    `gorm:"size:32;not null" json:"name"`
 	Color     string    `gorm:"size:7;not null" json:"color"`              // #rrggbb
-	Effect    string    `gorm:"size:16;not null;default:''" json:"effect"` // 特效, 空表示纯色, 见 constants.go
-	ScanMs    int32     `gorm:"not null;default:0" json:"scan_ms"`         // 开箱时扫描这一品质藏品的时长, 毫秒
+	Effect         string    `gorm:"size:16;not null;default:''" json:"effect"`     // 特效, 空表示纯色, 见 constants.go
+	InspectEnabled bool      `gorm:"not null;default:false" json:"inspect_enabled"` // 开箱获得该品质藏品时是否自动播放检视动画
+	ScanMs         int32     `gorm:"not null;default:0" json:"scan_ms"`             // 开箱时扫描这一品质藏品的时长, 毫秒
 	SortOrder int32     `gorm:"not null;default:0" json:"sort_order"`      // 筛选和图例中从小到大排列
 	CreatedAt time.Time `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
 	UpdatedAt time.Time `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
