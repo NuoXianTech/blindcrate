@@ -14895,6 +14895,10 @@ const docTemplate = `{
                     "description": "特效, 空表示纯色, 见 constants.go",
                     "type": "string"
                 },
+                "inspect_enabled": {
+                    "description": "开箱获得该品质藏品时是否自动播放检视动画",
+                    "type": "boolean"
+                },
                 "level": {
                     "type": "integer"
                 },
@@ -14937,6 +14941,10 @@ const docTemplate = `{
                     "description": "特效, 空表示纯色, rainbow 为流动渐变",
                     "type": "string",
                     "maxLength": 16
+                },
+                "inspect_enabled": {
+                    "description": "开箱获得该品质藏品时是否自动播放检视动画",
+                    "type": "boolean"
                 },
                 "level": {
                     "description": "等级, 越大越稀有",
@@ -15181,6 +15189,10 @@ const docTemplate = `{
                     "description": "特效, 空表示纯色, 见 constants.go",
                     "type": "string"
                 },
+                "inspect_enabled": {
+                    "description": "开箱获得该品质藏品时是否自动播放检视动画",
+                    "type": "boolean"
+                },
                 "item_count": {
                     "description": "使用该品质的未删除物品数, 不为 0 时不能删除",
                     "type": "integer"
@@ -15220,6 +15232,10 @@ const docTemplate = `{
                     "description": "特效, 空表示纯色, rainbow 为流动渐变",
                     "type": "string",
                     "maxLength": 16
+                },
+                "inspect_enabled": {
+                    "description": "开箱获得该品质藏品时是否自动播放检视动画",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string",

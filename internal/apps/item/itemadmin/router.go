@@ -274,8 +274,9 @@ func ListQualities(c *gin.Context) {
 type QualityRequest struct {
 	Name      string `json:"name" binding:"required,max=32"`
 	Color     string `json:"color" binding:"required,max=7"`                // #rrggbb
-	Effect    string `json:"effect" binding:"max=16"`                       // 特效, 空表示纯色, rainbow 为流动渐变
-	ScanMs    int32  `json:"scan_ms" binding:"min=100,max=10000"`           // 开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久
+	Effect         string `json:"effect" binding:"max=16"`                       // 特效, 空表示纯色, rainbow 为流动渐变
+	InspectEnabled bool   `json:"inspect_enabled"`                               // 开箱获得该品质藏品时是否自动播放检视动画
+	ScanMs         int32  `json:"scan_ms" binding:"min=100,max=10000"`           // 开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久
 	SortOrder int32  `json:"sort_order" binding:"min=-1000000,max=1000000"` // 筛选和图例中从小到大排列
 }
 

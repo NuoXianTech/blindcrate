@@ -49,8 +49,9 @@ func init() {
 			return CreateQualityRequest{Level: q.Level, Code: q.Code, QualityRequest: QualityRequest{
 				Name:      q.Name,
 				Color:     q.Color,
-				Effect:    q.Effect,
-				ScanMs:    q.ScanMs,
+				Effect:         q.Effect,
+				InspectEnabled: q.InspectEnabled,
+				ScanMs:         q.ScanMs,
 				SortOrder: q.SortOrder,
 			}}
 		},

@@ -20,5 +20,12 @@ export const EFFECTS: { value: string; label: string }[] = [
 
 /** 品质转为修改接口的请求体, 修改接口需要提交全部字段 */
 export function toRequest(q: AdminQuality): QualityRequest {
-  return {name: q.name, color: q.color, effect: q.effect, scan_ms: q.scan_ms, sort_order: q.sort_order};
+  return {
+    name: q.name,
+    color: q.color,
+    effect: q.effect,
+    inspect_enabled: q.inspect_enabled,
+    scan_ms: q.scan_ms,
+    sort_order: q.sort_order,
+  };
 }

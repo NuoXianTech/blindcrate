@@ -9,6 +9,8 @@ export interface Quality {
   color: string;
   /** 特效, 空表示纯色, 见 QUALITY_EFFECT */
   effect: string;
+  /** 开箱获得该品质藏品时是否自动播放检视动画 */
+  inspect_enabled: boolean;
   /** 开箱时扫描这一品质藏品的时长, 毫秒 */
   scan_ms: number;
   sort_order: number;
@@ -20,10 +22,16 @@ export const QUALITY_EFFECT = {
   rainbow: 'rainbow',
 } as const;
 
-/** 页面上展示的品质: 名称和文字、色条的类名 */
+/** 页面上展示的品质: 名称、颜色、特效和文字、色条的类名 */
 export interface QualityStyle {
   level: number;
   name: string;
+  /** #rrggbb */
+  color: string;
+  /** 特效, 空表示纯色, 见 QUALITY_EFFECT */
+  effect: string;
+  /** 开箱获得该品质藏品时是否自动播放检视动画 */
+  inspect_enabled: boolean;
   text: string;
   bar: string;
 }
@@ -32,6 +40,9 @@ export interface QualityStyle {
 export const UNKNOWN_QUALITY: QualityStyle = {
   level: 0,
   name: '未知',
+  color: '#94a3b8',
+  effect: '',
+  inspect_enabled: false,
   text: 'text-muted-foreground',
   bar: 'bg-muted-foreground',
 };
@@ -40,10 +51,28 @@ const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 
 /** 品质的展示样式; 纯色品质的类名由 qualityStyleSheet 生成 */
 export function qualityStyle(q: Quality): QualityStyle {
+  const color = COLOR_PATTERN.test(q.color) ? q.color : UNKNOWN_QUALITY.color;
+  const inspectEnabled = !!q.inspect_enabled;
   if (q.effect === QUALITY_EFFECT.rainbow) {
-    return {level: q.level, name: q.name, text: 'quality-rainbow bg-clip-text text-transparent', bar: 'quality-rainbow'};
+    return {
+      level: q.level,
+      name: q.name,
+      color,
+      effect: q.effect,
+      inspect_enabled: inspectEnabled,
+      text: 'quality-rainbow bg-clip-text text-transparent',
+      bar: 'quality-rainbow',
+    };
   }
-  return {level: q.level, name: q.name, text: `quality-text-${q.level}`, bar: `quality-bar-${q.level}`};
+  return {
+    level: q.level,
+    name: q.name,
+    color,
+    effect: q.effect,
+    inspect_enabled: inspectEnabled,
+    text: `quality-text-${q.level}`,
+    bar: `quality-bar-${q.level}`,
+  };
 }
 
 /** 纯色品质的样式表, 颜色来自接口, 不是 #rrggbb 的跳过 */

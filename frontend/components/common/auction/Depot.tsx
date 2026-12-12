@@ -1,10 +1,11 @@
 'use client';
 
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Ban, Eye, Megaphone} from 'lucide-react';
 import {motion, useReducedMotion} from 'motion/react';
 import {cn} from 'cn';
 import {ItemImage} from '@/components/common/item';
+import {CollectibleInspectModal, shouldAutoInspect, type InspectableCollectible} from '@/components/common/inspect';
 import {CurrencyIcon} from '@/components/common/wallet';
 import {useQualities} from '@/components/common/site';
 import type {Scan} from '@/hooks/use-scan';
@@ -20,6 +21,8 @@ const CELL_SWEEP_S = 0.6;
 const GOLD_SWEEP_S = 0.9;
 /** 播放过的货仓扫描(对局:拍品:轮次), 存在 sessionStorage, 刷新和重连后不再播放 */
 const SWEPT_KEY = 'auction:outline-swept';
+/** 播放过自动检视的货仓(对局:拍品), 存在 sessionStorage, 刷新和重连后不再自动弹出 */
+const INSPECTED_KEY = 'auction:inspected-lot';
 
 /** 格子在货仓中的位置, 按百分比 */
 function cellStyle(c: { x: number; y: number; width: number; height: number }, grid: { width: number; height: number }) {
@@ -189,10 +192,11 @@ export function Depot({view, lot, decimals, scan, intel}: {
   intel?: Map<string, PieceIntel>;
 }) {
   const reduced = useReducedMotion();
-  const {qualityOf} = useQualities();
+  const {qualities, qualityOf} = useQualities();
   const {grid} = lot;
   const currency = view.venue.bid_currency;
   const result = lot.outcome !== '';
+  const [inspectQueue, setInspectQueue] = useState<InspectableCollectible[]>([]);
   const cells = seenCells(view, lot, intel);
   const {rescan_every: every, rescan_rate: rescanRate} = view.venue;
   const rescans = every > 0 && rescanRate > 0;
@@ -220,8 +224,38 @@ export function Depot({view, lot, decimals, scan, intel}: {
   const upcoming = rescans && live ? (Math.floor((view.lot_round - 1) / every) + 1) * every + 1 : 0;
   const nextScan = upcoming <= view.venue.rounds ? upcoming : 0;
 
-  const pieces = lot.pieces ?? [];
+  const pieces = useMemo(() => lot.pieces ?? [], [lot.pieces]);
   const known = new Set(outlines.map((c) => c.key));
+  const inspectKey = `${view.match_id}:${lot.lot_no}`;
+
+  // 开箱扫描完成后, 自动将本仓所有高品质藏品按品质/售价降序排入检视队列
+  useEffect(() => {
+    if (!result || !scan.complete || pieces.length === 0 || qualities.length === 0) return;
+    try {
+      const done = (sessionStorage.getItem(INSPECTED_KEY) ?? '').split(',').filter(Boolean);
+      if (done.includes(inspectKey)) return;
+      sessionStorage.setItem(INSPECTED_KEY, [...done.slice(-19), inspectKey].join(','));
+    } catch {
+      // 无痕模式等不能写 sessionStorage 时仍正常播放
+    }
+    const queue: InspectableCollectible[] = pieces
+        .filter((p) => shouldAutoInspect(p.quality, qualities))
+        .sort((a, b) => b.quality - a.quality || b.sell_price - a.sell_price)
+        .map((p) => ({
+          name: p.name,
+          image_url: p.image_url,
+          quality: p.quality,
+          sell_price: p.sell_price,
+          currency,
+          decimals,
+          width: p.width,
+          height: p.height,
+        }));
+    if (queue.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setInspectQueue(queue);
+    }
+  }, [result, scan.complete, pieces, qualities, inspectKey, currency, decimals]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -298,14 +332,24 @@ export function Depot({view, lot, decimals, scan, intel}: {
             return (
               <motion.div
                 key={p.scan_order}
-                className="absolute p-0.5"
+                className="absolute cursor-pointer p-0.5"
                 style={style}
                 initial={reduced || !scan.scanning ? false : {opacity: 0, scale: 0.6}}
                 animate={{opacity: 1, scale: 1}}
                 transition={{duration: 0.35, ease: [0.22, 1, 0.36, 1]}}
-                title={`${p.name} · ${q.name} · ${formatAmount(p.sell_price, decimals)}`}
+                title={`${p.name} · ${q.name} · ${formatAmount(p.sell_price, decimals)} (点击检视)`}
+                onClick={() => setInspectQueue([{
+                  name: p.name,
+                  image_url: p.image_url,
+                  quality: p.quality,
+                  sell_price: p.sell_price,
+                  currency,
+                  decimals,
+                  width: p.width,
+                  height: p.height,
+                }])}
               >
-                <div className="relative flex size-full items-center justify-center overflow-hidden rounded-md border bg-card">
+                <div className="relative flex size-full items-center justify-center overflow-hidden rounded-md border bg-card transition-colors hover:border-primary/60">
                   <span className={cn('absolute inset-x-0 top-0 h-1', q.bar)} />
                   <ItemImage item={p} className="p-1" />
                 </div>
@@ -400,6 +444,7 @@ export function Depot({view, lot, decimals, scan, intel}: {
           件数、品质和名称开箱前都不公开, 道具扫出的只有你看得到
         </span>
       )}
+      <CollectibleInspectModal items={inspectQueue} onClose={() => setInspectQueue([])} />
     </div>
   );
 }

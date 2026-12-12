@@ -45,7 +45,7 @@ export interface AdminQuality extends Quality {
 }
 
 /** 修改品质, 等级和代码创建后不能修改 */
-export type QualityRequest = Pick<Quality, 'name' | 'color' | 'effect' | 'scan_ms' | 'sort_order'>;
+export type QualityRequest = Pick<Quality, 'name' | 'color' | 'effect' | 'inspect_enabled' | 'scan_ms' | 'sort_order'>;
 
 /** 新建品质 */
 export type CreateQualityRequest = QualityRequest & Pick<Quality, 'level' | 'code'>;
