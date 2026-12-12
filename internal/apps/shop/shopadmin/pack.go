@@ -35,7 +35,7 @@ import (
 func init() {
 	pack.RegisterTable(pack.Table[shop.Item, ShopItemRequest]{
 		Code: pack.PackShopItems, Label: "商品", Hint: "按代码对应, 带上商品图片; 导入时已有商品的剩余库存不变", Order: pack.OrderShopItems,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order, id") },
+		Query: pack.OrderBy("sort_order, id"),
 		Pack: func(it *shop.Item, image func(string) string) ShopItemRequest {
 			return ShopItemRequest{
 				Code:          it.Code,
@@ -67,26 +67,16 @@ func init() {
 		Prepare: func(req *ShopItemRequest) {
 			req.StartsAt, req.EndsAt = utcMinute(req.StartsAt), utcMinute(req.EndsAt)
 		},
-		Find: func(tx *gorm.DB, req *ShopItemRequest, current *shop.Item) (bool, error) {
-			err := tx.Unscoped().Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Find:    pack.FindByCode[shop.Item](func(req *ShopItemRequest) string { return req.Code }, true),
 		Deleted: func(it *shop.Item) bool { return it.DeletedAt.Valid },
 		// 剩余库存随玩家购买变化, 不随配置覆盖
 		Keep:  func(current *shop.Item, req *ShopItemRequest) { req.Stock = current.Stock },
 		Image: func(req *ShopItemRequest) (string, *string) { return shop.ImagePurpose, &req.ImageURL },
 		Lock:  func(tx *gorm.DB, current *shop.Item) error { return LockShopItem(tx, current, current.ID) },
-		Save: func(tx *gorm.DB, _ *pack.Run, current *shop.Item, req *ShopItemRequest) error {
-			target := current
-			if target == nil {
-				target = &shop.Item{}
-			}
+		Save: pack.SaveApplied(func(tx *gorm.DB, target *shop.Item, req *ShopItemRequest) error {
 			ApplyShopItem(target, req)
-			if err := shop.Validate(tx, target); err != nil {
-				return err
-			}
-			return tx.Save(target).Error
-		},
+			return shop.Validate(tx, target)
+		}),
 	})
 }
 

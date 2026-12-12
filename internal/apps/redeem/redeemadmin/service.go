@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/redeem"
@@ -161,55 +162,20 @@ func doCreateBatch(ctx context.Context, operatorID uint64, req *CreateBatchReque
 
 // doUpdateBatch 校验并修改批次, 返回修改后的批次和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateBatch(ctx context.Context, batchID uint64, req *BatchRequest) (*redeem.Batch, map[string]interface{}, error) {
-	var (
-		target  redeem.Batch
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockBatch(tx, &target, batchID); err != nil {
-			return err
-		}
-		old := target
-		applyBatch(&target, req)
-		if err := redeem.Validate(tx, &target); err != nil {
-			return err
-		}
-		changes = audit.Changes(batchFields(&old), batchFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return &target, changes, nil
+	return admin.Update(ctx, batchID, redeem.BatchNotFound, "", func(tx *gorm.DB, target *redeem.Batch) error {
+		applyBatch(target, req)
+		return redeem.Validate(tx, target)
+	}, batchFields)
 }
 
 // doDeleteBatch 软删除批次, 返回被删除的批次; 批次中的兑换码保留, 不能再兑换
 func doDeleteBatch(ctx context.Context, batchID uint64) (*redeem.Batch, error) {
-	var target redeem.Batch
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockBatch(tx, &target, batchID); err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
+	return admin.Delete[redeem.Batch](ctx, batchID, redeem.BatchNotFound, nil)
 }
 
 // lockBatch 锁定批次, 防止并发修改、删除和兑换互相覆盖
 func lockBatch(tx *gorm.DB, target *redeem.Batch, batchID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), batchID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(redeem.BatchNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, batchID, redeem.BatchNotFound)
 }
 
 // applyBatch 写入批次可修改的字段, 由 redeem.Validate 校验; 到期时间精确到分钟

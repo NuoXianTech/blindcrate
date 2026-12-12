@@ -53,36 +53,26 @@ func init() {
 // codePattern 风格代码, 小写字母、数字和下划线
 var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
-// InvalidError 人机配置不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
 // ValidateName 校验人机昵称, 需要调用方先去掉首尾空白
 func ValidateName(name string) error {
 	if n := utf8.RuneCountInString(name); n < 1 || n > maxNameLength {
-		return &InvalidError{Reason: NameInvalid}
+		return fault.Invalid(NameInvalid)
 	}
 	return nil
 }
 
 // Validate 保存风格前校验配置, 校验后参数按策略的参数结构体重新编码, 缺少的参数取默认值
 //
-// 配置不合法时返回 *InvalidError; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
+// 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
 func Validate(tx *gorm.DB, p *Persona) error {
 	if !codePattern.MatchString(p.Code) {
-		return &InvalidError{Reason: CodeInvalid}
+		return fault.Invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(p.Name); n < 1 || n > maxPersonaNameLength {
-		return &InvalidError{Reason: PersonaNameInvalid}
+		return fault.Invalid(PersonaNameInvalid)
 	}
 	if utf8.RuneCountInString(p.Description) > maxDescriptionLength {
-		return &InvalidError{Reason: DescriptionInvalid}
+		return fault.Invalid(DescriptionInvalid)
 	}
 	params, err := validateParams(tx, p.Strategy, p.Params)
 	if err != nil {

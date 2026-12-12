@@ -26,28 +26,20 @@ package shopadmin
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/shop"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // QueryShopItems 获取商品列表, 按排序值和 ID 排列, 附带全部页签
 func QueryShopItems(ctx context.Context, req *ListShopItemsRequest) (*ListShopItemsResponseData, error) {
-	offset := (req.Current - 1) * req.Size
 	tx := db.DB(ctx)
-
-	query := tx.Model(&shop.Item{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("code ILIKE ? OR name ILIKE ?", keyword, keyword)
-	}
+	query := db.WhereKeyword(tx.Model(&shop.Item{}), req.Keyword, "code", "name")
 	if req.Tab != "" {
 		query = query.Where("tab = ?", req.Tab)
 	}
@@ -55,13 +47,11 @@ func QueryShopItems(ctx context.Context, req *ListShopItemsRequest) (*ListShopIt
 		query = query.Where("is_enabled = ?", *req.IsEnabled)
 	}
 
-	data := &ListShopItemsResponseData{Items: []shop.Item{}, Tabs: []string{}}
-	if err := query.Count(&data.Total).Error; err != nil {
+	total, items, err := db.Paginate[shop.Item](query, req.Current, req.Size, "sort_order, id")
+	if err != nil {
 		return nil, err
 	}
-	if err := query.Order("sort_order, id").Offset(offset).Limit(req.Size).Find(&data.Items).Error; err != nil {
-		return nil, err
-	}
+	data := &ListShopItemsResponseData{Total: total, Items: items, Tabs: []string{}}
 	if err := tx.Model(&shop.Item{}).Where("tab <> ''").Distinct("tab").Order("tab").Pluck("tab", &data.Tabs).Error; err != nil {
 		return nil, err
 	}
@@ -89,58 +79,23 @@ func doCreateShopItem(ctx context.Context, req *ShopItemRequest) (*shop.Item, er
 
 // doUpdateShopItem 校验并修改商品, 返回修改后的商品和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateShopItem(ctx context.Context, itemID uint64, req *ShopItemRequest) (*shop.Item, map[string]interface{}, error) {
-	var (
-		target  shop.Item
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockShopItem(tx, &target, itemID); err != nil {
-			return err
-		}
+	return admin.Update(ctx, itemID, shop.ItemNotFound, "", func(tx *gorm.DB, target *shop.Item) error {
 		if req.Code != target.Code {
 			return fault.Invalid(shop.CodeImmutable)
 		}
-		old := target
-		ApplyShopItem(&target, req)
-		if err := shop.Validate(tx, &target); err != nil {
-			return err
-		}
-		changes = audit.Changes(shopItemFields(&old), shopItemFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return &target, changes, nil
+		ApplyShopItem(target, req)
+		return shop.Validate(tx, target)
+	}, shopItemFields)
 }
 
 // doDeleteShopItem 软删除商品, 返回被删除的商品
 func doDeleteShopItem(ctx context.Context, itemID uint64) (*shop.Item, error) {
-	var target shop.Item
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockShopItem(tx, &target, itemID); err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
+	return admin.Delete[shop.Item](ctx, itemID, shop.ItemNotFound, nil)
 }
 
 // LockShopItem 锁定商品, 防止并发修改、删除和购买互相覆盖
 func LockShopItem(tx *gorm.DB, target *shop.Item, itemID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), itemID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(shop.ItemNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, itemID, shop.ItemNotFound)
 }
 
 // ApplyShopItem 写入商品字段, 由 shop.Validate 校验; 时间精确到分钟

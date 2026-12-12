@@ -1,17 +1,5 @@
 import {LEADERBOARD_PERIOD, type AdminLeaderboard, type LeaderboardPeriod, type LeaderboardRequest} from '@/lib/services/leaderboard';
 
-/** 榜单列表每页条数 */
-export const PAGE_SIZE = 20;
-
-/** 启用状态筛选 */
-export type StatusFilter = 'all' | 'enabled' | 'disabled';
-
-export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  {value: 'all', label: '全部状态'},
-  {value: 'enabled', label: '启用中'},
-  {value: 'disabled', label: '已停用'},
-];
-
 /** 统计周期 */
 export const PERIODS: { value: LeaderboardPeriod; label: string }[] = [
   {value: LEADERBOARD_PERIOD.total, label: '累计'},

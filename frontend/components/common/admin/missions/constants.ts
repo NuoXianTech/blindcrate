@@ -2,20 +2,8 @@ import type {AdminMission, MissionCycle, MissionRequest} from '@/lib/services/mi
 import {PROFIT_METRIC_PREFIX} from '@/lib/services/stats';
 import type {Currency} from '@/lib/services/wallet';
 
-/** 任务列表每页条数 */
-export const PAGE_SIZE = 20;
-
 /** 下拉框里的"全部"选项 */
 export const ALL = 'all';
-
-/** 启用状态筛选 */
-export type StatusFilter = 'all' | 'enabled' | 'disabled';
-
-export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  {value: 'all', label: '全部状态'},
-  {value: 'enabled', label: '已启用'},
-  {value: 'disabled', label: '已停用'},
-];
 
 /** 与后端 mission.Validate 一致 */
 export const CODE_PATTERN = /^[a-z0-9_]{1,32}$/;

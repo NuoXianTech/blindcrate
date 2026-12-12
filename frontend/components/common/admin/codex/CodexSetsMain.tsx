@@ -1,68 +1,61 @@
 'use client';
 
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {
+  ADMIN_PAGE_SIZE,
+  ENABLED_STATUS_FILTERS,
+  statusToEnabled,
+  type StatusFilter,
+} from '@/components/common/admin/constants';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
-import type {AdminCodexSet, ListCodexSetsData} from '@/lib/services/codex';
+import type {AdminCodexSet} from '@/lib/services/codex';
 import {toErrorMessage} from '@/lib/services/core';
 import type {LootPoolListItem} from '@/lib/services/loot';
 import {CodexSetDialog, type CodexSetFormOptions, type CodexSetTarget} from './CodexSetDialog';
 import {CodexSetRow} from './CodexSetRow';
-import {DeleteCodexSetDialog} from './DeleteCodexSetDialog';
-import {PAGE_SIZE, POOL_LIMIT, STATUS_FILTERS, memberStatus, toRequest, type StatusFilter} from './constants';
+import {POOL_LIMIT, memberStatus, toRequest} from './constants';
 
 /**
  * 图鉴管理: 收集组的搜索、按启用状态筛选, 新建、编辑、复制、启停、删除
  * 图鉴收录全部上架的藏品, 不需要单独配置
  */
 export function CodexSetsMain() {
-  const {user: me} = useAuth();
-  const isAdmin = !!me?.is_admin;
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListCodexSetsData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    isAdmin,
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      ({current: page, keyword: kw}) =>
+        services.codexAdmin.listSets({
+          current: page,
+          size: ADMIN_PAGE_SIZE,
+          keyword: kw || undefined,
+          is_enabled: statusToEnabled(status),
+        }),
+      [status],
+  );
 
   const catalog = useAdminCatalog();
   const [pools, setPools] = useState<LootPoolListItem[] | null>(null);
 
   const [editing, setEditing] = useState<CodexSetTarget | null>(null);
   const [deleting, setDeleting] = useState<AdminCodexSet | null>(null);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.codexAdmin.listSets({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            is_enabled: status === 'all' ? undefined : status === 'enabled',
-          }),
-      );
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
 
   // 掉落池只在编辑时用于批量添加藏品, 挂载时拉取一次
   useEffect(() => {
@@ -84,12 +77,6 @@ export function CodexSetsMain() {
       () => catalog.loaded ? new Map(catalog.items.map((i) => [i.id, i])) : null,
       [catalog.items, catalog.loaded],
   );
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (set: AdminCodexSet) => {
@@ -139,7 +126,7 @@ export function CodexSetsMain() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {STATUS_FILTERS.map((f) => (
+            {ENABLED_STATUS_FILTERS.map((f) => (
               <SelectItem key={f.value} value={f.value}>
                 {f.label}
               </SelectItem>
@@ -184,10 +171,22 @@ export function CodexSetsMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <CodexSetDialog target={editing} options={options} onClose={() => setEditing(null)} onSaved={load} />
-      <DeleteCodexSetDialog set={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`删除后玩家看不到这个收集组, 已领取的奖励不收回。代码 ${deleting?.code ?? ''} 之后也不能再用。只是暂时不想开放的话, 停用即可。`}
+        confirmLabel="删除"
+        onConfirm={async () => {
+          if (!deleting) return;
+          await services.codexAdmin.deleteSet(deleting.id);
+          toast.success(`已删除 ${deleting.name}`);
+          load();
+        }}
+      />
     </div>
   );
 }

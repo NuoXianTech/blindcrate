@@ -36,7 +36,7 @@ func init() {
 	// 赛季按代码对应; 与后台新建、修改的规则相同, 如时间不能重叠、已开始的赛季不能改开始时间
 	pack.RegisterTable(pack.Table[season.Season, CreateSeasonRequest]{
 		Code: pack.PackSeasons, Label: "赛季", Hint: "按代码对应, 含时间、段位分继承比例和奖励; 已结束的赛季只导出, 导入时只能新增或修改未结束的赛季", Order: pack.OrderSeasons,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("starts_at, id") },
+		Query: pack.OrderBy("starts_at, id"),
 		// 时间统一为 UTC, 便于比较
 		Pack: func(s *season.Season, _ func(string) string) CreateSeasonRequest {
 			return CreateSeasonRequest{
@@ -58,10 +58,7 @@ func init() {
 			req.StartsAt = req.StartsAt.Truncate(time.Minute).UTC()
 			req.EndsAt = req.EndsAt.Truncate(time.Minute).UTC()
 		},
-		Find: func(tx *gorm.DB, req *CreateSeasonRequest, current *season.Season) (bool, error) {
-			err := tx.Where("code = ?", req.Code).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Find: pack.FindByCode[season.Season](func(req *CreateSeasonRequest) string { return req.Code }, false),
 		// 已结束的赛季不能再新建, 提前标出, 不用等到写入时才失败
 		Check: func(_ *gorm.DB, _ *season.Season, found bool, req *CreateSeasonRequest) (string, error) {
 			if !found && !req.EndsAt.After(time.Now()) {

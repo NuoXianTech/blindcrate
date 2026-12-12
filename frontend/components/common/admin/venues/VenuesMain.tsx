@@ -1,27 +1,32 @@
 'use client';
 
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Plus, RefreshCw, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {
+  ACTIVE_STATUS_FILTERS,
+  ADMIN_PAGE_SIZE,
+  statusToEnabled,
+  type StatusFilter,
+} from '@/components/common/admin/constants';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import type {BotPersona} from '@/lib/services/bot';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {ItemEffect} from '@/lib/services/item';
 import type {LootPoolListItem} from '@/lib/services/loot';
-import type {AdminVenue, ListVenuesData} from '@/lib/services/venue';
-import {DeleteVenueDialog} from './DeleteVenueDialog';
+import type {AdminVenue} from '@/lib/services/venue';
 import {RecalibrateDialog} from './RecalibrateDialog';
 import {VenueDialog, type VenueOptions} from './VenueDialog';
 import {VenueRow} from './VenueRow';
-import {PAGE_SIZE, STATUS_FILTERS, toRequest, type StatusFilter} from './constants';
+import {toRequest} from './constants';
 
 /** 档位可选的掉落池和可选的人机风格的数量上限, 与列表接口的分页上限一致 */
 const OPTION_LIMIT = 100;
@@ -30,14 +35,27 @@ const OPTION_LIMIT = 100;
  * 地图管理: 搜索和状态筛选, 新建、编辑、启停、删除, 编辑时可以模拟货仓
  */
 export function VenuesMain() {
-  const {user: me} = useAuth();
-  const isAdmin = !!me?.is_admin;
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListVenuesData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    isAdmin,
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      ({current: page, keyword: kw}) =>
+        services.venueAdmin.listVenues({
+          current: page,
+          size: ADMIN_PAGE_SIZE,
+          keyword: kw || undefined,
+          is_enabled: statusToEnabled(status),
+        }),
+      [status],
+  );
 
   const catalog = useAdminCatalog();
   const [pools, setPools] = useState<LootPoolListItem[] | null>(null);
@@ -49,31 +67,6 @@ export function VenuesMain() {
   const [editing, setEditing] = useState<AdminVenue | 'new' | null>(null);
   const [deleting, setDeleting] = useState<AdminVenue | null>(null);
   const [recalibrating, setRecalibrating] = useState(false);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.venueAdmin.listVenues({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            is_enabled: status === 'all' ? undefined : status === 'enabled',
-          }),
-      );
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
 
   // 掉落池、条件类型、使用效果和人机风格只在编辑时用到, 挂载时拉取一次
   useEffect(() => {
@@ -105,12 +98,6 @@ export function VenuesMain() {
       loaded: catalog.loaded && pools !== null && types !== null && effects !== null && personas !== null,
     };
   }, [catalog.items, catalog.currencies, catalog.loaded, pools, types, effects, personas]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   // 启停也走修改接口, 需提交全部字段, 后端会重新模拟
   const toggleEnabled = async (venue: AdminVenue) => {
@@ -163,7 +150,7 @@ export function VenuesMain() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {STATUS_FILTERS.map((f) => (
+            {ACTIVE_STATUS_FILTERS.map((f) => (
               <SelectItem key={f.value} value={f.value}>
                 {f.label}
               </SelectItem>
@@ -208,10 +195,22 @@ export function VenuesMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <VenueDialog venue={editing} options={options} onClose={() => setEditing(null)} onSaved={load} />
-      <DeleteVenueDialog venue={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`删除后大厅中不再显示, 进行中的对局照常打完, 历史对局保留。代码 ${deleting?.code ?? ''} 之后也不能再用。只是暂时不想开放的话, 停用即可。`}
+        confirmLabel="删除"
+        onConfirm={async () => {
+          if (!deleting) return;
+          await services.venueAdmin.deleteVenue(deleting.id);
+          toast.success(`已删除 ${deleting.name}`);
+          load();
+        }}
+      />
       <RecalibrateDialog open={recalibrating} onClose={() => setRecalibrating(false)} onSaved={load} />
     </div>
   );

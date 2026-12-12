@@ -31,6 +31,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/effect"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -55,11 +56,7 @@ type ItemListItem struct {
 func QueryItems(ctx context.Context, req *ListItemsRequest) (int64, []ItemListItem, error) {
 	offset := (req.Current - 1) * req.Size
 
-	query := db.DB(ctx).Model(&item.Item{})
-	if req.Keyword != "" {
-		keyword := "%" + db.EscapeLike(req.Keyword) + "%"
-		query = query.Where("name ILIKE ? OR code ILIKE ?", keyword, keyword)
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&item.Item{}), req.Keyword, "name", "code")
 	if req.Quality != nil {
 		query = query.Where("quality = ?", *req.Quality)
 	}
@@ -104,65 +101,25 @@ func doCreateItem(ctx context.Context, req *ItemRequest) (*item.Item, error) {
 
 // doUpdateItem 修改物品, 返回修改后的物品和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateItem(ctx context.Context, itemID uint64, req *ItemRequest) (*item.Item, map[string]interface{}, error) {
-	var (
-		target  item.Item
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockItem(tx, &target, itemID); err != nil {
-			return err
-		}
-		old := target
-		if err := ApplyItem(tx, &target, req); err != nil {
-			return err
-		}
-		changes = audit.Changes(itemFields(&old), itemFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, nil, fault.Conflict(item.ItemNameTaken)
-		}
-		return nil, nil, err
-	}
-	return &target, changes, nil
+	return admin.Update(ctx, itemID, item.ItemNotFound, item.ItemNameTaken, func(tx *gorm.DB, target *item.Item) error {
+		return ApplyItem(tx, target, req)
+	}, itemFields)
 }
 
 // doDeleteItem 软删除物品, 返回被删除的物品和当时的持有人数
 //
 // 已持有的玩家背包保留该物品, 之后按占位物品展示和结算; 物品 ID 不会被新物品复用。
 func doDeleteItem(ctx context.Context, itemID uint64) (*item.Item, int64, error) {
-	var (
-		target  item.Item
-		holders int64
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockItem(tx, &target, itemID); err != nil {
-			return err
-		}
-		if err := tx.Model(&inventory.UserItem{}).Where("item_id = ? AND quantity > 0", itemID).Count(&holders).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
+	var holders int64
+	target, err := admin.Delete[item.Item](ctx, itemID, item.ItemNotFound, func(tx *gorm.DB, _ *item.Item) error {
+		return tx.Model(&inventory.UserItem{}).Where("item_id = ? AND quantity > 0", itemID).Count(&holders).Error
 	})
-	if err != nil {
-		return nil, 0, err
-	}
-	return &target, holders, nil
+	return target, holders, err
 }
 
 // LockItem 锁定未删除的物品, 防止并发修改和删除互相覆盖
 func LockItem(tx *gorm.DB, target *item.Item, itemID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), itemID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(item.ItemNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, itemID, item.ItemNotFound)
 }
 
 // itemCodePattern 物品代码, 小写字母、数字和下划线
@@ -258,10 +215,7 @@ func doCreateQuality(ctx context.Context, req *CreateQualityRequest) (*item.Qual
 	if err := ApplyQuality(target, &req.QualityRequest); err != nil {
 		return nil, err
 	}
-	if err := db.DB(ctx).Create(target).Error; err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, fault.Conflict(item.QualityTaken)
-		}
+	if err := admin.Create(ctx, target, item.QualityTaken); err != nil {
 		return nil, err
 	}
 	return target, nil

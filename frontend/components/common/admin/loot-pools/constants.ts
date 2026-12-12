@@ -1,17 +1,5 @@
 import type {LootPool, LootPoolRequest} from '@/lib/services/loot';
 
-/** 掉落池列表每页条数 */
-export const PAGE_SIZE = 20;
-
-/** 启用状态筛选 */
-export type StatusFilter = 'all' | 'enabled' | 'disabled';
-
-export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  {value: 'all', label: '全部状态'},
-  {value: 'enabled', label: '启用中'},
-  {value: 'disabled', label: '已停用'},
-];
-
 /** 与后端 loot 的校验一致 */
 export const CODE_PATTERN = /^[a-z0-9_]{1,64}$/;
 export const MAX_ENTRIES = 200;

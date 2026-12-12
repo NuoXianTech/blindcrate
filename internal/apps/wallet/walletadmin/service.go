@@ -164,10 +164,7 @@ func doCreateCurrency(ctx context.Context, req *CreateCurrencyRequest) (*wallet.
 	if err := wallet.ValidateCurrency(target); err != nil {
 		return nil, err
 	}
-	if err := db.DB(ctx).Create(target).Error; err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, fault.Conflict(wallet.CurrencyTaken)
-		}
+	if err := admin.Create(ctx, target, wallet.CurrencyTaken); err != nil {
 		return nil, err
 	}
 	return target, nil

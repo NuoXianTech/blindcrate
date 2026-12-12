@@ -29,6 +29,7 @@ import (
 	"maps"
 	"math/rand/v2"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"gorm.io/gorm"
 )
@@ -110,7 +111,7 @@ func Strategies(tx *gorm.DB) ([]StrategyView, error) {
 func validateParams(tx *gorm.DB, code string, values map[string]any) (map[string]any, error) {
 	def, ok := strategies[code]
 	if !ok {
-		return nil, &InvalidError{Reason: StrategyNotFound}
+		return nil, fault.Invalid(StrategyNotFound)
 	}
 	decoded, problem, err := def.schema.ValidateMap(tx, values)
 	switch {
@@ -119,9 +120,9 @@ func validateParams(tx *gorm.DB, code string, values map[string]any) (map[string
 	case problem == nil:
 		return params.Normalize(decoded)
 	case problem.Malformed:
-		return nil, &InvalidError{Reason: ParamsInvalid}
+		return nil, fault.Invalid(ParamsInvalid)
 	}
-	return nil, &InvalidError{Reason: fmt.Sprintf(ParamsRuleInvalid, problem.Reason)}
+	return nil, fault.Invalid(ParamsRuleInvalid, problem.Reason)
 }
 
 // Decide 按风格快照中的策略和参数做出决策; 策略没有注册或观察、决策的类型与策略不符时返回错误

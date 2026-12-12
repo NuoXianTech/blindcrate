@@ -1,17 +1,5 @@
 import type {AdminVenue, VenueRequest} from '@/lib/services/venue';
 
-/** 地图列表每页条数 */
-export const PAGE_SIZE = 20;
-
-/** 启用状态筛选 */
-export type StatusFilter = 'all' | 'enabled' | 'disabled';
-
-export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  {value: 'all', label: '全部状态'},
-  {value: 'enabled', label: '启用中'},
-  {value: 'disabled', label: '已停用'},
-];
-
 /** 模式, 与后端 venue.ModePve / ModeRanked 对应 */
 export const MODES = [
   {value: 'pve', label: '人机'},

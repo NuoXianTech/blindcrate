@@ -43,7 +43,7 @@ func init() {
 	// 段位按分数线对应; 与后台新建、修改的规则相同
 	pack.RegisterTable(pack.Table[ranked.Tier, RankedTierRequest]{
 		Code: PackRankedTiers, Label: "段位", Hint: "按分数线对应", Order: OrderRankedTiers,
-		Query: func(tx *gorm.DB) *gorm.DB { return tx.Order("min_rating") },
+		Query: pack.OrderBy("min_rating"),
 		Pack: func(t *ranked.Tier, _ func(string) string) RankedTierRequest {
 			return RankedTierRequest{Name: t.Name, MinRating: t.MinRating, Color: t.Color}
 		},
@@ -54,20 +54,10 @@ func init() {
 		Prepare: func(req *RankedTierRequest) {
 			req.Name, req.Color = strings.TrimSpace(req.Name), strings.ToLower(req.Color)
 		},
-		Find: func(tx *gorm.DB, req *RankedTierRequest, current *ranked.Tier) (bool, error) {
-			err := tx.Where("min_rating = ?", req.MinRating).Limit(1).Find(current).Error
-			return current.ID != 0, err
-		},
+		Find: pack.FindBy[ranked.Tier]("min_rating", func(req *RankedTierRequest) any { return req.MinRating }, false),
 		Lock: func(tx *gorm.DB, current *ranked.Tier) error { return lockRankedTier(tx, current, current.ID) },
-		Save: func(tx *gorm.DB, _ *pack.Run, current *ranked.Tier, req *RankedTierRequest) error {
-			target := current
-			if target == nil {
-				target = &ranked.Tier{}
-			}
-			if err := applyRankedTier(target, req); err != nil {
-				return err
-			}
-			return tx.Save(target).Error
-		},
+		Save: pack.SaveApplied(func(_ *gorm.DB, target *ranked.Tier, req *RankedTierRequest) error {
+			return applyRankedTier(target, req)
+		}),
 	})
 }

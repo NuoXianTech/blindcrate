@@ -26,15 +26,12 @@ package rankedadmin
 
 import (
 	"context"
-	"errors"
 	"strings"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
-	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // queryRankedTiers 获取全部段位, 按分数线从低到高
@@ -48,10 +45,7 @@ func doCreateRankedTier(ctx context.Context, req *RankedTierRequest) (*ranked.Ti
 	if err := applyRankedTier(target, req); err != nil {
 		return nil, err
 	}
-	if err := db.DB(ctx).Create(target).Error; err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, fault.Conflict(ranked.TierRatingTaken)
-		}
+	if err := admin.Create(ctx, target, ranked.TierRatingTaken); err != nil {
 		return nil, err
 	}
 	return target, nil
@@ -59,57 +53,19 @@ func doCreateRankedTier(ctx context.Context, req *RankedTierRequest) (*ranked.Ti
 
 // doUpdateRankedTier 修改段位, 返回修改后的段位和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateRankedTier(ctx context.Context, tierID uint64, req *RankedTierRequest) (*ranked.Tier, map[string]interface{}, error) {
-	var (
-		target  ranked.Tier
-		changes map[string]interface{}
-	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockRankedTier(tx, &target, tierID); err != nil {
-			return err
-		}
-		old := target
-		if err := applyRankedTier(&target, req); err != nil {
-			return err
-		}
-		changes = audit.Changes(rankedTierFields(&old), rankedTierFields(&target))
-		if len(changes) == 0 {
-			return nil
-		}
-		return tx.Save(&target).Error
-	})
-	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return nil, nil, fault.Conflict(ranked.TierRatingTaken)
-		}
-		return nil, nil, err
-	}
-	return &target, changes, nil
+	return admin.Update(ctx, tierID, ranked.TierNotFound, ranked.TierRatingTaken, func(_ *gorm.DB, target *ranked.Tier) error {
+		return applyRankedTier(target, req)
+	}, rankedTierFields)
 }
 
 // doDeleteRankedTier 删除段位, 段位分不受影响
 func doDeleteRankedTier(ctx context.Context, tierID uint64) (*ranked.Tier, error) {
-	var target ranked.Tier
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockRankedTier(tx, &target, tierID); err != nil {
-			return err
-		}
-		return tx.Delete(&target).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &target, nil
+	return admin.Delete[ranked.Tier](ctx, tierID, ranked.TierNotFound, nil)
 }
 
 // lockRankedTier 锁定段位, 防止并发修改和删除互相覆盖
 func lockRankedTier(tx *gorm.DB, target *ranked.Tier, tierID uint64) error {
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "UPDATE"}), tierID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.NotFound(ranked.TierNotFound)
-		}
-		return err
-	}
-	return nil
+	return admin.LockByID(tx, target, tierID, ranked.TierNotFound)
 }
 
 // applyRankedTier 写入段位字段并校验, 颜色统一为小写

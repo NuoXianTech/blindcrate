@@ -6,12 +6,11 @@ import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/components/common/auth';
-import {TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {ConfirmDialog, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {TierName} from '@/components/common/ranked';
 import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
 import type {Tier} from '@/lib/services/ranked';
-import {DeleteTierDialog} from './DeleteTierDialog';
 import {TierDialog} from './TierDialog';
 
 /**
@@ -87,7 +86,19 @@ export function TiersMain() {
       </div>
 
       <TierDialog tier={editing} onClose={() => setEditing(null)} onSaved={load} />
-      <DeleteTierDialog tier={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description="删除后无法恢复; 段位分不受影响, 原来在这个段位的人按剩下的分数线重新计算段位。"
+        confirmLabel="删除"
+        onConfirm={async () => {
+          if (!deleting) return;
+          await services.rankedAdmin.deleteTier(deleting.id);
+          toast.success(`已删除 ${deleting.name}`);
+          load();
+        }}
+      />
     </div>
   );
 }

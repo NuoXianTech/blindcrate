@@ -1,18 +1,7 @@
 'use client';
 
-import {LoaderCircle} from 'lucide-react';
 import {toast} from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import {useSubmit} from '@/hooks/use-submit';
+import {ConfirmDialog} from '@/components/common/layout';
 import services from '@/lib/services';
 import type {AdminShopOrder} from '@/lib/services/shop';
 
@@ -27,35 +16,19 @@ export function RefundOrderDialog({order, price, goods, onClose, onSaved}: {
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const {pending, submit} = useSubmit();
-
-  const handleConfirm = submit(async () => {
-    if (!order) return;
-    await services.shopAdmin.refundShopOrder(order.id);
-    toast.success(`已退款订单 #${order.id}`);
-    onSaved();
-    onClose();
-  });
-
   return (
-    <AlertDialog open={!!order} onOpenChange={(open) => !open && !pending && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            退款订单 #{order?.id} {order?.name} ×{order?.quantity}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            退还 {price || '0'}, 收回 {goods}; 价格中已下架的物品按回收价折成货币退还。用户的货币或物品不足以收回时不能退款。恢复库存和限购数量; 无法撤销。
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={pending} onClick={handleConfirm}>
-            {pending && <LoaderCircle className="animate-spin" />}
-            退款
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={!!order}
+      onClose={onClose}
+      title={`退款订单 #${order?.id ?? ''} ${order?.name ?? ''} ×${order?.quantity ?? ''}`}
+      description={`退还 ${price || '0'}, 收回 ${goods}; 价格中已下架的物品按回收价折成货币退还。用户的货币或物品不足以收回时不能退款。恢复库存和限购数量; 无法撤销。`}
+      confirmLabel="退款"
+      onConfirm={async () => {
+        if (!order) return;
+        await services.shopAdmin.refundShopOrder(order.id);
+        toast.success(`已退款订单 #${order.id}`);
+        onSaved();
+      }}
+    />
   );
 }

@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
@@ -116,9 +117,7 @@ func QueryMails(ctx context.Context, req *ListMailsRequest) (int64, []MailItem, 
 	if req.Source != "" {
 		query = query.Where("mails.source = ?", req.Source)
 	}
-	if req.Keyword != "" {
-		query = query.Where("mails.title ILIKE ?", "%"+db.EscapeLike(req.Keyword)+"%")
-	}
+	query = db.WhereKeyword(query, req.Keyword, "mails.title")
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -148,10 +147,7 @@ type BroadcastItem struct {
 func QueryBroadcasts(ctx context.Context, req *ListBroadcastsRequest) (int64, []BroadcastItem, error) {
 	offset := (req.Current - 1) * req.Size
 
-	query := db.DB(ctx).Model(&mailbox.Broadcast{})
-	if req.Keyword != "" {
-		query = query.Where("mail_broadcasts.title ILIKE ?", "%"+db.EscapeLike(req.Keyword)+"%")
-	}
+	query := db.WhereKeyword(db.DB(ctx).Model(&mailbox.Broadcast{}), req.Keyword, "mail_broadcasts.title")
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -247,10 +243,7 @@ func doRevokeBroadcast(ctx context.Context, operatorID, broadcastID uint64) (*ma
 		removed int64
 	)
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", broadcastID).First(&target).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fault.NotFound(mailbox.BroadcastNotFound)
-			}
+		if err := admin.LockByID(tx, &target, broadcastID, mailbox.BroadcastNotFound); err != nil {
 			return err
 		}
 		if target.RevokedAt != nil {

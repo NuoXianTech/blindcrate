@@ -1,72 +1,62 @@
 'use client';
 
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {ADMIN_PAGE_SIZE, statusToEnabled, type StatusFilter} from '@/components/common/admin/constants';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
-import type {AdminShopItem, ListAdminShopItemsData} from '@/lib/services/shop';
-import {DeleteShopItemDialog} from './DeleteShopItemDialog';
+import type {AdminShopItem} from '@/lib/services/shop';
 import {ShopItemDialog, type ShopItemOptions, type ShopItemTarget} from './ShopItemDialog';
 import {ShopItemRow} from './ShopItemRow';
-import {ALL, PAGE_SIZE, STATUS_FILTERS, toRequest, type StatusFilter} from './constants';
+import {ALL, STATUS_FILTERS, toRequest} from './constants';
 
 /**
  * 商品管理: 搜索、按页签和上架状态筛选, 新建、编辑、复制、上下架、删除
  */
 export function ShopItemsMain() {
-  const {user: me} = useAuth();
-  const isAdmin = !!me?.is_admin;
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [tab, setTab] = useState(ALL);
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListAdminShopItemsData | null>(null);
   // 列表加载的时间, 用于判断销售状态
   const [loadedAt, setLoadedAt] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const {
+    isAdmin,
+    data,
+    loading,
+    current,
+    setCurrent,
+    keywordInput,
+    setKeywordInput,
+    handleSearch,
+    reload: load,
+  } = useAdminList(
+      async ({current: page, keyword: kw}) => {
+        const res = await services.shopAdmin.listShopItems({
+          current: page,
+          size: ADMIN_PAGE_SIZE,
+          keyword: kw || undefined,
+          tab: tab === ALL ? undefined : tab,
+          is_enabled: statusToEnabled(status),
+        });
+        setLoadedAt(Date.now());
+        return res;
+      },
+      [tab, status],
+  );
 
   const catalog = useAdminCatalog();
   const [types, setTypes] = useState<ConditionType[] | null>(null);
 
   const [editing, setEditing] = useState<ShopItemTarget | null>(null);
   const [deleting, setDeleting] = useState<AdminShopItem | null>(null);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.shopAdmin.listShopItems({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            tab: tab === ALL ? undefined : tab,
-            is_enabled: status === 'all' ? undefined : status === 'enabled',
-          }),
-      );
-      setLoadedAt(Date.now());
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, tab, status, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
 
   // 条件类型只在编辑购买条件时用到, 挂载时拉取一次
   useEffect(() => {
@@ -84,12 +74,6 @@ export function ShopItemsMain() {
     tabs: tabs ?? [],
     loaded: catalog.loaded && types !== null,
   }), [catalog.items, catalog.currencies, catalog.loaded, types, tabs]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
 
   // 上下架也走修改接口, 需提交全部字段
   const toggleEnabled = async (item: AdminShopItem) => {
@@ -204,10 +188,22 @@ export function ShopItemsMain() {
         </Table>
       </div>
 
-      <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
+      <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
       <ShopItemDialog target={editing} options={options} onClose={() => setEditing(null)} onSaved={load} />
-      <DeleteShopItemDialog item={deleting} onClose={() => setDeleting(null)} onSaved={load} />
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`删除后商城中不再显示, 已有订单保留, 仍可退款。代码 ${deleting?.code ?? ''} 之后也不能再用。只是暂时不想卖的话, 下架即可。`}
+        confirmLabel="删除"
+        onConfirm={async () => {
+          if (!deleting) return;
+          await services.shopAdmin.deleteShopItem(deleting.id);
+          toast.success(`已删除 ${deleting.name}`);
+          load();
+        }}
+      />
     </div>
   );
 }

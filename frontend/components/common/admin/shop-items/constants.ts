@@ -1,13 +1,8 @@
+import type {StatusFilter} from '@/components/common/admin/constants';
 import type {AdminShopItem, ShopItemRequest} from '@/lib/services/shop';
-
-/** 商品列表每页条数 */
-export const PAGE_SIZE = 20;
 
 /** 下拉框里的"全部"选项 */
 export const ALL = 'all';
-
-/** 上架状态筛选 */
-export type StatusFilter = 'all' | 'enabled' | 'disabled';
 
 export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   {value: 'all', label: '全部状态'},
