@@ -42,7 +42,8 @@ const (
 	MissionNotFound   = "任务不存在"
 	RequirementUnmet  = "未满足任务条件: %s"
 	NotCompleted      = "任务还没有完成"
-	AlreadyClaimed    = "本周期的奖励已领取"
-	RewardUnavailable = "奖励中的货币或物品已停用, 暂时无法领取"
+	AlreadyClaimed     = "本周期的奖励已领取"
+	NoClaimableMission = "暂无可领取的任务奖励"
+	RewardUnavailable  = "奖励中的货币或物品已停用, 暂时无法领取"
 	RewardTooLarge    = "奖励数量超出上限, 无法领取"
 )

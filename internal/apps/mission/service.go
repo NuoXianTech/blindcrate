@@ -430,3 +430,142 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 	}
 	return &ClaimResult{Received: received}, nil
 }
+
+// ClaimAllResult 一键领取的结果
+type ClaimAllResult struct {
+	ClaimedCount int           `json:"claimed_count"` // 本次成功领取的任务数
+	Received     []reward.Line `json:"received"`      // 合并后的实际获得货币和物品
+}
+
+// ClaimAll 一键领取当前所有已完成且满足条件的任务奖励
+//
+// 单个任务奖励暂时无法发放时跳过该任务继续领取其余任务; 若全部可领任务都无法发放则返回对应错误。
+func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
+	now := time.Now()
+	var (
+		deliveries []*reward.Delivery
+		firstErr   error
+	)
+	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		var missions []Mission
+		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("is_enabled").
+			Order("sort_order, id").
+			Find(&missions).Error; err != nil {
+			return err
+		}
+		if len(missions) == 0 {
+			return fault.Conflict(NoClaimableMission)
+		}
+		progress, err := queryProgress(tx, userID, missions, now)
+		if err != nil {
+			return err
+		}
+		claimed, err := queryClaimed(tx, userID, missions, now)
+		if err != nil {
+			return err
+		}
+
+		for i, m := range missions {
+			period := Period(m.Cycle, now)
+			if claimed[claimKey{m.ID, period}] {
+				continue
+			}
+			if progress[statKey{m.Scope, period, m.Metric}] < m.Target {
+				continue
+			}
+			unmet, err := condition.FirstUnmet(tx, userID, m.Requirements)
+			if err != nil {
+				return err
+			}
+			if unmet != nil {
+				continue
+			}
+
+			sp := fmt.Sprintf("claim_all_%d", i)
+			if err := tx.SavePoint(sp).Error; err != nil {
+				return err
+			}
+			inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ClaimRecord{MissionID: m.ID, UserID: userID, Period: period})
+			if inserted.Error != nil {
+				return inserted.Error
+			}
+			if inserted.RowsAffected == 0 {
+				_ = tx.RollbackTo(sp).Error
+				continue
+			}
+			delivery, err := reward.Deliver(tx, &reward.ApplyRequest{
+				UserID:         userID,
+				Bundle:         m.Reward,
+				BizType:        BizReward,
+				BizID:          strconv.FormatUint(m.ID, 10),
+				IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", m.ID, period, userID),
+				Remark:         m.Name,
+			})
+			if err != nil {
+				switch reward.FailureOf(err) {
+				case reward.Unavailable:
+					if firstErr == nil {
+						firstErr = fault.Forbidden(RewardUnavailable)
+					}
+					if rbErr := tx.RollbackTo(sp).Error; rbErr != nil {
+						return rbErr
+					}
+					continue
+				case reward.TooLarge:
+					if firstErr == nil {
+						firstErr = fault.Forbidden(RewardTooLarge)
+					}
+					if rbErr := tx.RollbackTo(sp).Error; rbErr != nil {
+						return rbErr
+					}
+					continue
+				default:
+					return err
+				}
+			}
+			deliveries = append(deliveries, delivery)
+		}
+
+		if len(deliveries) == 0 {
+			if firstErr != nil {
+				return firstErr
+			}
+			return fault.Conflict(NoClaimableMission)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var allLines []reward.Line
+	for _, d := range deliveries {
+		d.Push(ctx)
+		lines, err := d.Received(db.DB(ctx))
+		if err != nil {
+			return nil, err
+		}
+		allLines = append(allLines, lines...)
+	}
+	return &ClaimAllResult{
+		ClaimedCount: len(deliveries),
+		Received:     mergeReceivedLines(allLines),
+	}, nil
+}
+
+// mergeReceivedLines 合并同类货币或物品的发放明细, 保持首次出现顺序
+func mergeReceivedLines(lines []reward.Line) []reward.Line {
+	merged := make([]reward.Line, 0, len(lines))
+	index := make(map[string]int, len(lines))
+	for _, line := range lines {
+		key := fmt.Sprintf("%s:%d", line.Currency, line.ItemID)
+		if idx, ok := index[key]; ok {
+			merged[idx].Amount += line.Amount
+		} else {
+			index[key] = len(merged)
+			merged = append(merged, line)
+		}
+	}
+	return merged
+}

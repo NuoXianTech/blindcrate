@@ -10731,6 +10731,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/missions/claim-all": {
+            "post": {
+                "description": "一次领取当前周期内全部已完成且满足条件的任务奖励; 该场景开启人机验证时只需验证一次",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mission"
+                ],
+                "summary": "一键领取全部可领任务奖励",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "人机验证令牌, 该场景开启人机验证时必填",
+                        "name": "X-Captcha-Token",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/mission.ClaimAllResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/missions/{code}/claim": {
             "post": {
                 "description": "进度达到目标且满足任务条件时领取当前周期的奖励; 已下架的物品按回收价折成货币发放。不满足条件或奖励暂时无法发放时返回 403",
@@ -16511,6 +16581,22 @@ const docTemplate = `{
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "mission.ClaimAllResult": {
+            "type": "object",
+            "properties": {
+                "claimed_count": {
+                    "description": "本次成功领取的任务数",
+                    "type": "integer"
+                },
+                "received": {
+                    "description": "合并后的实际获得货币和物品",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/reward.Line"
+                    }
                 }
             }
         },

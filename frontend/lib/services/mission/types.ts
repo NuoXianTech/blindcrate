@@ -60,6 +60,14 @@ export interface ClaimMissionResult {
   received: RewardLine[];
 }
 
+/** 一键领取的结果 */
+export interface ClaimAllMissionsResult {
+  /** 本次成功领取的任务数 */
+  claimed_count: number;
+  /** 合并后的实际获得货币和物品 */
+  received: RewardLine[];
+}
+
 /** 后台看到的任务, 对应后端 mission.Mission */
 export interface AdminMission {
   id: number;

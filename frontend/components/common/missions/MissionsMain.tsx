@@ -1,9 +1,10 @@
 'use client';
 
 import {useCallback, useEffect, useState} from 'react';
-import {ClipboardList, Trophy} from 'lucide-react';
+import {CheckCheck, ClipboardList, LoaderCircle, Trophy} from 'lucide-react';
 import {toast} from 'sonner';
 import {Badge} from '@/components/ui/badge';
+import {Button} from '@/components/ui/button';
 import {Skeleton} from '@/components/ui/skeleton';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/components/common/auth';
@@ -31,6 +32,7 @@ export function MissionsMain() {
   const [data, setData] = useState<MissionsData | null>(null);
   const [tab, setTab] = useState('');
   const [claiming, setClaiming] = useState<string | null>(null);
+  const [claimingAll, setClaimingAll] = useState(false);
   const [result, setResult] = useState<ClaimMissionResult | null>(null);
   const {pending, submit} = useSubmit();
   const captcha = useCaptchaDialog('mission');
@@ -63,6 +65,19 @@ export function MissionsMain() {
     }
   })();
 
+  const claimAll = submit(async () => {
+    setClaimingAll(true);
+    try {
+      const token = await captcha.verify();
+      const res = await services.mission.claimAll(token);
+      toast.success(`已领取 ${res.claimed_count} 个任务奖励`);
+      setResult({received: res.received});
+    } finally {
+      setClaimingAll(false);
+      void load();
+    }
+  });
+
   const groups = data?.groups ?? [];
   const active = groups.some((g) => g.cycle === tab) ? tab : groups[0]?.cycle;
 
@@ -70,7 +85,15 @@ export function MissionsMain() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">任务</h1>
-        {!!data?.claimable && <Badge>{data.claimable} 个奖励待领取</Badge>}
+        {!!data?.claimable && (
+          <div className="flex items-center gap-2">
+            <Badge>{data.claimable} 个奖励待领取</Badge>
+            <Button size="sm" disabled={pending} onClick={() => void claimAll()}>
+              {claimingAll ? <LoaderCircle className="animate-spin" /> : <CheckCheck />}
+              一键领取
+            </Button>
+          </div>
+        )}
       </div>
 
       {!data ? (

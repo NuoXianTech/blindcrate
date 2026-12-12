@@ -79,3 +79,28 @@ func ClaimMission(c *gin.Context) {
 	logger.InfoF(ctx, "[ClaimMission] %d claimed mission %s", user.ID, code)
 	reply.OK(c, result)
 }
+
+// ClaimAllMissions
+// @Tags mission
+// @Summary 一键领取全部可领任务奖励
+// @Description 一次领取当前周期内全部已完成且满足条件的任务奖励; 该场景开启人机验证时只需验证一次
+// @Produce json
+// @Param X-Captcha-Token header string false "人机验证令牌, 该场景开启人机验证时必填"
+// @Success 200 {object} reply.Response{data=ClaimAllResult}
+// @Failure 400 {object} reply.Response
+// @Failure 401 {object} reply.Response
+// @Failure 403 {object} reply.Response
+// @Failure 409 {object} reply.Response
+// @Failure 500 {object} reply.Response
+// @Router /api/v1/missions/claim-all [post]
+func ClaimAllMissions(c *gin.Context) {
+	ctx := c.Request.Context()
+	user := auth.CurrentUser(c)
+	result, err := ClaimAll(ctx, user.ID)
+	if err != nil {
+		reply.Fail(c, err, "[ClaimAllMissions] claim all failed")
+		return
+	}
+	logger.InfoF(ctx, "[ClaimAllMissions] %d claimed %d missions", user.ID, result.ClaimedCount)
+	reply.OK(c, result)
+}
