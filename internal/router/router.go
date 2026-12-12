@@ -300,6 +300,7 @@ func userRoutes(r *gin.RouterGroup) {
 	missionRouter := r.Group("/missions")
 	{
 		missionRouter.GET("", mission.ListMissions)
+		missionRouter.POST("/claim-all", ratelimit.ByUser("mission:claim_all", ratelimit.PerMinute(30)), captcha.Required(captcha.SceneMission), mission.ClaimAllMissions)
 		missionRouter.POST("/:code/claim", ratelimit.ByUser("mission:claim", ratelimit.PerMinute(60)), captcha.Required(captcha.SceneMission), mission.ClaimMission)
 	}
 
