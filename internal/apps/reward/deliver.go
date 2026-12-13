@@ -71,17 +71,53 @@ func FailureOf(err error) Failure {
 // 全是已下架且没有回收价的物品时什么也发不出, 返回的错误 FailureOf 为 Unavailable; 合并后超出上限时为 TooLarge。
 // 需要在发放前记下实际内容时调用, 否则直接用 Deliver。
 func Prepare(tx *gorm.DB, bundle Bundle) (Bundle, error) {
-	bundle, err := Deliverable(tx, bundle, nil)
+	itemIDs := make([]uint64, len(bundle.Items))
+	for i, line := range bundle.Items {
+		itemIDs[i] = line.ItemID
+	}
+	items, err := item.Resolve(tx, itemIDs)
 	if err != nil {
 		return Bundle{}, err
 	}
-	if bundle, err = bundle.Normalize(); err != nil {
+	return prepareWith(bundle, items)
+}
+
+// PrepareBatch 批量预处理多份奖励: 一次性查询全部涉及的物品, 再逐份折算下架物品并合并同类项
+//
+// 返回与 bundles 等长的预处理结果和逐份业务错误(可用 FailureOf 判断); 仅查库失败时返回第三个错误。
+func PrepareBatch(tx *gorm.DB, bundles []Bundle) ([]Bundle, []error, error) {
+	if len(bundles) == 0 {
+		return nil, nil, nil
+	}
+	var itemIDs []uint64
+	for _, b := range bundles {
+		for _, line := range b.Items {
+			itemIDs = append(itemIDs, line.ItemID)
+		}
+	}
+	items, err := item.Resolve(tx, itemIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	prepared := make([]Bundle, len(bundles))
+	itemErrs := make([]error, len(bundles))
+	for i, b := range bundles {
+		prepared[i], itemErrs[i] = prepareWith(b, items)
+	}
+	return prepared, itemErrs, nil
+}
+
+// prepareWith 按已查出的物品信息完成单份奖励的折算与归一化
+func prepareWith(bundle Bundle, items map[uint64]*item.Item) (Bundle, error) {
+	converted := deliverableWith(bundle, items, nil)
+	normalized, err := converted.Normalize()
+	if err != nil {
 		return Bundle{}, err
 	}
-	if bundle.IsEmpty() {
+	if normalized.IsEmpty() {
 		return Bundle{}, errNothing
 	}
-	return bundle, nil
+	return normalized, nil
 }
 
 // Delivery 一次发放的结果, 见 Deliver
@@ -104,7 +140,12 @@ func Deliver(tx *gorm.DB, req *ApplyRequest) (*Delivery, error) {
 	}
 	prepared := *req
 	prepared.Bundle = bundle
-	result, replayed, err := Apply(tx, &prepared)
+	return DeliverPrepared(tx, &prepared)
+}
+
+// DeliverPrepared 发放一份已经由 Prepare 或 PrepareBatch 处理过的奖励, 跳过重复的物品查询与折算
+func DeliverPrepared(tx *gorm.DB, req *ApplyRequest) (*Delivery, error) {
+	result, replayed, err := Apply(tx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -116,9 +157,19 @@ func (d *Delivery) Replayed() bool { return d.replayed }
 
 // Push 把变动后的余额和物品数量推送给用户, 需要在事务提交后调用; 重放时不推送, 推送失败只记录日志
 func (d *Delivery) Push(ctx context.Context) {
-	if !d.replayed {
-		d.result.Push(ctx)
+	PushDeliveries(ctx, d)
+}
+
+// PushDeliveries 合并多次非重放发放产生的流水, 按余额和物品各自一次推送给对应用户, 需要在事务提交后调用
+func PushDeliveries(ctx context.Context, deliveries ...*Delivery) {
+	results := make([]*Result, 0, len(deliveries))
+	for _, d := range deliveries {
+		if d == nil || d.replayed {
+			continue
+		}
+		results = append(results, d.result)
 	}
+	PushResults(ctx, results...)
 }
 
 // Received 实际发放的内容, 带名称便于展示
@@ -128,4 +179,30 @@ func (d *Delivery) Received(tx *gorm.DB) ([]Line, error) {
 		return nil, err
 	}
 	return lines[0], nil
+}
+
+// ReceivedLines 一次性查出多次发放的名称并合并同类货币和物品明细
+func ReceivedLines(tx *gorm.DB, deliveries ...*Delivery) ([]Line, error) {
+	bundles := make([]Bundle, 0, len(deliveries))
+	for _, d := range deliveries {
+		if d != nil {
+			bundles = append(bundles, d.Bundle)
+		}
+	}
+	if len(bundles) == 0 {
+		return []Line{}, nil
+	}
+	grouped, err := Lines(tx, bundles...)
+	if err != nil {
+		return nil, err
+	}
+	total := 0
+	for _, lines := range grouped {
+		total += len(lines)
+	}
+	all := make([]Line, 0, total)
+	for _, lines := range grouped {
+		all = append(all, lines...)
+	}
+	return MergeLines(all), nil
 }

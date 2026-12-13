@@ -31,6 +31,8 @@
 //   - 清理: 每天删除过期很久的邮件, 并把超出保留封数的旧邮件移出信箱, 见 HandleCleanup
 package mailbox
 
+import "time"
+
 // 早期定义的邮件来源, 其他模块在自己的 init 中用 RegisterSource 登记
 const (
 	SourceAdmin     = "admin"     // 管理员发给指定用户, 来源单号为发送时的幂等键
@@ -72,4 +74,12 @@ const (
 	cleanupBatch   = 1000 // 清理时每批删除的行数
 	defaultSender  = "系统"
 	maxSourceIDLen = 64 // 来源单号的最大长度
+)
+
+// 全服邮件缓存与一键领取内部常量
+const (
+	activeBroadcastsCacheKey = "blindcrate:mailbox:broadcasts:active" // 有效全服邮件列表缓存键
+	activeBroadcastsCacheTTL = 60 * time.Second                       // 有效全服邮件列表缓存时长, 创建和撤回时主动失效
+	broadcastLoadTimeout     = 15 * time.Second                       // 有效全服邮件回源 singleflight 超时上限
+	claimAllSavePoint        = "mailbox_claim_all"                    // 一键领取单封邮件失败时回滚用的保存点名
 )

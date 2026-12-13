@@ -367,15 +367,30 @@ type ClaimResult struct {
 	Received []reward.Line `json:"received"` // 实际得到的货币和物品, 已下架的物品按回收价折成了货币
 }
 
+// errMissionAlreadyClaimed 一键领取时并发命中已领取记录的内部标记错误, 用于回滚并释放保存点后跳过该任务
+var errMissionAlreadyClaimed = errors.New("mission: already claimed")
+
+// claimFailureError 将奖励内容本身不可发放的错误转换为任务模块错误, 非奖励内容错误返回 nil
+func claimFailureError(err error) error {
+	switch reward.FailureOf(err) {
+	case reward.Unavailable:
+		return fault.Forbidden(RewardUnavailable)
+	case reward.TooLarge:
+		return fault.Forbidden(RewardTooLarge)
+	default:
+		return nil
+	}
+}
+
 // Claim 领取任务当前周期的奖励
 //
-// 任务加共享锁, 与后台修改和删除互斥; 领取记录的主键防止同一周期重复领取, 发放的幂等键再兜底一次。
+// 领取记录的主键防止同一周期重复领取, 发放的幂等键再兜底一次; 不对配置表加共享锁, 避免跨日刷新时触发 MultiXact 争用。
 // 奖励中已下架或已删除的物品按回收价折成货币; 货币已停用时返回 RewardUnavailable, 可以之后再领取。
 func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		var m Mission
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("code = ? AND is_enabled", code).First(&m).Error; err != nil {
+		if err := tx.Where("code = ? AND is_enabled", code).First(&m).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return fault.NotFound(MissionNotFound)
 			}
@@ -403,6 +418,7 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 		if inserted.RowsAffected == 0 {
 			return fault.Conflict(AlreadyClaimed)
 		}
+
 		// 奖励发不出时不记领取, 奖励改好后还可以领
 		delivery, err = reward.Deliver(tx, &reward.ApplyRequest{
 			UserID:         userID,
@@ -412,11 +428,8 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 			IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", m.ID, period, userID),
 			Remark:         m.Name,
 		})
-		switch reward.FailureOf(err) {
-		case reward.Unavailable:
-			return fault.Forbidden(RewardUnavailable)
-		case reward.TooLarge:
-			return fault.Forbidden(RewardTooLarge)
+		if failure := claimFailureError(err); failure != nil {
+			return failure
 		}
 		return err
 	})
@@ -439,19 +452,28 @@ type ClaimAllResult struct {
 
 // ClaimAll 一键领取当前所有已完成且满足条件的任务奖励
 //
-// 单个任务奖励暂时无法发放时跳过该任务继续领取其余任务; 若全部可领任务都无法发放则返回对应错误。
+// 单个任务奖励暂时无法发放时通过及时释放的保存点跳过该任务继续领取其余任务; 若全部可领任务都无法发放则返回对应错误。
+// 事务内一次预处理全部奖励并按统一顺序锁齐用户背包与余额行, 提交后合并推送与名称查询。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 	now := time.Now()
 	var (
 		deliveries []*reward.Delivery
 		firstErr   error
 	)
+	recordClaimFailure := func(err error) bool {
+		failure := claimFailureError(err)
+		if failure == nil {
+			return false
+		}
+		if firstErr == nil {
+			firstErr = failure
+		}
+		return true
+	}
+
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		var missions []Mission
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
-			Where("is_enabled").
-			Order("sort_order, id").
-			Find(&missions).Error; err != nil {
+		if err := tx.Where("is_enabled").Order("sort_order, id").Find(&missions).Error; err != nil {
 			return err
 		}
 		if len(missions) == 0 {
@@ -466,7 +488,14 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			return err
 		}
 
-		for i, m := range missions {
+		type eligibleMission struct {
+			mission Mission
+			period  string
+			bundle  reward.Bundle
+		}
+		eligible := make([]eligibleMission, 0, len(missions))
+		rawBundles := make([]reward.Bundle, 0, len(missions))
+		for _, m := range missions {
 			period := Period(m.Cycle, now)
 			if claimed[claimKey{m.ID, period}] {
 				continue
@@ -481,48 +510,76 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			if unmet != nil {
 				continue
 			}
+			eligible = append(eligible, eligibleMission{mission: m, period: period})
+			rawBundles = append(rawBundles, m.Reward)
+		}
+		if len(eligible) == 0 {
+			return fault.Conflict(NoClaimableMission)
+		}
 
-			sp := fmt.Sprintf("claim_all_%d", i)
-			if err := tx.SavePoint(sp).Error; err != nil {
-				return err
-			}
-			inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ClaimRecord{MissionID: m.ID, UserID: userID, Period: period})
-			if inserted.Error != nil {
-				return inserted.Error
-			}
-			if inserted.RowsAffected == 0 {
-				_ = tx.RollbackTo(sp).Error
-				continue
-			}
-			delivery, err := reward.Deliver(tx, &reward.ApplyRequest{
-				UserID:         userID,
-				Bundle:         m.Reward,
-				BizType:        BizReward,
-				BizID:          strconv.FormatUint(m.ID, 10),
-				IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", m.ID, period, userID),
-				Remark:         m.Name,
-			})
-			if err != nil {
-				switch reward.FailureOf(err) {
-				case reward.Unavailable:
-					if firstErr == nil {
-						firstErr = fault.Forbidden(RewardUnavailable)
-					}
-					if rbErr := tx.RollbackTo(sp).Error; rbErr != nil {
-						return rbErr
-					}
+		prepared, prepErrs, err := reward.PrepareBatch(tx, rawBundles)
+		if err != nil {
+			return err
+		}
+		ready := make([]eligibleMission, 0, len(eligible))
+		lockBundles := make([]reward.Bundle, 0, len(eligible))
+		for i, entry := range eligible {
+			if prepErrs[i] != nil {
+				if recordClaimFailure(prepErrs[i]) {
 					continue
-				case reward.TooLarge:
-					if firstErr == nil {
-						firstErr = fault.Forbidden(RewardTooLarge)
-					}
-					if rbErr := tx.RollbackTo(sp).Error; rbErr != nil {
-						return rbErr
-					}
-					continue
-				default:
-					return err
 				}
+				return prepErrs[i]
+			}
+			entry.bundle = prepared[i]
+			ready = append(ready, entry)
+			lockBundles = append(lockBundles, prepared[i])
+		}
+		if len(ready) == 0 {
+			if firstErr != nil {
+				return firstErr
+			}
+			return fault.Conflict(NoClaimableMission)
+		}
+
+		// 一次按统一顺序锁齐全部涉及的背包和余额行, 避免循环发放时与并发操作死锁
+		if err := reward.Lock(tx, userID, lockBundles...); err != nil {
+			return err
+		}
+
+		deliveries = make([]*reward.Delivery, 0, len(ready))
+		for _, entry := range ready {
+			var delivery *reward.Delivery
+			spErr := db.WithSavePoint(tx, claimAllSavePoint, func() error {
+				inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ClaimRecord{
+					MissionID: entry.mission.ID,
+					UserID:    userID,
+					Period:    entry.period,
+				})
+				if inserted.Error != nil {
+					return inserted.Error
+				}
+				if inserted.RowsAffected == 0 {
+					return errMissionAlreadyClaimed
+				}
+				var err error
+				delivery, err = reward.DeliverPrepared(tx, &reward.ApplyRequest{
+					UserID:         userID,
+					Bundle:         entry.bundle,
+					BizType:        BizReward,
+					BizID:          strconv.FormatUint(entry.mission.ID, 10),
+					IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", entry.mission.ID, entry.period, userID),
+					Remark:         entry.mission.Name,
+				})
+				return err
+			})
+			if spErr != nil {
+				if errors.Is(spErr, errMissionAlreadyClaimed) {
+					continue
+				}
+				if recordClaimFailure(spErr) {
+					continue
+				}
+				return spErr
 			}
 			deliveries = append(deliveries, delivery)
 		}
@@ -539,33 +596,13 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 		return nil, err
 	}
 
-	var allLines []reward.Line
-	for _, d := range deliveries {
-		d.Push(ctx)
-		lines, err := d.Received(db.DB(ctx))
-		if err != nil {
-			return nil, err
-		}
-		allLines = append(allLines, lines...)
+	reward.PushDeliveries(ctx, deliveries...)
+	received, err := reward.ReceivedLines(db.DB(ctx), deliveries...)
+	if err != nil {
+		return nil, err
 	}
 	return &ClaimAllResult{
 		ClaimedCount: len(deliveries),
-		Received:     mergeReceivedLines(allLines),
+		Received:     received,
 	}, nil
-}
-
-// mergeReceivedLines 合并同类货币或物品的发放明细, 保持首次出现顺序
-func mergeReceivedLines(lines []reward.Line) []reward.Line {
-	merged := make([]reward.Line, 0, len(lines))
-	index := make(map[string]int, len(lines))
-	for _, line := range lines {
-		key := fmt.Sprintf("%s:%d", line.Currency, line.ItemID)
-		if idx, ok := index[key]; ok {
-			merged[idx].Amount += line.Amount
-		} else {
-			index[key] = len(merged)
-			merged = append(merged, line)
-		}
-	}
-	return merged
 }

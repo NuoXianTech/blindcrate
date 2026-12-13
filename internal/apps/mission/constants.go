@@ -60,4 +60,5 @@ const (
 	maxNameLength        = 64
 	maxDescriptionLength = 255
 	MaxTarget            = 1_000_000_000_000 // 目标值的上限
+	claimAllSavePoint    = "mission_claim_all"
 )

@@ -286,13 +286,13 @@ type ClaimResult struct {
 
 // Claim 领取收集组的奖励, 需要集齐组内全部启用的藏品
 //
-// 收集组加共享锁, 与后台修改和删除互斥; 领取记录的主键防止重复领取, 发放的幂等键再兜底一次。
+// 领取记录的主键防止重复领取, 发放的幂等键再兜底一次; 不对配置表加共享锁, 避免并发领取触发 MultiXact 争用。
 // 奖励中已下架或已删除的物品按回收价折成货币; 货币已停用时返回 RewardUnavailable, 可以之后再领取。
 func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		var s Set
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("code = ? AND is_enabled", code).First(&s).Error; err != nil {
+		if err := tx.Where("code = ? AND is_enabled", code).First(&s).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return fault.NotFound(SetNotFound)
 			}

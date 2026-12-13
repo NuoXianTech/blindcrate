@@ -27,12 +27,17 @@ package pack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
+
+// errCompareRollback 试跑设置导入后用于触发保存点回滚的内部标记错误
+var errCompareRollback = errors.New("pack: rollback compare savepoint")
 
 // 设置是这里唯一自己注册的配置种类: 它不是一张表, 旧版本的包升级时还要改它的内容, 见 packUpgrades; 其他配置种类由各模块在自己的 init 中注册
 func init() {
@@ -92,15 +97,15 @@ func settingsEntry(r *Run, key string, raw json.RawMessage) *Entry {
 		Key:  key,
 		Name: label,
 		Compare: func(tx *gorm.DB) (string, string, error) {
-			if err := tx.SavePoint(packSavePoint).Error; err != nil {
-				return "", "", err
-			}
-			changes, err := importGroup(tx)
-			if err := tx.RollbackTo(packSavePoint).Error; err != nil {
-				return "", "", err
-			}
-			if err := releasePackSavePoint(tx); err != nil {
-				return "", "", err
+			var (
+				changes map[string]interface{}
+				err     error
+			)
+			if spErr := db.WithSavePoint(tx, packSavePoint, func() error {
+				changes, err = importGroup(tx)
+				return errCompareRollback
+			}); spErr != nil && !errors.Is(spErr, errCompareRollback) {
+				return "", "", spErr
 			}
 			switch {
 			case err != nil && packFailure(err):

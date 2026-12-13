@@ -25,12 +25,15 @@
 package mailbox
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
+	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 )
 
 func TestClaimable(t *testing.T) {
@@ -106,5 +109,57 @@ func TestRegisterSource(t *testing.T) {
 			}()
 			RegisterSource(code, "label")
 		}()
+	}
+}
+
+func TestBroadcastLockKey(t *testing.T) {
+	if got := BroadcastLockKey(42); got != "mailbox:broadcast:42" {
+		t.Errorf("BroadcastLockKey(42) = %q, want %q", got, "mailbox:broadcast:42")
+	}
+}
+
+func TestFilterEligibleBroadcasts(t *testing.T) {
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	registeredAt := now.Add(-2 * time.Hour)
+	revoked := now.Add(-time.Minute)
+	beforeReg := registeredAt.Add(-time.Minute)
+	equalReg := registeredAt
+	afterReg := registeredAt.Add(time.Minute)
+
+	all := []Broadcast{
+		{ID: 1, ExpiresAt: now.Add(time.Hour)},                               // 覆盖新老用户
+		{ID: 2, ExpiresAt: now.Add(time.Hour), RegisteredBefore: &afterReg},  // 覆盖该用户
+		{ID: 3, ExpiresAt: now.Add(time.Hour), RegisteredBefore: &equalReg},  // 边界不包含
+		{ID: 4, ExpiresAt: now.Add(time.Hour), RegisteredBefore: &beforeReg}, // 仅更早用户
+		{ID: 5, ExpiresAt: now, RegisteredBefore: &afterReg},                 // 恰好过期
+		{ID: 6, ExpiresAt: now.Add(time.Hour), RevokedAt: &revoked},          // 已撤回
+	}
+	got := filterEligibleBroadcasts(all, registeredAt, now)
+	if len(got) != 2 || got[0].ID != 1 || got[1].ID != 2 {
+		t.Fatalf("filterEligibleBroadcasts: got %+v, want IDs [1 2]", got)
+	}
+}
+
+func TestFilterUnexpandedBroadcasts(t *testing.T) {
+	broadcasts := []Broadcast{{ID: 1}, {ID: 2}, {ID: 3}}
+
+	if got := filterUnexpandedBroadcasts(broadcasts, nil); len(got) != 3 {
+		t.Fatalf("empty expanded: got %d, want 3", len(got))
+	}
+	got := filterUnexpandedBroadcasts(broadcasts, []string{"1", "3"})
+	if len(got) != 1 || got[0].ID != 2 {
+		t.Fatalf("filtered: got %+v, want [ID=2]", got)
+	}
+}
+
+func TestAttachmentFailureError(t *testing.T) {
+	if err := attachmentFailureError(errors.New(item.ItemDisabled)); err == nil || err.Error() != AttachmentUnavailable {
+		t.Errorf("unavailable: got %v, want %q", err, AttachmentUnavailable)
+	}
+	if err := attachmentFailureError(errors.New(wallet.AmountInvalid)); err == nil || err.Error() != AttachmentTooLarge {
+		t.Errorf("too large: got %v, want %q", err, AttachmentTooLarge)
+	}
+	if err := attachmentFailureError(errors.New("connection reset")); err != nil {
+		t.Errorf("non-attachment error: got %v, want nil", err)
 	}
 }

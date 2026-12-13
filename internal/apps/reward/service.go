@@ -27,6 +27,7 @@ package reward
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 
@@ -249,22 +250,27 @@ func Deliverable(tx *gorm.DB, bundle Bundle, prices map[uint64]CurrencyLine) (Bu
 	if err != nil {
 		return Bundle{}, err
 	}
+	return deliverableWith(bundle, items, prices), nil
+}
+
+// deliverableWith 按已查出的物品信息把已下架或已删除的物品折算为货币
+func deliverableWith(bundle Bundle, items map[uint64]*item.Item, prices map[uint64]CurrencyLine) Bundle {
 	result := Bundle{Currencies: append([]CurrencyLine{}, bundle.Currencies...)}
 	for _, line := range bundle.Items {
 		target := items[line.ItemID]
-		if !target.IsPlaceholder && target.IsEnabled {
+		if target != nil && !target.IsPlaceholder && target.IsEnabled {
 			result.Items = append(result.Items, line)
 			continue
 		}
 		price, ok := prices[line.ItemID]
-		if !ok {
+		if !ok && target != nil {
 			price = CurrencyLine{Currency: target.SellCurrency, Amount: target.SellPrice}
 		}
 		if price.Amount > 0 {
 			result.Currencies = append(result.Currencies, CurrencyLine{Currency: price.Currency, Amount: price.Amount * line.Quantity})
 		}
 	}
-	return result, nil
+	return result
 }
 
 // Lines 把每个 Bundle 换成带名称的行, 按 bundles 的顺序返回, 每个 Bundle 内货币在前、物品在后
@@ -317,6 +323,39 @@ func Lines(tx *gorm.DB, bundles ...Bundle) ([][]Line, error) {
 	return result, nil
 }
 
+// MergeLines 合并同类货币或物品的发放明细, 货币在前、物品在后, 各自保持首次出现顺序
+//
+// 若两项累加会超出 int64 范围则保留为独立行, 避免溢出。
+func MergeLines(lines []Line) []Line {
+	currencies := make([]Line, 0, len(lines))
+	currencyIdx := make(map[string]int, len(lines))
+	items := make([]Line, 0, len(lines))
+	itemIdx := make(map[uint64]int, len(lines))
+
+	for _, line := range lines {
+		if line.Currency != "" {
+			if idx, ok := currencyIdx[line.Currency]; ok && line.Amount <= math.MaxInt64-currencies[idx].Amount {
+				currencies[idx].Amount += line.Amount
+				continue
+			}
+			currencyIdx[line.Currency] = len(currencies)
+			currencies = append(currencies, line)
+			continue
+		}
+		if idx, ok := itemIdx[line.ItemID]; ok && line.Amount <= math.MaxInt64-items[idx].Amount {
+			items[idx].Amount += line.Amount
+			continue
+		}
+		itemIdx[line.ItemID] = len(items)
+		items = append(items, line)
+	}
+
+	merged := make([]Line, 0, len(currencies)+len(items))
+	merged = append(merged, currencies...)
+	merged = append(merged, items...)
+	return merged
+}
+
 // lineKey 每一行的幂等键, 货币和物品的流水在不同的表中, 不会互相冲突
 func lineKey(key, suffix string) string {
 	if key == "" {
@@ -325,8 +364,28 @@ func lineKey(key, suffix string) string {
 	return key + ":" + suffix
 }
 
+// PushResults 合并多次发放或扣除产生的流水, 按余额和物品各自一次推送给对应用户, 需要在事务提交后调用
+func PushResults(ctx context.Context, results ...*Result) {
+	var (
+		walletTxns []*wallet.Transaction
+		itemTxns   []*inventory.Transaction
+	)
+	for _, r := range results {
+		if r == nil {
+			continue
+		}
+		walletTxns = append(walletTxns, r.WalletTransactions...)
+		itemTxns = append(itemTxns, r.InventoryTransactions...)
+	}
+	if len(walletTxns) > 0 {
+		wallet.PushChanges(ctx, walletTxns...)
+	}
+	if len(itemTxns) > 0 {
+		inventory.PushChanges(ctx, itemTxns...)
+	}
+}
+
 // Push 把变动后的余额和物品数量推送给用户, 需要在事务提交后调用, 重放时不要调用; 推送失败只记录日志
 func (r *Result) Push(ctx context.Context) {
-	wallet.PushChanges(ctx, r.WalletTransactions...)
-	inventory.PushChanges(ctx, r.InventoryTransactions...)
+	PushResults(ctx, r)
 }
