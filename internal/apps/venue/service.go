@@ -111,23 +111,26 @@ func invalid(format string, args ...any) error {
 	return &InvalidError{Reason: fmt.Sprintf(format, args...)}
 }
 
-// Validate 保存地图前校验配置, 并模拟 SimulationRuns 个货仓, 把结果写入 v.Simulation;
-// 再按排位模式的价值分布推导拍卖的金额和比例写入 v.Auction, 由注册的 Balancer 验算对局, 结果写入 v.Simulation.Balance
-//
-// 配置不合法、摆放失败率超过 1% 或启用的地图验算未通过时返回 *InvalidError, 提示可以直接展示; 其他错误为查库失败等内部错误。
-// 名称等文本字段需要调用方先去掉首尾空白。
-func Validate(tx *gorm.DB, v *Venue) error {
+// ValidateConfig 校验并规范化地图的基本格式、规则和数据库引用(货币、物品、条件、人机风格、可用道具、主持人品质和掉落池),
+// 在写事务内调用时会对引用的人机风格和品质加共享锁, 防止提交前被并发删除; 不执行蒙特卡洛模拟
+func ValidateConfig(tx *gorm.DB, v *Venue) error {
+	_, err := validateConfig(tx, v)
+	return err
+}
+
+// validateConfig 执行全部格式、规则与数据库引用校验, 并构建货仓生成器
+func validateConfig(tx *gorm.DB, v *Venue) (*Lineup, error) {
 	if !codePattern.MatchString(v.Code) {
-		return invalid(CodeInvalid)
+		return nil, invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(v.Name); n < 1 || n > 64 {
-		return invalid(NameInvalid)
+		return nil, invalid(NameInvalid)
 	}
 	if err := checkCurrencies(tx, []string{v.BidCurrency}); err != nil {
-		return err
+		return nil, err
 	}
 	if err := validateEntryCost(tx, v); err != nil {
-		return err
+		return nil, err
 	}
 	if v.Requirements == nil {
 		v.Requirements = []condition.Condition{}
@@ -135,42 +138,46 @@ func Validate(tx *gorm.DB, v *Venue) error {
 	if err := condition.Validate(tx, v.Requirements); err != nil {
 		var conditionErr *condition.InvalidError
 		if errors.As(err, &conditionErr) {
-			return invalid(RequirementInvalid, conditionErr.Error())
+			return nil, invalid(RequirementInvalid, conditionErr.Error())
 		}
-		return err
+		return nil, err
 	}
 	if err := validateRules(v); err != nil {
-		return err
+		return nil, err
 	}
 	if err := validateBots(tx, v); err != nil {
-		return err
+		return nil, err
 	}
 	if err := validateConsumables(tx, v); err != nil {
-		return err
+		return nil, err
 	}
 	if err := validateHost(tx, v); err != nil {
-		return err
+		return nil, err
 	}
+	return NewLineup(tx, v)
+}
 
-	lineup, err := NewLineup(tx, v)
+// Validate 保存地图前校验配置, 并模拟 SimulationRuns 个货仓, 把结果写入 v.Simulation;
+// 再按排位模式的价值分布推导拍卖的金额和比例写入 v.Auction, 由注册的 Balancer 验算对局, 结果写入 v.Simulation.Balance
+//
+// 配置不合法、摆放失败率超过 1% 或启用的地图验算未通过时返回 *InvalidError, 提示可以直接展示; 其他错误为查库失败等内部错误。
+// 名称等文本字段需要调用方先去掉首尾空白。
+func Validate(tx *gorm.DB, v *Venue) error {
+	lineup, err := validateConfig(tx, v)
 	if err != nil {
 		return err
 	}
+	codes := make([]string, len(v.Lots.Tiers))
+	for i := range v.Lots.Tiers {
+		codes[i] = v.Lots.Tiers[i].Code
+	}
+	ranked, pve, tierStats := lineup.SimulateAll(SimulationRuns, v.Pve.ValueFactor, codes)
 	v.Simulation = Simulation{
 		Runs:        SimulationRuns,
-		Ranked:      lineup.Simulate(SimulationRuns, BasisPoints),
-		Pve:         lineup.Simulate(SimulationRuns, v.Pve.ValueFactor),
-		Tiers:       make([]TierStats, len(v.Lots.Tiers)),
+		Ranked:      ranked,
+		Pve:         pve,
+		Tiers:       tierStats,
 		SimulatedAt: time.Now(),
-	}
-	for i := range v.Lots.Tiers {
-		// 只有一个档次时就是整体的分布, 不重复模拟
-		stats := TierStats{Code: v.Lots.Tiers[i].Code, Ranked: v.Simulation.Ranked, Pve: v.Simulation.Pve}
-		if len(v.Lots.Tiers) > 1 {
-			g := lineup.Tier(i)
-			stats.Ranked, stats.Pve = g.Simulate(SimulationRuns, BasisPoints), g.Simulate(SimulationRuns, v.Pve.ValueFactor)
-		}
-		v.Simulation.Tiers[i] = stats
 	}
 	rates := []int32{v.Simulation.Ranked.FailureRate, v.Simulation.Pve.FailureRate}
 	for _, t := range v.Simulation.Tiers {

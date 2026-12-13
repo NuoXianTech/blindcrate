@@ -28,6 +28,8 @@ import (
 	"cmp"
 	"math"
 	"math/rand/v2"
+	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -190,4 +192,191 @@ func sortByArea(pieces []Piece) []Piece {
 		return cmp.Compare(int32(b.Width)*int32(b.Height), int32(a.Width)*int32(a.Height))
 	})
 	return pieces
+}
+
+// benchmarkLineup 构造贴近真实多档次地图的生成器(3 档次、8×8 格子、数量波动、重抽上限 5), 不查库
+func benchmarkLineup() *Lineup {
+	items := map[uint64]*item.Item{
+		1: {ID: 1, Quality: 1, Width: 1, Height: 1, SellCurrency: "chip", SellPrice: 120},
+		2: {ID: 2, Quality: 2, Width: 1, Height: 1, SellCurrency: "chip", SellPrice: 360},
+		3: {ID: 3, Quality: 3, Width: 1, Height: 2, SellCurrency: "chip", SellPrice: 960},
+		4: {ID: 4, Quality: 4, Width: 2, Height: 2, SellCurrency: "chip", SellPrice: 2640},
+		5: {ID: 5, Quality: 5, Width: 2, Height: 2, SellCurrency: "chip", SellPrice: 7200},
+		6: {ID: 6, Quality: 6, Width: 2, Height: 3, SellCurrency: "chip", SellPrice: 19200},
+		7: {ID: 7, Quality: 7, Width: 3, Height: 3, SellCurrency: "chip", SellPrice: 36000},
+	}
+	makeGen := func(grid Grid) *Generator {
+		return &Generator{
+			currency: "chip",
+			rule: DepotRule{
+				Grid: grid,
+				Swings: []Swing{
+					{Factor: 8000, Weight: 25},
+					{Factor: 10000, Weight: 50},
+					{Factor: 12000, Weight: 25},
+				},
+				MaxRerolls: 5,
+			},
+			slots: []slotPool{
+				{
+					slot:    Slot{Min: 4, Max: 8, Chance: BasisPoints},
+					entries: []loot.EntryDetail{entry(1, 50, 1, 1), entry(2, 35, 1, 1), entry(3, 15, 1, 1)},
+					weights: []int64{50, 35, 15},
+				},
+				{
+					slot:    Slot{Min: 1, Max: 3, Chance: 8000},
+					entries: []loot.EntryDetail{entry(3, 40, 1, 1), entry(4, 40, 1, 1), entry(5, 20, 1, 1)},
+					weights: []int64{40, 40, 20},
+				},
+				{
+					slot:    Slot{Min: 0, Max: 1, Chance: 2500},
+					entries: []loot.EntryDetail{entry(5, 50, 1, 1), entry(6, 35, 1, 1), entry(7, 15, 1, 1)},
+					weights: []int64{50, 35, 15},
+				},
+			},
+			items: items,
+			randN: loot.RandInt64N,
+		}
+	}
+	return &Lineup{
+		min:     2,
+		max:     4,
+		tiers:   []*Generator{makeGen(Grid{Width: 6, Height: 6}), makeGen(Grid{Width: 7, Height: 7}), makeGen(Grid{Width: 8, Height: 8})},
+		weights: []int64{50, 35, 15},
+		randN:   loot.RandInt64N,
+	}
+}
+
+func BenchmarkGeneratorSimulate(b *testing.B) {
+	g := benchmarkLineup().Tier(0)
+	b.ResetTimer()
+	for range b.N {
+		_ = g.Simulate(SimulationRuns, BasisPoints)
+	}
+}
+
+func BenchmarkValidateDepotPhase(b *testing.B) {
+	l := benchmarkLineup()
+	b.ResetTimer()
+	for range b.N {
+		_ = l.Simulate(SimulationRuns, BasisPoints)
+		_ = l.Simulate(SimulationRuns, 8500)
+		for i := range l.Tiers() {
+			g := l.Tier(i)
+			_ = g.Simulate(SimulationRuns, BasisPoints)
+			_ = g.Simulate(SimulationRuns, 8500)
+		}
+	}
+}
+
+func BenchmarkValidateDepotPhaseAll(b *testing.B) {
+	l := benchmarkLineup()
+	codes := []string{"small", "medium", "large"}
+	b.ResetTimer()
+	for range b.N {
+		_, _, _ = l.SimulateAll(SimulationRuns, 8500, codes)
+	}
+}
+
+// TestArrangeBitmaskMatchesGeneric 位掩码摆放(随机和逐行扫描、含坐标和仅尺寸)在各尺寸格子上与通用实现结果完全一致
+func TestArrangeBitmaskMatchesGeneric(t *testing.T) {
+	grids := []Grid{
+		{Width: 3, Height: 3},
+		{Width: 6, Height: 6},
+		{Width: 8, Height: 8},
+		{Width: 13, Height: 9},
+		{Width: 16, Height: 16},
+	}
+	rng := rand.New(rand.NewPCG(11, 22))
+	for _, grid := range grids {
+		for trial := range 200 {
+			n := 1 + rng.IntN(min(24, int(grid.Width*grid.Height)/2+1))
+			base := make([]Piece, n)
+			sizes := make([]pieceSize, n)
+			for i := range base {
+				w := int16(1 + rng.IntN(min(5, int(grid.Width))))
+				h := int16(1 + rng.IntN(min(4, int(grid.Height))))
+				base[i] = Piece{ItemID: uint64(i + 1), Width: w, Height: h}
+				sizes[i] = pieceSize{width: w, height: h}
+			}
+			sortPiecesByArea(base)
+			sortSizesByArea(sizes)
+
+			// 逐行扫描一致性
+			pGen := slices.Clone(base)
+			pBit := slices.Clone(base)
+			okGen := arrangeGeneric(grid, pGen, nil)
+			okBit := arrangeBitmask(grid, pBit, nil)
+			okSizes := arrangeSizesBitmask(grid, sizes, nil)
+			if okGen != okBit || okGen != okSizes {
+				t.Fatalf("grid %+v trial %d first-fit: generic=%v bit=%v sizes=%v", grid, trial, okGen, okBit, okSizes)
+			}
+			if okGen && !reflect.DeepEqual(pGen, pBit) {
+				t.Fatalf("grid %+v trial %d first-fit coords mismatch: generic=%+v bit=%+v", grid, trial, pGen, pBit)
+			}
+
+			// 同随机流下随机摆放一致性
+			seed1, seed2 := uint64(trial+1), uint64(grid.Width)*100+uint64(grid.Height)
+			pGen = slices.Clone(base)
+			pBit = slices.Clone(base)
+			okGen = arrangeGeneric(grid, pGen, rand.New(rand.NewPCG(seed1, seed2)).Int64N)
+			okBit = arrangeBitmask(grid, pBit, rand.New(rand.NewPCG(seed1, seed2)).Int64N)
+			okSizes = arrangeSizesBitmask(grid, sizes, rand.New(rand.NewPCG(seed1, seed2)))
+			if okGen != okBit || okGen != okSizes {
+				t.Fatalf("grid %+v trial %d random: generic=%v bit=%v sizes=%v", grid, trial, okGen, okBit, okSizes)
+			}
+			if okGen && !reflect.DeepEqual(pGen, pBit) {
+				t.Fatalf("grid %+v trial %d random coords mismatch: generic=%+v bit=%+v", grid, trial, pGen, pBit)
+			}
+		}
+	}
+}
+
+// TestSimulateDeterministicAcrossGOMAXPROCS 不同 CPU 核数下模拟结果完全一致, 且 SimulateAll 与分别模拟完全一致
+func TestSimulateDeterministicAcrossGOMAXPROCS(t *testing.T) {
+	l := benchmarkLineup()
+	codes := []string{"small", "medium", "large"}
+
+	prev := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(prev)
+
+	gen1 := l.Tier(0).Simulate(SimulationRuns, BasisPoints)
+	ranked1 := l.Simulate(SimulationRuns, BasisPoints)
+	pve1 := l.Simulate(SimulationRuns, 8500)
+	allRanked1, allPve1, allTiers1 := l.SimulateAll(SimulationRuns, 8500, codes)
+	sameRanked1, samePve1, sameTiers1 := l.SimulateAll(SimulationRuns, BasisPoints, codes)
+
+	runtime.GOMAXPROCS(4)
+
+	gen4 := l.Tier(0).Simulate(SimulationRuns, BasisPoints)
+	ranked4 := l.Simulate(SimulationRuns, BasisPoints)
+	pve4 := l.Simulate(SimulationRuns, 8500)
+	allRanked4, allPve4, allTiers4 := l.SimulateAll(SimulationRuns, 8500, codes)
+	sameRanked4, samePve4, sameTiers4 := l.SimulateAll(SimulationRuns, BasisPoints, codes)
+
+	if gen1 != gen4 || ranked1 != ranked4 || pve1 != pve4 {
+		t.Fatalf("Simulate differs across GOMAXPROCS: gen=%+v/%+v ranked=%+v/%+v pve=%+v/%+v", gen1, gen4, ranked1, ranked4, pve1, pve4)
+	}
+	if allRanked1 != allRanked4 || allPve1 != allPve4 || !reflect.DeepEqual(allTiers1, allTiers4) {
+		t.Fatalf("SimulateAll(8500) differs across GOMAXPROCS")
+	}
+	if sameRanked1 != sameRanked4 || samePve1 != samePve4 || !reflect.DeepEqual(sameTiers1, sameTiers4) {
+		t.Fatalf("SimulateAll(10000) differs across GOMAXPROCS")
+	}
+	if allRanked1 != ranked1 || allPve1 != pve1 {
+		t.Fatalf("SimulateAll mismatch with Simulate: ranked=%+v/%+v pve=%+v/%+v", allRanked1, ranked1, allPve1, pve1)
+	}
+	if samePve1 != sameRanked1 {
+		t.Fatalf("SimulateAll(10000) pve != ranked: %+v vs %+v", samePve1, sameRanked1)
+	}
+	for i := range l.Tiers() {
+		wantRanked := l.Tier(i).Simulate(SimulationRuns, BasisPoints)
+		wantPve := l.Tier(i).Simulate(SimulationRuns, 8500)
+		if allTiers1[i].Ranked != wantRanked || allTiers1[i].Pve != wantPve {
+			t.Fatalf("tier %d mismatch: got %+v, want ranked=%+v pve=%+v", i, allTiers1[i], wantRanked, wantPve)
+		}
+		if sameTiers1[i].Ranked != wantRanked || sameTiers1[i].Pve != wantRanked {
+			t.Fatalf("tier %d samePve mismatch: got %+v, want %+v", i, sameTiers1[i], wantRanked)
+		}
+	}
 }

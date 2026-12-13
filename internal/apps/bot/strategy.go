@@ -41,6 +41,7 @@ type strategy struct {
 	schema      *params.Schema // 缺少的参数取默认值
 	defaults    map[string]any
 	decide      func(obs, decoded any, rng *rand.Rand) (any, error)
+	bind        func(decoded any) any // 返回强类型的 Decider[O, D], 避免热路径装箱
 }
 
 var (
@@ -82,6 +83,12 @@ func RegisterStrategy[O, P, D any](code, label, description string, defaults P, 
 				return nil, fmt.Errorf("bot: strategy %s got observation %T", code, obs)
 			}
 			return decide(o, decoded.(*P), rng), nil
+		},
+		bind: func(decoded any) any {
+			p := decoded.(*P)
+			return Decider[O, D](func(obs O, rng *rand.Rand) (D, error) {
+				return decide(obs, p, rng), nil
+			})
 		},
 	}
 	strategyOrder = append(strategyOrder, code)
@@ -152,6 +159,11 @@ func Prepare[O, D any](s *Snapshot) (Decider[O, D], error) {
 	decoded, err := def.schema.DecodeMap(s.Params, false)
 	if err != nil {
 		return nil, fmt.Errorf("bot: decode params of %s failed: %w", code, err)
+	}
+	if def.bind != nil {
+		if typed, ok := def.bind(decoded).(Decider[O, D]); ok {
+			return typed, nil
+		}
 	}
 	return func(obs O, rng *rand.Rand) (D, error) {
 		var zero D

@@ -25,7 +25,6 @@
 package auction
 
 import (
-	"cmp"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -54,42 +53,79 @@ type hostInput struct {
 // 件数、最好的品质和价值高低在一个拍品里不会变, 每个拍品各只说一次, 重复说只是让人多一次机会分辨真假; 指认藏品时不指已经指过的。
 // 能选别的时不连续出同一种。
 func makeHint(in *hostInput, randN func(n int64) int64) (HostHint, bool) {
-	said, pointed, last := map[string]bool{}, map[cell]bool{}, ""
+	var (
+		saidCount, saidBest, saidValue bool
+		last                           string
+		pointedBuf                     [8]cell
+	)
+	pointed := pointedBuf[:0]
 	for _, h := range in.Given {
-		said[h.Kind], last = true, h.Kind
-		if h.Kind == HostHintPiece {
-			pointed[cell{h.X, h.Y}] = true
+		last = h.Kind
+		switch h.Kind {
+		case HostHintCount:
+			saidCount = true
+		case HostHintBest:
+			saidBest = true
+		case HostHintValue:
+			saidValue = true
+		case HostHintPiece:
+			pointed = append(pointed, cell{h.X, h.Y})
 		}
 	}
-	var fresh []DepotItem
-	for _, it := range in.Items {
-		if it.Outlined(in.Round) && !pointed[cell{it.X, it.Y}] {
-			fresh = append(fresh, it)
+	var freshBuf [32]int
+	fresh := freshBuf[:0]
+	for i := range in.Items {
+		it := &in.Items[i]
+		if !it.Outlined(in.Round) {
+			continue
+		}
+		used := false
+		for _, c := range pointed {
+			if c.x == it.X && c.y == it.Y {
+				used = true
+				break
+			}
+		}
+		if !used {
+			fresh = append(fresh, i)
 		}
 	}
-	var options []HostHint
-	if q := in.CountQuality; q > 0 && !said[HostHintCount] {
+	var optionsBuf [4]HostHint
+	options := optionsBuf[:0]
+	if q := in.CountQuality; q > 0 && !saidCount {
 		var n int32
-		for _, it := range in.Items {
-			if it.Quality >= q {
+		for i := range in.Items {
+			if in.Items[i].Quality >= q {
 				n++
 			}
 		}
 		options = append(options, HostHint{Kind: HostHintCount, Quality: q, Count: n})
 	}
-	if len(in.Items) > 0 && !said[HostHintBest] {
-		best := slices.MaxFunc(in.Items, func(a, b DepotItem) int { return cmp.Compare(a.Quality, b.Quality) })
-		options = append(options, HostHint{Kind: HostHintBest, Quality: best.Quality})
+	if len(in.Items) > 0 && !saidBest {
+		bestQuality := in.Items[0].Quality
+		for i := 1; i < len(in.Items); i++ {
+			if in.Items[i].Quality > bestQuality {
+				bestQuality = in.Items[i].Quality
+			}
+		}
+		options = append(options, HostHint{Kind: HostHintBest, Quality: bestQuality})
 	}
 	if len(fresh) > 0 {
-		piece := fresh[randN(int64(len(fresh)))]
+		piece := &in.Items[fresh[randN(int64(len(fresh)))]]
 		options = append(options, HostHint{Kind: HostHintPiece, Quality: piece.Quality, X: piece.X, Y: piece.Y})
 	}
-	if in.Expected > 0 && !said[HostHintValue] {
+	if in.Expected > 0 && !saidValue {
 		options = append(options, HostHint{Kind: HostHintValue, Above: in.Value > in.Expected})
 	}
-	if len(options) > 1 {
-		options = slices.DeleteFunc(options, func(h HostHint) bool { return h.Kind == last })
+	if len(options) > 1 && last != "" {
+		n := 0
+		for _, h := range options {
+			if h.Kind != last {
+				options[n] = h
+				n++
+			}
+		}
+		options = options[:n]
 	}
 	if len(options) == 0 {
 		return HostHint{}, false
@@ -151,18 +187,19 @@ func lieRate(in *hostInput, hint *HostHint) int32 {
 // lie 把提示改成说错的版本: 煽动的只往高了说, 狡黠的只往低了说, 稳重的随机;
 // 往这个方向说不了时(如已是最高品质)照实说, 稳重的改往另一边
 func lie(in *hostInput, hint *HostHint, randN func(n int64) int64) {
-	var directions []bool
+	var dirBuf [2]bool
+	var n int
 	switch in.Persona {
 	case venue.HostShowman:
-		directions = []bool{true}
+		dirBuf[0], n = true, 1
 	case venue.HostSly:
-		directions = []bool{false}
+		dirBuf[0], n = false, 1
 	default:
 		up := randN(2) == 0
-		directions = []bool{up, !up}
+		dirBuf[0], dirBuf[1], n = up, !up, 2
 	}
-	for _, up := range directions {
-		if shiftHint(in, hint, up) {
+	for i := range n {
+		if shiftHint(in, hint, dirBuf[i]) {
 			hint.Truthful = false
 			return
 		}
@@ -221,6 +258,38 @@ func hostQualities(odds []venue.PieceOdds, items []DepotItem) []int16 {
 	}
 	slices.Sort(qualities)
 	return slices.Compact(qualities)
+}
+
+// hostQualitiesInto 优先复用 oddsModel 已排序去重的品质列表, 仅当货仓存在额外品质时才合并写入 dst
+func hostQualitiesInto(dst []int16, model *oddsModel, items []DepotItem) []int16 {
+	if model == nil {
+		return hostQualities(nil, items)
+	}
+	levels := model.levels
+	allKnown := true
+	for i := range items {
+		q := items[i].Quality
+		found := false
+		for _, lv := range levels {
+			if lv >= q {
+				found = lv == q
+				break
+			}
+		}
+		if !found {
+			allKnown = false
+			break
+		}
+	}
+	if allKnown {
+		return levels
+	}
+	dst = append(dst[:0], levels...)
+	for i := range items {
+		dst = append(dst, items[i].Quality)
+	}
+	slices.Sort(dst)
+	return slices.Compact(dst)
 }
 
 // hypeDelta 一轮结束后的热度变动: 每个加价的座位按加价与正常节奏(期望价值 ÷ 轮数)之比推高, 每个至少 1、至多 hypeRaiseMax,

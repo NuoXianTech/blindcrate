@@ -60,6 +60,8 @@ type lotSpec struct {
 	Hints    []HintView        // 主持人对这个拍品已经公开的提示, 按轮次; 之后每给出一条用 addHint 追加
 	Future   int64             // 之后的拍品按格子大小推断的期望价值之和
 	LotsLeft int32             // 之后还有几个拍品
+
+	oddsModel *oddsModel // 预计算的估值模型, 模拟时复用
 }
 
 // warehouse 一个仓库的局面: 座位、热度和当前拍品的进度
@@ -77,6 +79,16 @@ type warehouse struct {
 	firstRound int32   // 当前拍品开拍时的轮次
 	extra      int32   // 当前拍品已加的轮数
 	contenders []int16 // 加轮时可以出价的座位, 为空表示所有人
+
+	sim            bool // 模拟模式: 复用内部缓冲并跳过 Bots 明细
+	botPCG         rand.PCG
+	botRNG         *rand.Rand
+	printsBuf      []Footprint
+	othersBuf      [playerCount]int64
+	bidderBuf      [playerCount]bidder
+	topBid         int64
+	secondBid      int64
+	appraisalCache roundAppraisalCache
 }
 
 // botFailure 一个人机这一轮决策出错, 视为不加价
@@ -215,27 +227,66 @@ func (s *warehouse) closeRound() roundResult {
 	rule := &s.lot.Rule
 	round := s.lotRound()
 	res := roundResult{Round: s.Round}
+
+	// 同轮所有可出价人机看到的已扫出轮廓完全相同, 每轮只提取一次
+	var (
+		prints      []Footprint
+		printsReady bool
+		cache       *roundAppraisalCache
+	)
+	if s.sim {
+		s.appraisalCache.count = 0
+		cache = &s.appraisalCache
+	}
 	for i := range s.Seats {
 		p := &s.Seats[i]
 		if p.Human || !s.contender(p.Seat) {
 			continue
 		}
+		if !printsReady {
+			if s.sim {
+				s.printsBuf = visibleOutlinesInto(s.printsBuf, s.lot.Outlines, round)
+				prints = s.printsBuf
+			} else {
+				prints = visibleOutlines(s.lot.Outlines, round)
+			}
+			printsReady = true
+		}
+		var others []int64
+		if s.sim && len(s.Seats) <= len(s.othersBuf) {
+			n := 0
+			for j := range s.Seats {
+				if j != i {
+					s.othersBuf[n] = s.Seats[j].shown
+					n++
+				}
+			}
+			others = s.othersBuf[:n]
+		} else {
+			others = s.others(i)
+		}
 		obs := Observation{
-			Round:      round,
-			Rules:      *rule,
-			Grid:       s.lot.Grid,
-			Footprints: visibleOutlines(s.lot.Outlines, round),
-			Hints:      s.lot.Hints,
-			Odds:       s.lot.Odds,
-			Carry:      p.Carry,
-			Bid:        p.Bid,
-			Others:     s.others(i),
-			Future:     s.lot.Future,
-			LotsLeft:   s.lot.LotsLeft,
-			Seed:       p.Seed,
+			Round:          round,
+			Rules:          *rule,
+			Grid:           s.lot.Grid,
+			Footprints:     prints,
+			Hints:          s.lot.Hints,
+			Odds:           s.lot.Odds,
+			Carry:          p.Carry,
+			Bid:            p.Bid,
+			Others:         others,
+			Future:         s.lot.Future,
+			LotsLeft:       s.lot.LotsLeft,
+			Seed:           p.Seed,
+			oddsModel:      s.lot.oddsModel,
+			appraisalCache: cache,
 		}
 		var amount int64
-		decision, err := p.Decide(obs, rand.New(rand.NewPCG(uint64(p.Seed), uint64(s.Round))))
+		s.botPCG.Seed(uint64(p.Seed), uint64(s.Round))
+		if s.botRNG == nil {
+			s.botRNG = rand.New(&s.botPCG)
+		}
+		decision, err := p.Decide(obs, s.botRNG)
 		if err != nil {
 			res.Failed = append(res.Failed, botFailure{Seat: p.Seat, Err: err})
 		} else {
@@ -247,13 +298,32 @@ func (s *warehouse) closeRound() roundResult {
 		if !s.canBid(p) {
 			continue
 		}
-		res.Bots = append(res.Bots, botBid{Seat: p.Seat, Amount: amount})
+		if !s.sim {
+			res.Bots = append(res.Bots, botBid{Seat: p.Seat, Amount: amount})
+		}
 		if amount > 0 {
 			s.raise(i, amount, s.Clock())
 		}
 	}
 
-	res.Verdict = judge(rule, round, s.extra, s.bidders())
+	var bidders []bidder
+	if len(s.Seats) <= len(s.bidderBuf) {
+		bidders = s.bidderBuf[:len(s.Seats)]
+		for i, p := range s.Seats {
+			bidders[i] = bidder{Seat: p.Seat, Bid: p.Bid, BidAt: p.BidAt}
+		}
+	} else {
+		bidders = s.bidders()
+	}
+	sortBiddersInPlace(bidders)
+	s.topBid, s.secondBid = 0, 0
+	if len(bidders) > 0 {
+		s.topBid = bidders[0].Bid
+	}
+	if len(bidders) > 1 {
+		s.secondBid = bidders[1].Bid
+	}
+	res.Verdict = judgeSorted(rule, round, s.extra, bidders)
 	if res.Verdict.Outcome != "" {
 		if res.Verdict.Outcome == OutcomeSold {
 			for i := range s.Seats {
@@ -270,13 +340,20 @@ func (s *warehouse) closeRound() roundResult {
 	}
 	s.contenders = res.Verdict.Contenders
 	if s.Hosted {
-		var raises []int64
+		var raisesBuf [playerCount]int64
+		raises := raisesBuf[:0]
 		for _, p := range s.Seats {
 			if p.Bid > p.before {
 				raises = append(raises, p.Bid-p.before)
 			}
 		}
-		next := min(max(s.Hype+hypeDelta(raises, expectedValue(s.lot.Odds), rule.Rounds), 0), hypeMax)
+		expected := int64(0)
+		if s.lot.oddsModel != nil {
+			expected = s.lot.oddsModel.expected
+		} else {
+			expected = expectedValue(s.lot.Odds)
+		}
+		next := min(max(s.Hype+hypeDelta(raises, expected, rule.Rounds), 0), hypeMax)
 		res.Raises, res.Delta = int32(len(raises)), next-s.Hype
 		s.Hype = next
 	}
