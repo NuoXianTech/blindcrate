@@ -693,11 +693,6 @@ func (r *Run) entries() ([]*Entry, error) {
 	return entries, nil
 }
 
-// releasePackSavePoint 释放保存点, 一个事务中保存点过多时会拖慢数据库
-func releasePackSavePoint(tx *gorm.DB) error {
-	return tx.Exec("RELEASE SAVEPOINT " + packSavePoint).Error
-}
-
 // chooseActions 按提交的处理方式改名, 包中引用它的配置一起改为新代码; 返回每一项的处理方式, 没有对应项的处理方式忽略
 func (r *Run) chooseActions(entries []*Entry, actions []PackAction) (map[*Entry]PackAction, error) {
 	byID := map[string]*Entry{}
@@ -782,23 +777,16 @@ func (r *Run) run(tx *gorm.DB, actions []PackAction) ([]PackEntryResult, error) 
 			result.Status, result.Reason = PackStatusConflict, fmt.Sprintf(PackCodeTaken, action.Code, sectionLabel(e.section))
 		}
 		if action.Action != PackActionSkip && (result.Status == PackStatusNew || result.Status == PackStatusChanged) {
-			if err := tx.SavePoint(packSavePoint).Error; err != nil {
-				return nil, err
-			}
-			if err := e.Apply(tx, result.Status == PackStatusChanged); err != nil {
+			if err := db.WithSavePoint(tx, packSavePoint, func() error {
+				return e.Apply(tx, result.Status == PackStatusChanged)
+			}); err != nil {
 				if !packFailure(err) {
-					return nil, err
-				}
-				if err := tx.RollbackTo(packSavePoint).Error; err != nil {
 					return nil, err
 				}
 				result.Status, result.Reason = PackStatusConflict, err.Error()
 				if db.IsUniqueViolation(err) && e.Taken != "" {
 					result.Reason = e.Taken
 				}
-			}
-			if err := releasePackSavePoint(tx); err != nil {
-				return nil, err
 			}
 		}
 		results = append(results, result)

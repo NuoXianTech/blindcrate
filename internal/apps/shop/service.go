@@ -206,9 +206,7 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 	if err != nil {
 		return nil, false, err
 	}
-	for _, result := range results {
-		result.Push(ctx)
-	}
+	reward.PushResults(ctx, results...)
 	views, err := newOrderViews(db.DB(ctx), []Order{order})
 	if err != nil {
 		return nil, false, err
@@ -217,10 +215,12 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 }
 
 // purchase 在已加锁的事务中完成一次购买, 把订单写入 order, 返回扣价格和发商品的结果, 用于提交后推送
+//
+// 不在事务开头锁定商品行, 而是先完成无锁校验、建单和用户资产变动, 最后在提交前通过带版本与库存条件的原子 UPDATE 扣减库存;
+// 与退款保持相同的加锁顺序(用户订单/资产在前, shop_items 在最后), 既把热点商品行锁持有时间压缩到提交前瞬间, 又避免互相死锁。
 func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([]*reward.Result, error) {
-	// 锁定商品, 与修改商品互斥, 同一商品的并发购买按顺序扣库存, 不会超卖
 	var it Item
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("code = ?", req.Code).First(&it).Error; err != nil {
+	if err := tx.Where("code = ?", req.Code).First(&it).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fault.NotFound(ItemNotFound)
 		}
@@ -268,6 +268,7 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 		}
 		return nil, err
 	}
+
 	// 扣价格和发商品是两次变动, 先按统一的顺序锁齐, 否则与同时进行的出售互相等待而死锁
 	if err := reward.Lock(tx, userID, order.Price, order.Goods); err != nil {
 		return nil, err
@@ -298,15 +299,58 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	if err := stats.Add(tx, userID, []string{stats.ScopeAll}, now, stats.Values{Metric(it.Code): req.Quantity}); err != nil {
 		return nil, err
 	}
-	// 不限库存时 stock 为 NULL, 减去后仍为 NULL
-	if err := tx.Model(&it).UpdateColumns(map[string]any{
-		"sold":       gorm.Expr("sold + ?", req.Quantity),
-		"stock":      gorm.Expr("stock - ?", req.Quantity),
-		"updated_at": now,
-	}).Error; err != nil {
+
+	// 不限库存时 stock 为 NULL, 减去后仍为 NULL; 不改 updated_at, 让 updated_at 仅反映后台配置变更
+	if err := deductItemStock(tx, &it, req.Quantity, now); err != nil {
 		return nil, err
 	}
 	return []*reward.Result{paid, granted}, nil
+}
+
+// deductItemStock 在事务末尾原子扣减库存并累加销量, 同时校验商品未被删除、仍在架且后台配置未并发修改
+func deductItemStock(tx *gorm.DB, snapshot *Item, quantity int64, now time.Time) error {
+	result := tx.Exec(
+		`UPDATE shop_items
+		SET sold = sold + ?, stock = stock - ?
+		WHERE id = ?
+			AND deleted_at IS NULL
+			AND is_enabled
+			AND (starts_at IS NULL OR starts_at <= ?)
+			AND (ends_at IS NULL OR ends_at > ?)
+			AND (stock IS NULL OR stock >= ?)
+			AND updated_at = ?`,
+		quantity, quantity, snapshot.ID, now, now, quantity, snapshot.UpdatedAt,
+	)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		return nil
+	}
+	return resolvePurchaseConflict(tx, snapshot.ID, quantity, now)
+}
+
+// resolvePurchaseConflict 在原子扣库存未命中时重读最新商品状态, 区分已删除、已下架、库存不足与并发改价
+func resolvePurchaseConflict(tx *gorm.DB, itemID uint64, quantity int64, now time.Time) error {
+	var current Item
+	if err := tx.Where("id = ?", itemID).Limit(1).Find(&current).Error; err != nil {
+		return err
+	}
+	return classifyPurchaseConflict(&current, quantity, now)
+}
+
+// classifyPurchaseConflict 根据商品最新状态归类购买冲突对应的业务错误
+func classifyPurchaseConflict(current *Item, quantity int64, now time.Time) error {
+	if current == nil || current.ID == 0 {
+		return fault.NotFound(ItemNotFound)
+	}
+	if !current.OnShelf(now) {
+		return &RejectedError{Reason: OffShelf}
+	}
+	if current.Stock != nil && *current.Stock < quantity {
+		return &RejectedError{Reason: SoldOut}
+	}
+	return fault.Conflict(PriceChanged)
 }
 
 // limitPeriod 一种限购和计数所在的统计周期
@@ -390,10 +434,6 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		if order.Status != StatusPaid {
 			return fault.Conflict(OrderRefunded)
 		}
-		// 与购买的加锁顺序一致: 先商品, 再用户的物品和余额; 商品可能已删除, 用原生 SQL 绕过软删除
-		if err := tx.Exec("SELECT 1 FROM shop_items WHERE id = ? FOR UPDATE", order.ShopItemID).Error; err != nil {
-			return err
-		}
 		bundle, err := reward.Deliverable(tx, order.Price, nil)
 		if err != nil {
 			return err
@@ -430,9 +470,10 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		if err := stats.Add(tx, order.UserID, []string{stats.ScopeAll}, order.CreatedAt, stats.Values{Metric(order.ItemCode): -order.Quantity}); err != nil {
 			return err
 		}
-		// 商品可能已删除, 用原生 SQL 绕过软删除
-		return tx.Exec("UPDATE shop_items SET sold = sold - ?, stock = stock + ?, updated_at = ? WHERE id = ?",
-			order.Quantity, order.Quantity, now, order.ShopItemID).Error
+
+		// 商品可能已删除, 用原生 SQL 绕过软删除; 与购买一致放在事务末尾且不改 updated_at
+		return tx.Exec("UPDATE shop_items SET sold = sold - ?, stock = stock + ? WHERE id = ?",
+			order.Quantity, order.Quantity, order.ShopItemID).Error
 	})
 	if err != nil {
 		return nil, err

@@ -231,6 +231,7 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 		return nil, false, err
 	}
 	if !replayed {
+		mailbox.InvalidateBroadcastCache(ctx)
 		mailbox.NotifyAll(ctx)
 	}
 	return target, replayed, nil
@@ -243,6 +244,10 @@ func doRevokeBroadcast(ctx context.Context, operatorID, broadcastID uint64) (*ma
 		removed int64
 	)
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		// 先取全服邮件排他咨询锁, 与玩家展开的共享咨询锁互斥, 确保撤回后不再有并发展开漏网
+		if err := db.Lock(tx, mailbox.BroadcastLockKey(broadcastID)); err != nil {
+			return err
+		}
 		if err := admin.LockByID(tx, &target, broadcastID, mailbox.BroadcastNotFound); err != nil {
 			return err
 		}
@@ -263,6 +268,7 @@ func doRevokeBroadcast(ctx context.Context, operatorID, broadcastID uint64) (*ma
 	if err != nil {
 		return nil, 0, err
 	}
+	mailbox.InvalidateBroadcastCache(ctx)
 	if removed > 0 {
 		mailbox.NotifyAll(ctx)
 	}

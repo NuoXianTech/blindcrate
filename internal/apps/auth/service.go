@@ -123,18 +123,40 @@ func doLogin(ctx context.Context, identifier, password string) (*User, error) {
 	return &user, nil
 }
 
+// registerBootstrapLockKey 仅在系统尚未创建首个管理员时使用的事务级咨询锁键
+const registerBootstrapLockKey = "register"
+
+// hasAnyUser 系统中是否已存在至少一名用户
+func hasAnyUser(tx *gorm.DB) (bool, error) {
+	var exists bool
+	if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM users)").Scan(&exists).Error; err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+// checkRegistrationPolicy 校验当前是否允许注册以及是否必须填写邮箱
+//
+// 系统中还没有用户时不受注册开关和必填邮箱限制(此时邮件通常尚未配置), 保证总能创建出第一个管理员。
+func checkRegistrationPolicy(authSettings *settings.AuthSettings, hasUser bool, email string) error {
+	if hasUser && !authSettings.RegisterEnabled {
+		return fault.Forbidden(RegisterClosed)
+	}
+	if authSettings.RegisterEmailRequired && hasUser && email == "" {
+		return fault.Invalid(EmailRequired)
+	}
+	return nil
+}
+
 // doRegister 注册新用户, 系统中第一个注册的用户自动成为管理员
 //
 // 开启注册时验证邮箱后需要 doSendRegisterCode 发出的验证码, 通过后邮箱直接记为已验证; 未开启时忽略 rawEmail 和 code。
+// 常态注册不加全局咨询锁, 由用户名和邮箱唯一索引保证并发安全; 仅在系统尚无用户时加锁串行化, 确保只有一个首用户成为管理员。
 func doRegister(ctx context.Context, username, password, rawEmail, code string) (*User, error) {
 	if err := validateUsername(username); err != nil {
 		return nil, err
 	}
 	if err := validatePassword(password); err != nil {
-		return nil, err
-	}
-	hash, err := HashPassword(password)
-	if err != nil {
 		return nil, err
 	}
 
@@ -148,47 +170,60 @@ func doRegister(ctx context.Context, username, password, rawEmail, code string) 
 			return nil, err
 		}
 	}
+
+	// 先在事务外做无锁检查与 Redis 验证码校验, 避免无效请求耗费 bcrypt CPU 或在数据库事务内等待网络 I/O
+	hasUser, err := hasAnyUser(db.DB(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRegistrationPolicy(authSettings, hasUser, email); err != nil {
+		return nil, err
+	}
+	if authSettings.RegisterEmailRequired && email != "" {
+		if err := verifyRegisterCode(ctx, email, code); err != nil {
+			return nil, err
+		}
+	}
+
+	hash, err := HashPassword(password)
+	if err != nil {
+		return nil, err
+	}
 	user := User{Username: username, PasswordHash: hash, Nickname: username}
 	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		// 事务级咨询锁: 并发注册时保证只有一个人成为第一个用户(管理员)
-		if err := db.Lock(tx, "register"); err != nil {
-			return err
+		// 仅首次引导管理员时使用全局咨询锁并二次确认, 避免并发抢占首个管理员资格
+		if !hasUser {
+			if err := db.Lock(tx, registerBootstrapLockKey); err != nil {
+				return err
+			}
+			if hasUser, err = hasAnyUser(tx); err != nil {
+				return err
+			}
+			if err := checkRegistrationPolicy(authSettings, hasUser, email); err != nil {
+				return err
+			}
 		}
 
-		var count int64
-		if err := tx.Model(&User{}).Where("LOWER(username) = LOWER(?)", username).Count(&count).Error; err != nil {
+		var usernameTaken bool
+		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(username) = LOWER(?))", username).Scan(&usernameTaken).Error; err != nil {
 			return err
 		}
-		if count > 0 {
+		if usernameTaken {
 			return fault.Conflict(UsernameTaken)
 		}
 
-		var hasUser bool
-		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM users)").Scan(&hasUser).Error; err != nil {
-			return err
-		}
-		// 系统中还没有用户时不受注册开关限制, 保证总能创建出第一个管理员
-		if hasUser && !authSettings.RegisterEnabled {
-			return fault.Forbidden(RegisterClosed)
-		}
 		user.IsAdmin = !hasUser
 
 		// 注册成功后直接登录, 创建用户时一并记录首次登录时间
 		now := time.Now()
 		user.LastLoginAt = &now
 
-		// 系统中还没有用户时可以不填邮箱, 此时邮件通常还没有配置
-		if authSettings.RegisterEmailRequired && (hasUser || email != "") {
-			if email == "" {
-				return fault.Invalid(EmailRequired)
-			}
-			if err := verifyRegisterCode(ctx, email, code); err != nil {
+		if authSettings.RegisterEmailRequired && email != "" {
+			var emailTaken bool
+			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = ?)", email).Scan(&emailTaken).Error; err != nil {
 				return err
 			}
-			if err := tx.Model(&User{}).Where("LOWER(email) = ?", email).Count(&count).Error; err != nil {
-				return err
-			}
-			if count > 0 {
+			if emailTaken {
 				return fault.Conflict(EmailTaken)
 			}
 			user.Email = email
@@ -197,7 +232,7 @@ func doRegister(ctx context.Context, username, password, rawEmail, code string) 
 
 		if err := tx.Create(&user).Error; err != nil {
 			if db.IsUniqueViolation(err) {
-				// 绑定邮箱不经过注册的咨询锁, 可能在上面的检查之后占用同一个邮箱
+				// 并发注册或绑定邮箱在预检查之后占用同一唯一键时由唯一索引兜底
 				if strings.Contains(err.Error(), "uniq_users_email_lower") {
 					return fault.Conflict(EmailTaken)
 				}
@@ -215,7 +250,7 @@ func doRegister(ctx context.Context, username, password, rawEmail, code string) 
 	if err != nil {
 		return nil, err
 	}
-	if user.Email != "" {
+	if user.Email != "" && db.Redis != nil {
 		db.Redis.Del(ctx, registerCodeKey(user.Email))
 	}
 

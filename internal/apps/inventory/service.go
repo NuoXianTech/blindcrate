@@ -164,7 +164,7 @@ func validateChange(req *ChangeRequest) error {
 
 // checkItem 获得时物品必须存在且已上架; 消耗时已删除的物品按占位物品处理, 流水记录占位名称
 //
-// 获得时以共享锁读物品, 与删除、修改的行锁互斥, 避免刚被删除或下架的物品仍被发放。
+// 与 wallet.checkCurrency 一致, 高频发放路径不对配置行加共享锁, 避免热门物品触发 MultiXact 争用。
 func checkItem(tx *gorm.DB, req *ChangeRequest) (*item.Item, error) {
 	if req.Quantity < 0 {
 		items, err := item.Resolve(tx, []uint64{req.ItemID})
@@ -175,7 +175,7 @@ func checkItem(tx *gorm.DB, req *ChangeRequest) (*item.Item, error) {
 	}
 
 	var target item.Item
-	if err := target.Exact(tx.Clauses(clause.Locking{Strength: "SHARE"}), req.ItemID); err != nil {
+	if err := target.Exact(tx, req.ItemID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fault.Invalid(item.ItemNotFound)
 		}
@@ -604,8 +604,8 @@ func sell(tx *gorm.DB, userID uint64, idempotencyKey string, feeRate int32, keep
 		ids[i] = lines[i].ItemID
 	}
 
-	// 以共享锁读取当前售价, 与修改、删除物品的行锁互斥, 避免按刚被修改的价格成交
-	items, err := item.Resolve(tx.Clauses(clause.Locking{Strength: "SHARE"}), ids)
+	// 无锁读取当前售价并比对客户端看到的售价, 避免高频出售在热门物品行上产生 MultiXact 争用
+	items, err := item.Resolve(tx, ids)
 	if err != nil {
 		return nil, nil, nil, err
 	}

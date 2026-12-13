@@ -29,10 +29,18 @@ import "gorm.io/gorm"
 // lockPrefix 咨询锁的 key 的前缀, 与同一个数据库中的其他应用区分
 const lockPrefix = "blindcrate:"
 
-// Lock 在事务 tx 中取得名为 name 的咨询锁, 事务结束时自动释放; 同名的并发事务在这里排队
+// Lock 在事务 tx 中取得名为 name 的排他咨询锁, 事务结束时自动释放; 同名的并发事务在这里排队
 //
-// name 用模块加业务键, 如 "shop:12"(同一用户的购买)、"wallet:<幂等键>"。锁按 name 的 32 位哈希取, 不同的 name 有很小的概率共用一把锁,
-// 只会多排队, 不影响正确性。tx 必须是调用方开启的事务。
+// name 用模块加业务键, 如 "shop:12"(同一用户的购买)、"wallet:<幂等键>"。锁按 name 的 64 位哈希取,
+// tx 必须是调用方开启的事务。
 func Lock(tx *gorm.DB, name string) error {
-	return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", lockPrefix+name).Error
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", lockPrefix+name).Error
+}
+
+// LockShared 在事务 tx 中取得名为 name 的共享咨询锁, 事务结束时自动释放
+//
+// 并发调用 LockShared 互不阻塞, 且不修改表行头、不产生 PostgreSQL MultiXact 争用; 仅与同名 Lock 互斥。
+// tx 必须是调用方开启的事务。
+func LockShared(tx *gorm.DB, name string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock_shared(hashtextextended(?, 0))", lockPrefix+name).Error
 }

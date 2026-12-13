@@ -25,6 +25,7 @@
 package redeem
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -155,6 +156,78 @@ func TestExpired(t *testing.T) {
 		b := Batch{ExpiresAt: c.expiresAt}
 		if got := b.Expired(now); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestClassifyRedeemConflict(t *testing.T) {
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time {
+		v := now.Add(d)
+		return &v
+	}
+
+	cases := []struct {
+		name    string
+		code    *Code
+		batch   *Batch
+		wantErr string
+		wantIs  error
+	}{
+		{
+			name:    "missing code",
+			code:    nil,
+			batch:   &Batch{ID: 1, IsEnabled: true},
+			wantErr: CodeNotFound,
+		},
+		{
+			name:    "deleted batch",
+			code:    &Code{ID: 1},
+			batch:   &Batch{},
+			wantErr: CodeNotFound,
+		},
+		{
+			name:    "disabled batch",
+			code:    &Code{ID: 1},
+			batch:   &Batch{ID: 1, IsEnabled: false},
+			wantErr: CodeNotFound,
+		},
+		{
+			name:    "expired batch",
+			code:    &Code{ID: 1},
+			batch:   &Batch{ID: 1, IsEnabled: true, ExpiresAt: at(0)},
+			wantErr: CodeExpired,
+		},
+		{
+			name:    "used up",
+			code:    &Code{ID: 1, Used: 10},
+			batch:   &Batch{ID: 1, IsEnabled: true, MaxUses: 10, ExpiresAt: at(time.Hour)},
+			wantErr: CodeUsedUp,
+		},
+		{
+			name:   "concurrent batch config change triggers retry",
+			code:   &Code{ID: 1, Used: 2},
+			batch:  &Batch{ID: 1, IsEnabled: true, MaxUses: 10, ExpiresAt: at(time.Hour)},
+			wantIs: errBatchChanged,
+		},
+		{
+			name:   "unlimited code with concurrent batch change triggers retry",
+			code:   &Code{ID: 1, Used: 999},
+			batch:  &Batch{ID: 1, IsEnabled: true, MaxUses: 0},
+			wantIs: errBatchChanged,
+		},
+	}
+
+	for _, c := range cases {
+		err := classifyRedeemConflict(c.code, c.batch, now)
+		if c.wantIs != nil {
+			if !errors.Is(err, c.wantIs) {
+				t.Errorf("%s: got %v, want %v", c.name, err, c.wantIs)
+			}
+			continue
+		}
+		if err == nil || err.Error() != c.wantErr {
+			t.Errorf("%s: got %v, want %q", c.name, err, c.wantErr)
 		}
 	}
 }

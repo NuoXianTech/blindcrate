@@ -25,7 +25,9 @@
 package mailbox
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -45,6 +47,8 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
+	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -228,27 +232,180 @@ func Send(tx *gorm.DB, mails []Mail) (*Sent, error) {
 	return &Sent{Count: result.RowsAffected, userIDs: slices.Sorted(maps.Keys(users))}, nil
 }
 
+// broadcastFlight 合并同一进程内的有效全服邮件缓存回源, 避免全服广播后瞬间击穿数据库
+var broadcastFlight singleflight.Group
+
+// BroadcastLockKey 全服邮件展开与撤回互斥使用的事务级咨询锁键
+func BroadcastLockKey(broadcastID uint64) string {
+	return fmt.Sprintf("mailbox:broadcast:%d", broadcastID)
+}
+
+// InvalidateBroadcastCache 主动失效有效全服邮件缓存, 在创建或撤回全服邮件提交后、全服推送前调用
+func InvalidateBroadcastCache(ctx context.Context) {
+	if db.Redis == nil {
+		return
+	}
+	if err := db.Redis.Del(ctx, activeBroadcastsCacheKey).Err(); err != nil {
+		logger.WarnF(ctx, "[Mailbox] invalidate active broadcasts cache failed: %v", err)
+	}
+}
+
+// loadActiveBroadcasts 读取当前未撤回且未过期的全服邮件列表, 优先走 Redis 缓存并以 singleflight 合并回源
+func loadActiveBroadcasts(ctx context.Context, now time.Time) ([]Broadcast, error) {
+	if db.Redis != nil {
+		raw, err := db.Redis.Get(ctx, activeBroadcastsCacheKey).Bytes()
+		if err == nil {
+			var broadcasts []Broadcast
+			if err := json.Unmarshal(raw, &broadcasts); err == nil {
+				return broadcasts, nil
+			}
+		} else if !errors.Is(err, redis.Nil) {
+			logger.WarnF(ctx, "[Mailbox] read active broadcasts cache failed: %v", err)
+		}
+	}
+
+	ch := broadcastFlight.DoChan("active", func() (any, error) {
+		sfCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), broadcastLoadTimeout)
+		defer cancel()
+
+		var broadcasts []Broadcast
+		if err := db.DB(sfCtx).
+			Where("revoked_at IS NULL AND expires_at > ?", now).
+			Order("id").Find(&broadcasts).Error; err != nil {
+			return nil, err
+		}
+		if db.Redis != nil {
+			if raw, err := json.Marshal(broadcasts); err == nil {
+				if err := db.Redis.Set(sfCtx, activeBroadcastsCacheKey, raw, activeBroadcastsCacheTTL).Err(); err != nil {
+					logger.WarnF(sfCtx, "[Mailbox] write active broadcasts cache failed: %v", err)
+				}
+			}
+		}
+		return broadcasts, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.([]Broadcast), nil
+	}
+}
+
+// filterEligibleBroadcasts 筛出在 now 仍有效且覆盖用户注册时间的全服邮件
+func filterEligibleBroadcasts(broadcasts []Broadcast, registeredAt, now time.Time) []Broadcast {
+	eligible := make([]Broadcast, 0, len(broadcasts))
+	for _, b := range broadcasts {
+		if b.RevokedAt != nil || !b.ExpiresAt.After(now) {
+			continue
+		}
+		if b.RegisteredBefore != nil && !b.RegisteredBefore.After(registeredAt) {
+			continue
+		}
+		eligible = append(eligible, b)
+	}
+	return eligible
+}
+
+// filterUnexpandedBroadcasts 剔除已经展开过(包含软删除)的全服邮件
+func filterUnexpandedBroadcasts(broadcasts []Broadcast, expandedSourceIDs []string) []Broadcast {
+	if len(expandedSourceIDs) == 0 {
+		return broadcasts
+	}
+	expanded := make(map[string]struct{}, len(expandedSourceIDs))
+	for _, id := range expandedSourceIDs {
+		expanded[id] = struct{}{}
+	}
+	pending := make([]Broadcast, 0, len(broadcasts))
+	for _, b := range broadcasts {
+		if _, ok := expanded[strconv.FormatUint(b.ID, 10)]; ok {
+			continue
+		}
+		pending = append(pending, b)
+	}
+	return pending
+}
+
 // Expand 把用户可以收到、还没有展开过的全服邮件写成用户自己的邮件
 //
 // 在玩家打开信箱或获取未读数时调用; 不满足收件条件的全服邮件这次跳过, 之后满足时仍会展开。
-// 全服邮件加共享锁, 与撤回互斥: 撤回先提交时这里读到的是已撤回的状态, 这里先提交时撤回能移出刚展开的邮件。
+// 先在事务外基于缓存做注册时间、已展开记录和收件条件过滤, 仅确有可展开邮件时才开启写事务;
+// 写事务内通过共享咨询锁(BroadcastLockKey)与撤回的排他咨询锁互斥, 避免全服通知时在 mail_broadcasts 上产生 MultiXact 风暴。
 func Expand(ctx context.Context, user *auth.User) error {
-	return db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		var broadcasts []Broadcast
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: Broadcast{}.TableName()}}).
-			Where("revoked_at IS NULL AND expires_at > ? AND (registered_before IS NULL OR registered_before > ?)", now, user.CreatedAt).
-			Where("NOT EXISTS (SELECT 1 FROM mails WHERE mails.user_id = ? AND mails.source = ? AND mails.source_id = CAST(mail_broadcasts.id AS VARCHAR))", user.ID, SourceBroadcast).
-			Order("id").Find(&broadcasts).Error; err != nil {
+	now := time.Now()
+	active, err := loadActiveBroadcasts(ctx, now)
+	if err != nil {
+		return err
+	}
+	candidates := filterEligibleBroadcasts(active, user.CreatedAt, now)
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	sourceIDs := make([]string, len(candidates))
+	for i, b := range candidates {
+		sourceIDs[i] = strconv.FormatUint(b.ID, 10)
+	}
+	// 包含软删除邮件: 玩家删过或超限移除的全服邮件仍占用来源单号, 不再重复展开
+	var existing []string
+	if err := db.DB(ctx).Unscoped().Model(&Mail{}).
+		Where("source = ? AND source_id IN ? AND user_id = ?", SourceBroadcast, sourceIDs, user.ID).
+		Pluck("source_id", &existing).Error; err != nil {
+		return err
+	}
+	pending := filterUnexpandedBroadcasts(candidates, existing)
+	if len(pending) == 0 {
+		return nil
+	}
+
+	ready := make([]Broadcast, 0, len(pending))
+	for _, b := range pending {
+		unmet, err := condition.FirstUnmet(db.DB(ctx), user.ID, b.Requirements)
+		if err != nil {
 			return err
 		}
-		mails := make([]Mail, 0, len(broadcasts))
-		for _, b := range broadcasts {
-			unmet, err := condition.FirstUnmet(tx, user.ID, b.Requirements)
-			if err != nil {
+		if unmet == nil {
+			ready = append(ready, b)
+		}
+	}
+	if len(ready) == 0 {
+		return nil
+	}
+
+	slices.SortFunc(ready, func(a, b Broadcast) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	return db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		readyIDs := make([]uint64, len(ready))
+		for i, b := range ready {
+			// 按升序对全服邮件加共享咨询锁, 并发展开互不阻塞, 仅与后台撤回互斥
+			if err := db.LockShared(tx, BroadcastLockKey(b.ID)); err != nil {
 				return err
 			}
-			if unmet != nil {
+			readyIDs[i] = b.ID
+		}
+
+		// 持锁后再次确认未在等待期间被撤回或过期
+		var activeIDs []uint64
+		if err := tx.Model(&Broadcast{}).
+			Where("id IN ? AND revoked_at IS NULL AND expires_at > ?", readyIDs, time.Now()).
+			Pluck("id", &activeIDs).Error; err != nil {
+			return err
+		}
+		if len(activeIDs) == 0 {
+			return nil
+		}
+		activeSet := make(map[uint64]struct{}, len(activeIDs))
+		for _, id := range activeIDs {
+			activeSet[id] = struct{}{}
+		}
+
+		mails := make([]Mail, 0, len(activeIDs))
+		for _, b := range ready {
+			if _, ok := activeSet[b.ID]; !ok {
 				continue
 			}
 			mails = append(mails, Mail{
@@ -418,49 +575,122 @@ func Claim(ctx context.Context, userID, mailID uint64) (*ClaimResult, error) {
 
 // ClaimAll 领取信箱中全部可以领取的附件, 从旧到新, 一次最多 maxClaimAll 封
 //
-// 每封邮件单独一个事务, 附件暂时无法领取的跳过; 遇到内部错误时停止, 已领取的不回滚。
+// 在单个事务内按邮件 ID 顺序锁定待领邮件, 一次性预处理附件并按统一顺序锁齐用户背包与余额行;
+// 单封邮件附件暂时无法领取时通过及时释放的保存点跳过, 其余邮件批量更新状态并在提交后合并推送。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
-	var ids []uint64
-	if err := visible(db.DB(ctx), userID, time.Now()).
-		Where("claimed_at IS NULL AND attachments <> '{}'::jsonb").
-		Order("id").Limit(maxClaimAll).Pluck("id", &ids).Error; err != nil {
-		return nil, err
-	}
-	result := &ClaimResult{}
 	var (
-		total    reward.Bundle
-		received []reward.Bundle
+		deliveries []*reward.Delivery
+		skipped    int
 	)
-	for _, id := range ids {
-		bundle, err := claim(ctx, userID, id)
-		if err != nil {
-			switch err.Error() {
-			case AttachmentUnavailable, AttachmentTooLarge:
-				result.Skipped++
-				continue
-			case MailNotFound, MailExpired, AlreadyClaimed:
-				// 查询之后被删除、过期或在别处领取了
-				continue
-			}
-			return nil, err
+	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+		var mails []Mail
+		if err := visible(tx, userID, now).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("claimed_at IS NULL AND attachments <> '{}'::jsonb").
+			Order("id").Limit(maxClaimAll).Find(&mails).Error; err != nil {
+			return err
 		}
-		result.Claimed++
-		total.Add(bundle)
-		received = append(received, bundle)
-	}
-	// 合计超出单笔上限时不合并, 逐封列出; 附件已经发放, 不能因为展示失败返回错误
-	if normalized, err := total.Normalize(); err == nil {
-		received = []reward.Bundle{normalized}
-	}
-	lines, err := reward.Lines(db.DB(ctx), received...)
+		if len(mails) == 0 {
+			return nil
+		}
+
+		rawBundles := make([]reward.Bundle, len(mails))
+		for i, m := range mails {
+			rawBundles[i] = m.Attachments
+		}
+		prepared, prepErrs, err := reward.PrepareBatch(tx, rawBundles)
+		if err != nil {
+			return err
+		}
+
+		type pendingMail struct {
+			mail   Mail
+			bundle reward.Bundle
+		}
+		pending := make([]pendingMail, 0, len(mails))
+		lockBundles := make([]reward.Bundle, 0, len(mails))
+		for i, m := range mails {
+			if prepErrs[i] != nil {
+				if attachmentFailureError(prepErrs[i]) != nil {
+					skipped++
+					continue
+				}
+				return prepErrs[i]
+			}
+			pending = append(pending, pendingMail{mail: m, bundle: prepared[i]})
+			lockBundles = append(lockBundles, prepared[i])
+		}
+		if len(pending) == 0 {
+			return nil
+		}
+
+		// 一次按统一顺序锁齐全部涉及的背包和余额行, 避免循环发放时与并发操作死锁
+		if err := reward.Lock(tx, userID, lockBundles...); err != nil {
+			return err
+		}
+
+		claimedIDs := make([]uint64, 0, len(pending))
+		deliveries = make([]*reward.Delivery, 0, len(pending))
+		for _, entry := range pending {
+			var delivery *reward.Delivery
+			spErr := db.WithSavePoint(tx, claimAllSavePoint, func() error {
+				bizID := strconv.FormatUint(entry.mail.ID, 10)
+				var err error
+				delivery, err = reward.DeliverPrepared(tx, &reward.ApplyRequest{
+					UserID:         userID,
+					Bundle:         entry.bundle,
+					BizType:        BizClaim,
+					BizID:          bizID,
+					IdempotencyKey: "mail:" + bizID,
+					Remark:         entry.mail.Title,
+				})
+				return err
+			})
+			if spErr != nil {
+				if attachmentFailureError(spErr) != nil {
+					skipped++
+					continue
+				}
+				return spErr
+			}
+			claimedIDs = append(claimedIDs, entry.mail.ID)
+			deliveries = append(deliveries, delivery)
+		}
+		if len(claimedIDs) == 0 {
+			return nil
+		}
+		return tx.Model(&Mail{}).Where("id IN ? AND user_id = ?", claimedIDs, userID).UpdateColumns(map[string]any{
+			"claimed_at": now,
+			"read_at":    gorm.Expr("COALESCE(read_at, ?)", now),
+		}).Error
+	})
 	if err != nil {
 		return nil, err
 	}
-	result.Received = []reward.Line{}
-	for _, l := range lines {
-		result.Received = append(result.Received, l...)
+
+	reward.PushDeliveries(ctx, deliveries...)
+	received, err := reward.ReceivedLines(db.DB(ctx), deliveries...)
+	if err != nil {
+		return nil, err
 	}
-	return result, nil
+	return &ClaimResult{
+		Claimed:  len(deliveries),
+		Skipped:  skipped,
+		Received: received,
+	}, nil
+}
+
+// attachmentFailureError 将附件内容本身不可发放的错误转换为邮件模块错误, 非附件内容错误返回 nil
+func attachmentFailureError(err error) error {
+	switch reward.FailureOf(err) {
+	case reward.Unavailable:
+		return fault.Forbidden(AttachmentUnavailable)
+	case reward.TooLarge:
+		return fault.Forbidden(AttachmentTooLarge)
+	default:
+		return nil
+	}
 }
 
 // claim 在一个事务中领取一封邮件的附件, 返回实际发放的内容
@@ -490,11 +720,8 @@ func claim(ctx context.Context, userID, mailID uint64) (reward.Bundle, error) {
 			IdempotencyKey: "mail:" + bizID,
 			Remark:         m.Title,
 		})
-		switch reward.FailureOf(err) {
-		case reward.Unavailable:
-			return fault.Forbidden(AttachmentUnavailable)
-		case reward.TooLarge:
-			return fault.Forbidden(AttachmentTooLarge)
+		if failure := attachmentFailureError(err); failure != nil {
+			return failure
 		}
 		if err != nil {
 			return err
