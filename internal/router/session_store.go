@@ -83,8 +83,10 @@ func newRedisSessionStore(client sessionRedisClient, keyPrefix string, keyPairs 
 		client: client,
 		codecs: securecookie.CodecsFromPairs(keyPairs...),
 		options: &gsessions.Options{
-			Path:   "/",
-			MaxAge: defaultSessionCookieMaxAge,
+			Path:     "/",
+			MaxAge:   defaultSessionCookieMaxAge,
+			HttpOnly: true,
+			Secure:   true,
 		},
 		keyPrefix:     keyPrefix,
 		defaultMaxAge: defaultSessionTTLSeconds,
@@ -142,13 +144,17 @@ func (s *redisSessionStore) New(r *http.Request, name string) (*gsessions.Sessio
 
 // Save 保存或删除会话并写回响应 Cookie
 func (s *redisSessionStore) Save(r *http.Request, w http.ResponseWriter, session *gsessions.Session) error {
+	if session.Options == nil {
+		cp := *s.options
+		session.Options = &cp
+	}
 	if session.Options.MaxAge <= 0 {
 		if session.ID != "" {
 			if err := s.delete(r.Context(), session); err != nil {
 				return err
 			}
 		}
-		http.SetCookie(w, gsessions.NewCookie(session.Name(), "", session.Options))
+		writeSessionCookie(w, r, session.Name(), "", session.Options)
 		return nil
 	}
 
@@ -166,8 +172,30 @@ func (s *redisSessionStore) Save(r *http.Request, w http.ResponseWriter, session
 	if err != nil {
 		return err
 	}
-	http.SetCookie(w, gsessions.NewCookie(session.Name(), encoded, session.Options))
+	writeSessionCookie(w, r, session.Name(), encoded, session.Options)
 	return nil
+}
+
+// writeSessionCookie 按会话选项构造并写回 Cookie, 显式传递 Secure/HttpOnly 并在 TLS 请求下强制启用 Secure
+func writeSessionCookie(w http.ResponseWriter, r *http.Request, name, value string, options *gsessions.Options) {
+	cookie := &http.Cookie{
+		Name:        name,
+		Value:       value,
+		Path:        options.Path,
+		Domain:      options.Domain,
+		MaxAge:      options.MaxAge,
+		Secure:      options.Secure || (r != nil && r.TLS != nil),
+		HttpOnly:    options.HttpOnly,
+		Partitioned: options.Partitioned,
+		SameSite:    options.SameSite,
+	}
+	if options.MaxAge > 0 {
+		cookie.Expires = time.Now().Add(time.Duration(options.MaxAge) * time.Second)
+	} else if options.MaxAge < 0 {
+		// 设为过去时间以兼容不识别 Max-Age 的旧客户端
+		cookie.Expires = time.Unix(1, 0)
+	}
+	http.SetCookie(w, cookie)
 }
 
 // save 将 session.Values 编码后写入 Redis

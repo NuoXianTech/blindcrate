@@ -26,6 +26,7 @@ package router
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -290,5 +291,69 @@ func TestRedisSessionStore_EdgeCases(t *testing.T) {
 	}
 	if fake.setCalls != 0 {
 		t.Fatalf("expected 0 redis SET calls when value too big, got %d", fake.setCalls)
+	}
+}
+
+func TestRedisSessionStore_CookieSecurityAttributes(t *testing.T) {
+	fake := newFakeSessionRedis()
+	store, err := newRedisSessionStore(fake, auth.SessionKeyPrefix, []byte("test-secret-key-32-bytes-long!!!"))
+	if err != nil {
+		t.Fatalf("newRedisSessionStore failed: %v", err)
+	}
+
+	// 默认选项应安全优先启用 Secure 与 HttpOnly
+	if !store.options.Secure || !store.options.HttpOnly {
+		t.Fatalf("default options should enable Secure and HttpOnly, got %+v", store.options)
+	}
+
+	// 未开启 session_secure 时: 明文 HTTP 遵循配置, 但 TLS 请求强制启用 Secure
+	store.Options(sessions.Options{
+		Path:     "/",
+		Domain:   "example.com",
+		MaxAge:   3600,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	reqPlain := httptest.NewRequest(http.MethodPost, "http://example.com/login", nil)
+	wPlain := httptest.NewRecorder()
+	sPlain, _ := store.New(reqPlain, "sid")
+	sPlain.Values["uid"] = uint64(1)
+	if err := store.Save(reqPlain, wPlain, sPlain); err != nil {
+		t.Fatalf("Save plain failed: %v", err)
+	}
+	cPlain := wPlain.Result().Cookies()[0]
+	if cPlain.Secure || !cPlain.HttpOnly || cPlain.SameSite != http.SameSiteLaxMode || cPlain.Domain != "example.com" {
+		t.Fatalf("unexpected plain cookie attrs: %+v", cPlain)
+	}
+
+	reqTLS := httptest.NewRequest(http.MethodPost, "https://example.com/login", nil)
+	reqTLS.TLS = &tls.ConnectionState{}
+	wTLS := httptest.NewRecorder()
+	sTLS, _ := store.New(reqTLS, "sid")
+	sTLS.Values["uid"] = uint64(2)
+	if err := store.Save(reqTLS, wTLS, sTLS); err != nil {
+		t.Fatalf("Save TLS failed: %v", err)
+	}
+	cTLS := wTLS.Result().Cookies()[0]
+	if !cTLS.Secure {
+		t.Fatalf("expected Secure=true on TLS request, got %+v", cTLS)
+	}
+
+	// 显式开启 session_secure 时(例如反向代理终止 TLS), 即使 r.TLS 为空也下发 Secure=true
+	store.Options(sessions.Options{
+		Path:     "/",
+		MaxAge:   3600,
+		HttpOnly: true,
+		Secure:   true,
+	})
+	wProxy := httptest.NewRecorder()
+	sProxy, _ := store.New(reqPlain, "sid")
+	sProxy.Values["uid"] = uint64(3)
+	if err := store.Save(reqPlain, wProxy, sProxy); err != nil {
+		t.Fatalf("Save proxy failed: %v", err)
+	}
+	if !wProxy.Result().Cookies()[0].Secure {
+		t.Fatal("expected Secure=true when configured behind TLS proxy")
 	}
 }
