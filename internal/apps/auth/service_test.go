@@ -25,6 +25,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -137,5 +138,41 @@ func TestCloneUserAndUserInfoContextReuse(t *testing.T) {
 	}
 	if resp.Data.ID != orig.ID || resp.Data.Username != orig.Username || resp.Data.Nickname != orig.Nickname {
 		t.Fatalf("unexpected UserInfo payload: %+v", resp.Data)
+	}
+}
+
+func TestSessionRevokeHooks(t *testing.T) {
+	sessionRevokeHooksMu.Lock()
+	saved := append([]SessionRevokeHook(nil), sessionRevokeHooks...)
+	sessionRevokeHooks = nil
+	sessionRevokeHooksMu.Unlock()
+	t.Cleanup(func() {
+		sessionRevokeHooksMu.Lock()
+		sessionRevokeHooks = saved
+		sessionRevokeHooksMu.Unlock()
+	})
+
+	type call struct {
+		userID        uint64
+		sessionID     string
+		keepSessionID string
+	}
+	var got []call
+	OnSessionRevoke(nil)
+	OnSessionRevoke(func(ctx context.Context, userID uint64, sessionID, keepSessionID string) {
+		got = append(got, call{userID: userID, sessionID: sessionID, keepSessionID: keepSessionID})
+	})
+
+	notifySessionRevoked(context.Background(), 42, "sess-1", "")
+	notifySessionRevoked(context.Background(), 42, "", "sess-keep")
+
+	if len(got) != 2 {
+		t.Fatalf("got %d hook calls, want 2", len(got))
+	}
+	if got[0] != (call{userID: 42, sessionID: "sess-1"}) {
+		t.Fatalf("first call = %+v", got[0])
+	}
+	if got[1] != (call{userID: 42, keepSessionID: "sess-keep"}) {
+		t.Fatalf("second call = %+v", got[1])
 	}
 }

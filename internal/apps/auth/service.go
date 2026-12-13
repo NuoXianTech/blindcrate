@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
@@ -131,6 +132,36 @@ var registerHooks []RegisterHook
 // 其他模块依赖 auth, auth 不能反过来依赖它们, 注册时要做的事通过钩子接入。
 func OnRegister(hook RegisterHook) {
 	registerHooks = append(registerHooks, hook)
+}
+
+// SessionRevokeHook 在用户 session 被主动吊销(登出、改密码、封禁、停用或管理员改密)后触发
+//
+// sessionID 非空表示仅吊销该指定 session; 否则表示吊销该用户除 keepSessionID 外的所有 session(keepSessionID 为空时为全部)。
+type SessionRevokeHook func(ctx context.Context, userID uint64, sessionID, keepSessionID string)
+
+var (
+	sessionRevokeHooks   []SessionRevokeHook
+	sessionRevokeHooksMu sync.RWMutex
+)
+
+// OnSessionRevoke 添加 session 吊销钩子, 供长连接等模块实时断开已失效会话
+func OnSessionRevoke(hook SessionRevokeHook) {
+	if hook == nil {
+		return
+	}
+	sessionRevokeHooksMu.Lock()
+	sessionRevokeHooks = append(sessionRevokeHooks, hook)
+	sessionRevokeHooksMu.Unlock()
+}
+
+// notifySessionRevoked 通知已注册的钩子有 session 被主动吊销
+func notifySessionRevoked(ctx context.Context, userID uint64, sessionID, keepSessionID string) {
+	sessionRevokeHooksMu.RLock()
+	hooks := append([]SessionRevokeHook(nil), sessionRevokeHooks...)
+	sessionRevokeHooksMu.RUnlock()
+	for _, hook := range hooks {
+		hook(ctx, userID, sessionID, keepSessionID)
+	}
 }
 
 // doLogin 用户名或已验证邮箱 + 密码登录
@@ -364,9 +395,13 @@ func trackSession(ctx context.Context, userID uint64, sessionID string) error {
 	return err
 }
 
-// untrackSession 移除用户的某个 session ID(登出时调用)
+// untrackSession 移除用户的某个 session ID(登出时调用), 并通知长连接即时断开
 func untrackSession(ctx context.Context, userID uint64, sessionID string) error {
-	return db.Redis.SRem(ctx, userSessionsKey(userID), sessionID).Err()
+	if err := db.Redis.SRem(ctx, userSessionsKey(userID), sessionID).Err(); err != nil {
+		return err
+	}
+	notifySessionRevoked(ctx, userID, sessionID, "")
+	return nil
 }
 
 // RevokeUserSessions 让用户的 session 全部失效, keepSessionID 非空时保留该 session(当前设备)
@@ -385,8 +420,13 @@ func RevokeUserSessions(ctx context.Context, userID uint64, keepSessionID string
 		pipe.Del(ctx, SessionKeyPrefix+sessionID)
 		pipe.SRem(ctx, key, sessionID)
 	}
-	_, err = pipe.Exec(ctx)
-	return err
+	if pipe.Len() > 0 {
+		if _, err = pipe.Exec(ctx); err != nil {
+			return err
+		}
+	}
+	notifySessionRevoked(ctx, userID, "", keepSessionID)
+	return nil
 }
 
 // IsSessionActive session 是否仍然有效: 没有过期, 也没有因登出、改密码、封禁或停用被移除

@@ -72,7 +72,7 @@ schedule:
 # Worker
 worker:
   port: 8001 # worker probe port
-  concurrency: 10 # max tasks processed at the same time
+  concurrency: 32 # max tasks processed at the same time
 
 # WebSocket
 ws:

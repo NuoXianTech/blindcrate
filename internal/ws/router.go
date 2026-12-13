@@ -26,8 +26,10 @@ package ws
 
 import (
 	"context"
+	"errors"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/coder/websocket"
@@ -62,8 +64,13 @@ func Connect(c *gin.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	client := newClient(user.ID, sessions.Default(c).ID(), conn, cancel)
-	if !addClient(client) {
-		_ = conn.Close(StatusTooManyConnections, TooManyConnections)
+	if err := addClient(ctx, client); err != nil {
+		if errors.Is(err, errTooManyConnections) {
+			_ = conn.Close(StatusTooManyConnections, TooManyConnections)
+		} else {
+			logger.ErrorF(ctx, "[WebSocket] subscribe shard of %d failed: %v", user.ID, err)
+			_ = conn.Close(websocket.StatusInternalError, fault.InternalError)
+		}
 		return
 	}
 	defer removeClient(client)
