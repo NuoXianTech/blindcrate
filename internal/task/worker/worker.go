@@ -29,6 +29,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -47,6 +48,9 @@ func StartWorker() error {
 	if db.Redis == nil {
 		return errors.New("worker: redis is disabled")
 	}
+
+	// 启动跨实例配置缓存失效订阅
+	cache.Start()
 
 	asynqServer := asynq.NewServerFromRedisClient(
 		db.Redis,

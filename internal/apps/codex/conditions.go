@@ -105,15 +105,16 @@ func (p *setCompletedParams) Validate(tx *gorm.DB) (string, error) {
 }
 
 func checkSetCompleted(tx *gorm.DB, userID uint64, p *setCompletedParams) (*condition.Progress, error) {
-	var sets []Set
-	if err := tx.Where("code = ? AND is_enabled", p.Set).Limit(1).Find(&sets).Error; err != nil {
+	s, ok, err := cachedEnabledSetByCode(tx, p.Set)
+	if err != nil {
 		return nil, err
 	}
+
 	// 收集组已停用或删除时玩家看不到它, 按代码展示, 不算满足
-	if len(sets) == 0 {
+	if !ok {
 		return &condition.Progress{Text: "集齐收集组 " + p.Set}, nil
 	}
-	ids, err := enabledMembers(tx, sets[0].ItemIDs)
+	ids, err := enabledMembers(tx, s.ItemIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +127,7 @@ func checkSetCompleted(tx *gorm.DB, userID uint64, p *setCompletedParams) (*cond
 		Met:     total > 0 && collected == total,
 		Current: collected,
 		Target:  total,
-		Text:    fmt.Sprintf("集齐%s(%d/%d)", sets[0].Name, collected, total),
+		Text:    fmt.Sprintf("集齐%s(%d/%d)", s.Name, collected, total),
 	}, nil
 }
 
@@ -153,14 +154,21 @@ func checkCollectedCount(tx *gorm.DB, userID uint64, p *collectedCountParams) (*
 
 // enabledMembers 物品中启用的藏品, 只有它们计入收集组的进度
 func enabledMembers(tx *gorm.DB, itemIDs []uint64) ([]uint64, error) {
-	var ids []uint64
 	if len(itemIDs) == 0 {
-		return ids, nil
+		return nil, nil
 	}
-	err := tx.Model(&item.Item{}).
-		Where("id IN ? AND category = ? AND is_enabled", itemIDs, item.CategoryCollectible).
-		Pluck("id", &ids).Error
-	return ids, err
+	resolved, err := item.Resolve(tx, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uint64, 0, len(itemIDs))
+	for _, id := range itemIDs {
+		it := resolved[id]
+		if it != nil && !it.IsPlaceholder && it.Category == item.CategoryCollectible && it.IsEnabled {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 // countCollected 用户收集过 itemIDs 中的几种: 背包中有这一行就算, 数量扣到 0 也保留

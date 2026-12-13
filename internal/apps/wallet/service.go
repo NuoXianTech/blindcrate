@@ -27,7 +27,9 @@ package wallet
 import (
 	"context"
 	"errors"
+	"maps"
 	"regexp"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -36,6 +38,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/ledger"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -220,14 +223,54 @@ func CheckDisable(tx *gorm.DB, code string) error {
 	return nil
 }
 
+type currenciesSnapshot struct {
+	list   []Currency
+	byCode map[string]Currency
+}
+
+var currenciesCache = cache.New[*currenciesSnapshot](cache.NamespaceCurrencies, cache.DefaultConfigTTL)
+
+func loadCurrenciesSnapshot(tx *gorm.DB) (*currenciesSnapshot, error) {
+	return currenciesCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*currenciesSnapshot, error) {
+		rows := []Currency{}
+		if err := cache.LoaderDB(tx, loadCtx).Order("sort_order, code").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		byCode := make(map[string]Currency, len(rows))
+		for _, c := range rows {
+			byCode[c.Code] = c
+		}
+		return &currenciesSnapshot{list: rows, byCode: byCode}, nil
+	})
+}
+
+// CachedCurrency 按代码从进程内缓存读取货币定义, 事务绕过上下文下自动回退查库
+func CachedCurrency(tx *gorm.DB, code string) (Currency, bool, error) {
+	snap, err := loadCurrenciesSnapshot(tx)
+	if err != nil {
+		return Currency{}, false, err
+	}
+	c, ok := snap.byCode[code]
+	return c, ok, nil
+}
+
+// CachedCurrencyMap 从进程内缓存读取全部货币定义映射副本, 消除跨模块重复全表扫描 currencies
+func CachedCurrencyMap(tx *gorm.DB) (map[string]Currency, error) {
+	snap, err := loadCurrenciesSnapshot(tx)
+	if err != nil {
+		return nil, err
+	}
+	return maps.Clone(snap.byCode), nil
+}
+
 // checkCurrency 货币必须存在且启用
 func checkCurrency(tx *gorm.DB, code string) error {
-	var currency Currency
-	if err := currency.Exact(tx, code); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fault.Invalid(CurrencyNotFound)
-		}
+	currency, ok, err := CachedCurrency(tx, code)
+	if err != nil {
 		return err
+	}
+	if !ok {
+		return fault.Invalid(CurrencyNotFound)
 	}
 	if !currency.IsEnabled {
 		return fault.Invalid(CurrencyDisabled)
@@ -334,11 +377,11 @@ func QueryBalances(ctx context.Context, userID uint64, includeDisabled bool) ([]
 
 // QueryCurrencies 获取全部货币定义
 func QueryCurrencies(ctx context.Context) ([]Currency, error) {
-	currencies := []Currency{}
-	if err := db.DB(ctx).Order("sort_order, code").Find(&currencies).Error; err != nil {
+	snap, err := loadCurrenciesSnapshot(db.DB(ctx))
+	if err != nil {
 		return nil, err
 	}
-	return currencies, nil
+	return slices.Clone(snap.list), nil
 }
 
 // TransactionItem 用户自己看到的流水, 不含操作人和幂等键

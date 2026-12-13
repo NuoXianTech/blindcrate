@@ -75,6 +75,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue/venueadmin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet/walletadmin"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/captcha"
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -156,6 +157,9 @@ func Serve() {
 		userRoutes(apiV1Router.Group("", auth.LoginRequired()))
 		adminRoutes(apiV1Router.Group("/admin", auth.LoginRequired(), admin.LoginAdminRequired()))
 	}
+
+	// 启动跨实例配置缓存失效订阅
+	cache.Start()
 
 	// WebSocket 推送
 	if err := ws.Start(); err != nil {

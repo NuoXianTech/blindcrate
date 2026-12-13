@@ -25,6 +25,7 @@
 package db
 
 import (
+	"context"
 	"strings"
 
 	"gorm.io/gorm"
@@ -79,4 +80,12 @@ func LockBy[T any](tx *gorm.DB, target *T, col string, val any) error {
 // LockByID 在事务中按主键 id 加行锁查询单条记录
 func LockByID[T any](tx *gorm.DB, target *T, id uint64) error {
 	return LockBy(tx, target, "id", id)
+}
+
+// TxContext 提取 GORM 句柄关联的上下文, 缺失时回退为 context.Background()
+func TxContext(tx *gorm.DB) context.Context {
+	if tx != nil && tx.Statement != nil && tx.Statement.Context != nil {
+		return tx.Statement.Context
+	}
+	return context.Background()
 }

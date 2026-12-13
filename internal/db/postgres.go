@@ -109,6 +109,11 @@ func init() {
 	}
 }
 
+// Ready 返回全局 PostgreSQL 连接池是否已初始化
+func Ready() bool {
+	return db != nil
+}
+
 func DB(ctx context.Context) *gorm.DB {
 	return db.WithContext(ctx)
 }

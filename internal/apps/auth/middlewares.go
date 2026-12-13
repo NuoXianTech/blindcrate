@@ -30,7 +30,6 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
-	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
 	"github.com/gin-contrib/sessions"
@@ -38,7 +37,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// LoginRequired 登录校验中间件, 每次请求都从数据库重新加载用户, 已停用或封禁中的用户直接拒绝
+// LoginRequired 登录校验中间件, 通过短 TTL 进程内缓存(变更时跨实例主动失效)加载用户, 已停用或封禁中的用户直接拒绝
 func LoginRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// init trace
@@ -52,23 +51,22 @@ func LoginRequired() gin.HandlerFunc {
 			return
 		}
 
-		// load user from db to make sure is active
-		var user User
-		tx := db.DB(ctx).Where("id = ?", userId).First(&user)
-		if tx.Error != nil {
+		// load user from cache/db to make sure is active
+		user, err := loadUserByID(ctx, userId)
+		if err != nil {
 			// 用户已不存在: 清掉失效的 session, 按未登录处理
-			if errors.Is(tx.Error, gorm.ErrRecordNotFound) {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				dropSession(c)
 				reply.Abort(c, http.StatusUnauthorized, fault.Unauthorized)
 				return
 			}
-			logger.ErrorF(ctx, "[LoginRequired] query user %d failed: %v", userId, tx.Error)
+			logger.ErrorF(ctx, "[LoginRequired] query user %d failed: %v", userId, err)
 			reply.Abort(c, http.StatusInternalServerError, fault.InternalError)
 			return
 		}
 
 		// session 不是登录这个账号时建立的(数据库重建后 ID 被新账号用到): 不能进入别人的账号, 按未登录处理
-		if !sessionMatchesUser(sessions.Default(c), &user) {
+		if !sessionMatchesUser(sessions.Default(c), user) {
 			logger.WarnF(ctx, "[LoginRequired] session of user %d does not belong to this account, dropped", userId)
 			dropSession(c)
 			reply.Abort(c, http.StatusUnauthorized, fault.Unauthorized)
@@ -85,10 +83,10 @@ func LoginRequired() gin.HandlerFunc {
 		}
 
 		// log
-		LogForAudit(ctx, &user, c)
+		LogForAudit(ctx, user, c)
 
 		// set user info
-		SetUserToContext(c, &user)
+		SetUserToContext(c, user)
 
 		// next
 		c.Next()

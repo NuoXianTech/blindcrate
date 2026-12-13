@@ -25,9 +25,14 @@
 package auth
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/gin-gonic/gin"
 )
 
 func TestCheckRegistrationPolicy(t *testing.T) {
@@ -86,5 +91,51 @@ func TestCheckRegistrationPolicy(t *testing.T) {
 		if err == nil || err.Error() != c.wantErr {
 			t.Errorf("%s: got err %v, want %q", c.name, err, c.wantErr)
 		}
+	}
+}
+
+func TestCloneUserAndUserInfoContextReuse(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	orig := User{
+		ID:              42,
+		Username:        "alice",
+		Nickname:        "Alice",
+		Email:           "alice@example.com",
+		EmailVerifiedAt: &now,
+		BannedUntil:     &now,
+		LastLoginAt:     &now,
+		IsDisabled:      false,
+	}
+
+	cloned := cloneUser(orig)
+	later := now.Add(time.Hour)
+	*cloned.BannedUntil = later
+	if !orig.BannedUntil.Equal(now) {
+		t.Fatalf("cloneUser shared BannedUntil pointer: orig=%v", orig.BannedUntil)
+	}
+
+	// UserInfo 应直接复用 LoginRequired 写入的上下文用户, 无需再次查询数据库
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	SetUserToContext(c, &orig)
+
+	UserInfo(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			ID       uint64 `json:"id"`
+			Username string `json:"username"`
+			Nickname string `json:"nickname"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if resp.Data.ID != orig.ID || resp.Data.Username != orig.Username || resp.Data.Nickname != orig.Nickname {
+		t.Fatalf("unexpected UserInfo payload: %+v", resp.Data)
 	}
 }

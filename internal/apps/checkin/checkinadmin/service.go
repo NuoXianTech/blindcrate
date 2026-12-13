@@ -31,6 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/checkin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -50,7 +51,9 @@ func doUpdateDays(ctx context.Context, rewards []reward.Bundle) ([]checkin.Day, 
 		saved   []checkin.Day
 		changes map[string]interface{}
 	)
-	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+
+	// 事务内加表锁后通过 QueryDays 读取旧配置做 diff, 绕过进程内缓存确保读到锁后最新数据
+	err := db.DB(cache.Bypass(ctx)).Transaction(func(tx *gorm.DB) error {
 		if err := lockDays(tx); err != nil {
 			return err
 		}
@@ -93,6 +96,9 @@ func doUpdateDays(ctx context.Context, rewards []reward.Bundle) ([]checkin.Day, 
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceCheckinDays)
 	}
 	return saved, changes, nil
 }

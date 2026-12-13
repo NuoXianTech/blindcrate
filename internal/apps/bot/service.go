@@ -25,6 +25,7 @@
 package bot
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -37,9 +38,43 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// botPersonasCache 未删除人机风格的整表快照缓存
+var botPersonasCache = cache.New[map[string]Persona](cache.NamespaceBotPersonas, cache.DefaultConfigTTL)
+
+// botNamesCache 已启用人机昵称池的整表快照缓存, 避免开局时数据库 ORDER BY RANDOM() 全表排序
+var botNamesCache = cache.New[[]string](cache.NamespaceBotNames, cache.DefaultConfigTTL)
+
+// loadPersonas 从缓存或数据库加载全部未删除的人机风格
+func loadPersonas(tx *gorm.DB) (map[string]Persona, error) {
+	return botPersonasCache.Get(db.TxContext(tx), func(loadCtx context.Context) (map[string]Persona, error) {
+		var list []Persona
+		if err := cache.LoaderDB(tx, loadCtx).Find(&list).Error; err != nil {
+			return nil, err
+		}
+		byCode := make(map[string]Persona, len(list))
+		for _, p := range list {
+			byCode[p.Code] = p
+		}
+		return byCode, nil
+	})
+}
+
+// loadEnabledNames 从缓存或数据库加载全部已启用的人机昵称
+func loadEnabledNames(tx *gorm.DB) ([]string, error) {
+	return botNamesCache.Get(db.TxContext(tx), func(loadCtx context.Context) ([]string, error) {
+		var names []string
+		if err := cache.LoaderDB(tx, loadCtx).Model(&Name{}).Where("is_enabled").Pluck("name", &names).Error; err != nil {
+			return nil, err
+		}
+		return names, nil
+	})
+}
 
 func init() {
 	audit.RegisterAction(ActionNameCreate, "新建人机昵称")
@@ -152,20 +187,20 @@ func Candidates(tx *gorm.DB, weights []Weight) ([]Snapshot, []int64, error) {
 		}
 		codes[i], picks[i] = w.Persona, int64(w.Weight)
 	}
-	var personas []Persona
-	if err := tx.Where("code IN ?", codes).Find(&personas).Error; err != nil {
+	personas, err := loadPersonas(tx)
+	if err != nil {
 		return nil, nil, err
 	}
 	snapshots := make([]Snapshot, len(codes))
 	for i, code := range codes {
-		j := slices.IndexFunc(personas, func(p Persona) bool { return p.Code == code })
+		p, ok := personas[code]
 		switch {
-		case j < 0:
+		case !ok:
 			return nil, nil, fmt.Errorf("bot: persona %s not found", code)
-		case strategies[personas[j].Strategy] == nil:
-			return nil, nil, fmt.Errorf("bot: strategy %s of persona %s not registered", personas[j].Strategy, code)
+		case strategies[p.Strategy] == nil:
+			return nil, nil, fmt.Errorf("bot: strategy %s of persona %s not registered", p.Strategy, code)
 		}
-		snapshots[i] = personas[j].Snapshot()
+		snapshots[i] = p.Snapshot()
 	}
 	return snapshots, picks, nil
 }
@@ -175,9 +210,34 @@ func PickNames(tx *gorm.DB, n int) ([]string, error) {
 	if n <= 0 {
 		return nil, nil
 	}
-	var names []string
-	if err := tx.Model(&Name{}).Where("is_enabled").Order("RANDOM()").Limit(n).Pluck("name", &names).Error; err != nil {
+	pool, err := loadEnabledNames(tx)
+	if err != nil {
 		return nil, err
+	}
+	return sampleNames(pool, n), nil
+}
+
+// sampleNames 使用稀疏局部 Fisher-Yates 从昵称池中 O(n) 无放回等概率抽样, 不足时用兜底昵称补齐
+func sampleNames(pool []string, n int) []string {
+	if n <= 0 {
+		return nil
+	}
+	names := make([]string, 0, n)
+	if k := min(n, len(pool)); k > 0 {
+		swaps := make(map[int]int, k)
+		for i := range k {
+			j := i + rand.IntN(len(pool)-i)
+			vj, ok := swaps[j]
+			if !ok {
+				vj = j
+			}
+			vi, ok := swaps[i]
+			if !ok {
+				vi = i
+			}
+			swaps[j] = vi
+			names = append(names, pool[vj])
+		}
 	}
 	for len(names) < n {
 		name := fmt.Sprintf("%s%04d", fallbackNamePrefix, rand.IntN(10000))
@@ -185,5 +245,5 @@ func PickNames(tx *gorm.DB, n int) ([]string, error) {
 			names = append(names, name)
 		}
 	}
-	return names, nil
+	return names
 }

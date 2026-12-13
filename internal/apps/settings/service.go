@@ -31,9 +31,40 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
+
+type settingsSnapshot struct {
+	decoded   map[string]any
+	updatedAt map[string]*time.Time
+}
+
+var settingsCache = cache.New[*settingsSnapshot](cache.NamespaceSettings, cache.DefaultConfigTTL)
+
+func loadSettingsSnapshot(ctx context.Context) (*settingsSnapshot, error) {
+	return settingsCache.Get(ctx, func(loadCtx context.Context) (*settingsSnapshot, error) {
+		rows, err := queryRows(loadCtx)
+		if err != nil {
+			return nil, err
+		}
+		snap := &settingsSnapshot{
+			decoded:   make(map[string]any, len(groups)),
+			updatedAt: make(map[string]*time.Time, len(groups)),
+		}
+		for _, g := range groups {
+			row := rows[g.key]
+			value, _ := g.decode(loadCtx, row)
+			snap.decoded[g.key] = value
+			if row.Key != "" {
+				t := row.UpdatedAt
+				snap.updatedAt[g.key] = &t
+			}
+		}
+		return snap, nil
+	})
+}
 
 func init() {
 	audit.RegisterAction(ActionSettingsUpdate, "修改系统设置")
@@ -55,14 +86,13 @@ type GroupView struct {
 	UpdatedAt     *time.Time             `json:"updated_at"` // 未保存过为空
 }
 
-// Get 读取当前值, 未保存过时返回默认值
+// Get 读取当前值, 未保存过时返回默认值; 优先命中进程内缓存, 避免高频调用重复查库和 AES-GCM 解密
 func (h *Handle[T]) Get(ctx context.Context) (*T, error) {
-	var row Setting
-	if err := db.DB(ctx).Where("key = ?", h.g.key).Limit(1).Find(&row).Error; err != nil {
+	snap, err := loadSettingsSnapshot(ctx)
+	if err != nil {
 		return nil, err
 	}
-	value, _ := h.g.decode(ctx, &row)
-	return value.(*T), nil
+	return clone(snap.decoded[h.g.key]).(*T), nil
 }
 
 // Load 在调用方的事务中读取当前值, 未保存过时返回默认值; 用于需要看到同一事务中刚导入的设置的场景
@@ -77,14 +107,16 @@ func (h *Handle[T]) Load(tx *gorm.DB) (*T, error) {
 
 // UpdatedAt 上次保存的时间, 未保存过时为空; 用于判断按这组设置算出的结果是否过期
 func (h *Handle[T]) UpdatedAt(ctx context.Context) (*time.Time, error) {
-	var row Setting
-	if err := db.DB(ctx).Select("key", "updated_at").Where("key = ?", h.g.key).Limit(1).Find(&row).Error; err != nil {
+	snap, err := loadSettingsSnapshot(ctx)
+	if err != nil {
 		return nil, err
 	}
-	if row.Key == "" {
+	t := snap.updatedAt[h.g.key]
+	if t == nil {
 		return nil, nil
 	}
-	return &row.UpdatedAt, nil
+	cp := *t
+	return &cp, nil
 }
 
 // QueryGroups 获取设置组, category 为空时返回全部
@@ -129,14 +161,13 @@ func QueryGroup(ctx context.Context, key string) (*GroupView, error) {
 
 // QueryPublic 获取全部公开字段, 按设置组分组
 func QueryPublic(ctx context.Context) (map[string]map[string]interface{}, error) {
-	rows, err := queryRows(ctx)
+	snap, err := loadSettingsSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
 	result := map[string]map[string]interface{}{}
 	for _, g := range groups {
-		value, _ := g.decode(ctx, rows[g.key])
-		if values := g.values(value, true); len(values) > 0 {
+		if values := g.values(clone(snap.decoded[g.key]), true); len(values) > 0 {
 			result[g.key] = values
 		}
 	}
@@ -207,6 +238,9 @@ func (g *group) save(ctx context.Context, operatorID uint64,
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceSettings)
 	}
 	return view, changes, nil
 }

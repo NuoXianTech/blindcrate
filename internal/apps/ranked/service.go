@@ -26,6 +26,7 @@ package ranked
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -38,6 +39,8 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -167,13 +170,21 @@ func ValidateTier(t *Tier) error {
 	return nil
 }
 
+var tiersCache = cache.New[[]Tier](cache.NamespaceRankedTiers, cache.DefaultConfigTTL)
+
 // QueryTiers 获取全部段位, 按分数线从低到高
 func QueryTiers(tx *gorm.DB) ([]Tier, error) {
-	tiers := []Tier{}
-	if err := tx.Order("min_rating").Find(&tiers).Error; err != nil {
+	tiers, err := tiersCache.Get(db.TxContext(tx), func(loadCtx context.Context) ([]Tier, error) {
+		rows := []Tier{}
+		if err := cache.LoaderDB(tx, loadCtx).Order("min_rating").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		return rows, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return tiers, nil
+	return slices.Clone(tiers), nil
 }
 
 // TierOf 段位分所在的段位和下一个段位, tiers 需按分数线从低到高排列

@@ -26,6 +26,7 @@ package bot
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,5 +92,51 @@ func TestAssignWithoutBots(t *testing.T) {
 	}
 	if _, err := Assign(nil, nil, 2); err == nil {
 		t.Error("bots without personas should fail")
+	}
+}
+
+func TestSampleNames(t *testing.T) {
+	if got := sampleNames([]string{"晚风"}, 0); got != nil {
+		t.Fatalf("n=0: got %v, want nil", got)
+	}
+
+	pool := []string{"晚风", "青瓷", "北辰", "南枝", "听雨"}
+	orig := slices.Clone(pool)
+	got := sampleNames(pool, 3)
+	if len(got) != 3 {
+		t.Fatalf("len(got) = %d, want 3", len(got))
+	}
+	if !slices.Equal(pool, orig) {
+		t.Fatalf("sampleNames mutated pool: got %v, want %v", pool, orig)
+	}
+	seen := make(map[string]bool, len(got))
+	for _, name := range got {
+		if !slices.Contains(pool, name) {
+			t.Errorf("unexpected name %q not in pool", name)
+		}
+		if seen[name] {
+			t.Errorf("duplicate name %q in %v", name, got)
+		}
+		seen[name] = true
+	}
+
+	// 昵称池不足时用兜底前缀补齐且不重复
+	padded := sampleNames([]string{"晚风", "青瓷"}, 5)
+	if len(padded) != 5 {
+		t.Fatalf("padded len = %d, want 5", len(padded))
+	}
+	seen = make(map[string]bool, len(padded))
+	fallbackCount := 0
+	for _, name := range padded {
+		if seen[name] {
+			t.Errorf("duplicate padded name %q in %v", name, padded)
+		}
+		seen[name] = true
+		if strings.HasPrefix(name, fallbackNamePrefix) {
+			fallbackCount++
+		}
+	}
+	if fallbackCount != 3 {
+		t.Errorf("fallback count = %d, want 3 (%v)", fallbackCount, padded)
 	}
 }

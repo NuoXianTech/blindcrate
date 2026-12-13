@@ -32,6 +32,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/shop"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
@@ -74,23 +75,36 @@ func doCreateShopItem(ctx context.Context, req *ShopItemRequest) (*shop.Item, er
 		}
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceShopItems)
 	return target, nil
 }
 
 // doUpdateShopItem 校验并修改商品, 返回修改后的商品和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateShopItem(ctx context.Context, itemID uint64, req *ShopItemRequest) (*shop.Item, map[string]interface{}, error) {
-	return admin.Update(ctx, itemID, shop.ItemNotFound, "", func(tx *gorm.DB, target *shop.Item) error {
+	updated, changes, err := admin.Update(ctx, itemID, shop.ItemNotFound, "", func(tx *gorm.DB, target *shop.Item) error {
 		if req.Code != target.Code {
 			return fault.Invalid(shop.CodeImmutable)
 		}
 		ApplyShopItem(target, req)
 		return shop.Validate(tx, target)
 	}, shopItemFields)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceShopItems)
+	}
+	return updated, changes, nil
 }
 
 // doDeleteShopItem 软删除商品, 返回被删除的商品
 func doDeleteShopItem(ctx context.Context, itemID uint64) (*shop.Item, error) {
-	return admin.Delete[shop.Item](ctx, itemID, shop.ItemNotFound, nil)
+	deleted, err := admin.Delete[shop.Item](ctx, itemID, shop.ItemNotFound, nil)
+	if err != nil {
+		return nil, err
+	}
+	cache.Invalidate(ctx, cache.NamespaceShopItems)
+	return deleted, nil
 }
 
 // LockShopItem 锁定商品, 防止并发修改、删除和购买互相覆盖

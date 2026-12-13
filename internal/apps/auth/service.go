@@ -29,12 +29,14 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -56,6 +58,57 @@ func init() {
 	audit.RegisterAction(ActionUserDisable, "停用用户")
 	audit.RegisterAction(ActionUserEnable, "启用用户")
 	audit.RegisterAction(ActionUserPasswordUpdate, "修改用户密码")
+}
+
+const (
+	authUserCacheTTL     = 30 * time.Second
+	authUserCacheMaxSize = 10000
+)
+
+var authUsersCache = cache.NewKeyed[uint64, User](
+	cache.NamespaceAuthUsers,
+	authUserCacheTTL,
+	authUserCacheMaxSize,
+	func(id uint64) string { return strconv.FormatUint(id, 10) },
+	func(raw string) (uint64, bool) {
+		id, err := strconv.ParseUint(raw, 10, 64)
+		return id, err == nil
+	},
+)
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	return &cp
+}
+
+func cloneUser(u User) *User {
+	u.EmailVerifiedAt = cloneTimePtr(u.EmailVerifiedAt)
+	u.BannedUntil = cloneTimePtr(u.BannedUntil)
+	u.LastLoginAt = cloneTimePtr(u.LastLoginAt)
+	return &u
+}
+
+// loadUserByID 通过短 TTL 进程内缓存按主键加载用户, 返回独立副本避免调用方修改缓存状态
+func loadUserByID(ctx context.Context, userID uint64) (*User, error) {
+	u, err := authUsersCache.Get(ctx, userID, func(loadCtx context.Context) (User, error) {
+		var row User
+		if err := db.DB(loadCtx).Where("id = ?", userID).First(&row).Error; err != nil {
+			return User{}, err
+		}
+		return row, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cloneUser(u), nil
+}
+
+// InvalidateUserCache 在用户信息、密码、邮箱或封禁/停用状态变更后失效该用户的跨实例鉴权缓存
+func InvalidateUserCache(ctx context.Context, userID uint64) {
+	cache.InvalidateKey(ctx, cache.NamespaceAuthUsers, strconv.FormatUint(userID, 10))
 }
 
 // RegisterHook 在注册的事务内、创建用户之后执行, 返回错误时注册失败并回滚
@@ -118,6 +171,8 @@ func doLogin(ctx context.Context, identifier, password string) (*User, error) {
 	// update last login
 	if err := user.UpdateLastLogin(db.DB(ctx)); err != nil {
 		logger.ErrorF(ctx, "[Login] update last login failed: %v", err)
+	} else {
+		InvalidateUserCache(ctx, user.ID)
 	}
 
 	return &user, nil
@@ -286,6 +341,7 @@ func UpdateUserPassword(ctx context.Context, userID uint64, password string) err
 	if tx.RowsAffected == 0 {
 		return fault.NotFound(UserNotFound)
 	}
+	InvalidateUserCache(ctx, userID)
 	return nil
 }
 
@@ -509,6 +565,7 @@ func doVerifyEmail(ctx context.Context, userID uint64, rawEmail, code string) er
 		return err
 	}
 	db.Redis.Del(ctx, key)
+	InvalidateUserCache(ctx, userID)
 	return nil
 }
 
@@ -557,6 +614,9 @@ func UpdateUserProfile(ctx context.Context, userID uint64, nickname, avatarURL *
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(values) > 0 {
+		InvalidateUserCache(ctx, userID)
 	}
 	return &user, nil
 }

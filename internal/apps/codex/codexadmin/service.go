@@ -31,6 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/codex"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
@@ -60,12 +61,13 @@ func doCreateSet(ctx context.Context, req *SetRequest) (*codex.Set, error) {
 		}
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceCodexSets)
 	return target, nil
 }
 
 // doUpdateSet 校验并修改收集组, 返回修改后的收集组和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateSet(ctx context.Context, setID uint64, req *SetRequest) (*codex.Set, map[string]interface{}, error) {
-	return admin.Update(ctx, setID, codex.SetNotFound, "", func(tx *gorm.DB, target *codex.Set) error {
+	updated, changes, err := admin.Update(ctx, setID, codex.SetNotFound, "", func(tx *gorm.DB, target *codex.Set) error {
 		if req.Code != target.Code {
 			return fault.Invalid(codex.CodeImmutable)
 		}
@@ -73,11 +75,23 @@ func doUpdateSet(ctx context.Context, setID uint64, req *SetRequest) (*codex.Set
 		ApplySet(target, req)
 		return codex.Validate(tx, target, oldItemIDs)
 	}, setFields)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceCodexSets)
+	}
+	return updated, changes, nil
 }
 
 // doDeleteSet 软删除收集组, 返回被删除的收集组
 func doDeleteSet(ctx context.Context, setID uint64) (*codex.Set, error) {
-	return admin.Delete[codex.Set](ctx, setID, codex.SetNotFound, nil)
+	deleted, err := admin.Delete[codex.Set](ctx, setID, codex.SetNotFound, nil)
+	if err != nil {
+		return nil, err
+	}
+	cache.Invalidate(ctx, cache.NamespaceCodexSets)
+	return deleted, nil
 }
 
 // LockSet 锁定收集组, 防止并发修改、删除和领取互相覆盖

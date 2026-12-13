@@ -26,6 +26,7 @@ package condition
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 )
@@ -34,6 +35,21 @@ import (
 type Condition struct {
 	Type   string          `json:"type"`                        // 条件类型, 见 constants.go
 	Params json.RawMessage `json:"params" swaggertype:"object"` // 参数, 结构由条件类型决定
+}
+
+// Clone 深拷贝条件列表及其参数字节切片, 避免调用方修改缓存快照
+func Clone(conditions []Condition) []Condition {
+	if conditions == nil {
+		return nil
+	}
+	out := make([]Condition, len(conditions))
+	for i, c := range conditions {
+		out[i] = Condition{
+			Type:   c.Type,
+			Params: slices.Clone(c.Params),
+		}
+	}
+	return out
 }
 
 // Progress 用户对一个条件的达成情况

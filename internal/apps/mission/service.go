@@ -40,11 +40,72 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// missionsSnapshot 已启用任务的静态配置快照
+type missionsSnapshot struct {
+	enabled []Mission
+	byCode  map[string]Mission
+}
+
+// missionsCache 已启用任务的整表快照缓存
+var missionsCache = cache.New[*missionsSnapshot](cache.NamespaceMissions, cache.DefaultConfigTTL)
+
+// loadEnabledMissions 从缓存或数据库加载全部已启用任务快照
+func loadEnabledMissions(tx *gorm.DB) (*missionsSnapshot, error) {
+	return missionsCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*missionsSnapshot, error) {
+		var list []Mission
+		if err := cache.LoaderDB(tx, loadCtx).Where("is_enabled").Order("sort_order, id").Find(&list).Error; err != nil {
+			return nil, err
+		}
+		snap := &missionsSnapshot{
+			enabled: list,
+			byCode:  make(map[string]Mission, len(list)),
+		}
+		for _, m := range list {
+			snap.byCode[m.Code] = m
+		}
+		return snap, nil
+	})
+}
+
+// cloneMission 深拷贝任务中的引用字段, 防止调用方修改缓存快照
+func cloneMission(m Mission) Mission {
+	m.Reward = m.Reward.Clone()
+	m.Requirements = condition.Clone(m.Requirements)
+	return m
+}
+
+// cachedEnabledMissions 返回全部已启用任务的深拷贝列表
+func cachedEnabledMissions(tx *gorm.DB) ([]Mission, error) {
+	snap, err := loadEnabledMissions(tx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Mission, len(snap.enabled))
+	for i, m := range snap.enabled {
+		out[i] = cloneMission(m)
+	}
+	return out, nil
+}
+
+// cachedEnabledMissionByCode 按代码获取已启用任务的深拷贝
+func cachedEnabledMissionByCode(tx *gorm.DB, code string) (Mission, bool, error) {
+	snap, err := loadEnabledMissions(tx)
+	if err != nil {
+		return Mission{}, false, err
+	}
+	m, ok := snap.byCode[code]
+	if !ok {
+		return Mission{}, false, nil
+	}
+	return cloneMission(m), true, nil
+}
 
 func init() {
 	reward.RegisterBizType(BizReward, "任务奖励")
@@ -221,8 +282,8 @@ type claimKey struct {
 func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 	tx := db.DB(ctx)
 	now := time.Now()
-	var missions []Mission
-	if err := tx.Where("is_enabled").Order("sort_order, id").Find(&missions).Error; err != nil {
+	missions, err := cachedEnabledMissions(tx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -326,12 +387,14 @@ func queryDecimals(tx *gorm.DB, missions []Mission) (map[string]int16, error) {
 	if len(codes) == 0 {
 		return decimals, nil
 	}
-	var currencies []wallet.Currency
-	if err := tx.Select("code, decimals").Where("code IN ?", codes).Find(&currencies).Error; err != nil {
+	currencies, err := wallet.CachedCurrencyMap(tx)
+	if err != nil {
 		return nil, err
 	}
-	for _, c := range currencies {
-		decimals[c.Code] = c.Decimals
+	for _, code := range codes {
+		if c, ok := currencies[code]; ok {
+			decimals[code] = c.Decimals
+		}
 	}
 	return decimals, nil
 }
@@ -389,12 +452,12 @@ func claimFailureError(err error) error {
 func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		var m Mission
-		if err := tx.Where("code = ? AND is_enabled", code).First(&m).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fault.NotFound(MissionNotFound)
-			}
+		m, ok, err := cachedEnabledMissionByCode(tx, code)
+		if err != nil {
 			return err
+		}
+		if !ok {
+			return fault.NotFound(MissionNotFound)
 		}
 		period := Period(m.Cycle, time.Now())
 		unmet, err := condition.FirstUnmet(tx, userID, m.Requirements)
@@ -472,8 +535,8 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 	}
 
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		var missions []Mission
-		if err := tx.Where("is_enabled").Order("sort_order, id").Find(&missions).Error; err != nil {
+		missions, err := cachedEnabledMissions(tx)
+		if err != nil {
 			return err
 		}
 		if len(missions) == 0 {

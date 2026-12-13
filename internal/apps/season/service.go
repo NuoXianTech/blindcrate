@@ -26,6 +26,7 @@ package season
 
 import (
 	"cmp"
+	"context"
 	"regexp"
 	"slices"
 	"time"
@@ -38,6 +39,8 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
 
@@ -104,7 +107,7 @@ func checkSeasonActive(tx *gorm.DB, _ uint64, p *seasonActiveParams) (*condition
 	}
 	// 赛季被删除时按代码展示
 	name := p.Season
-	target, err := first(tx.Where("code = ?", p.Season))
+	target, err := findByCode(tx, p.Season)
 	if err != nil {
 		return nil, err
 	}
@@ -233,14 +236,11 @@ func ResolveRewards(tx *gorm.DB, rewards []Reward) ([]RewardView, error) {
 			itemIDs = append(itemIDs, line.ItemID)
 		}
 	}
-	currencies := make(map[string]wallet.Currency, len(codes))
+	var currencies map[string]wallet.Currency
 	if len(codes) > 0 {
-		var found []wallet.Currency
-		if err := tx.Where("code IN ?", codes).Find(&found).Error; err != nil {
+		var err error
+		if currencies, err = wallet.CachedCurrencyMap(tx); err != nil {
 			return nil, err
-		}
-		for _, c := range found {
-			currencies[c.Code] = c
 		}
 	}
 	items, err := item.Resolve(tx, itemIDs)
@@ -288,26 +288,105 @@ func CheckOverlap(tx *gorm.DB, s *Season) error {
 	return nil
 }
 
+var seasonsCache = cache.New[[]Season](cache.NamespaceSeasons, cache.DefaultConfigTTL)
+
+func cloneSeason(s Season) *Season {
+	if s.SettledAt != nil {
+		t := *s.SettledAt
+		s.SettledAt = &t
+	}
+	if s.Rewards != nil {
+		rewards := make([]Reward, len(s.Rewards))
+		for i, r := range s.Rewards {
+			r.Bundle = r.Bundle.Clone()
+			rewards[i] = r
+		}
+		s.Rewards = rewards
+	}
+	return &s
+}
+
+func loadSeasons(tx *gorm.DB) ([]Season, error) {
+	return seasonsCache.Get(db.TxContext(tx), func(loadCtx context.Context) ([]Season, error) {
+		var rows []Season
+		if err := cache.LoaderDB(tx, loadCtx).Order("starts_at ASC, id ASC").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		return rows, nil
+	})
+}
+
+func findByCode(tx *gorm.DB, code string) (*Season, error) {
+	rows, err := loadSeasons(tx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if rows[i].Code == code {
+			return cloneSeason(rows[i]), nil
+		}
+	}
+	return nil, nil
+}
+
 // Current 获取 at 时进行中的赛季, 没有时返回 nil
 func Current(tx *gorm.DB, at time.Time) (*Season, error) {
-	return first(tx.Where("starts_at <= ? AND ends_at > ?", at, at).Order("starts_at DESC"))
+	rows, err := loadSeasons(tx)
+	if err != nil {
+		return nil, err
+	}
+
+	// rows 按 starts_at ASC 排列, 倒序遍历等价于 ORDER BY starts_at DESC LIMIT 1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if !rows[i].StartsAt.After(at) && rows[i].EndsAt.After(at) {
+			return cloneSeason(rows[i]), nil
+		}
+	}
+	return nil, nil
 }
 
 // Latest 获取 at 时最近一个已开始的赛季, 可能已经结束; 没有时返回 nil
 //
 // 用于赛季排行榜: 赛季之间的间隔中展示刚结束的赛季。
 func Latest(tx *gorm.DB, at time.Time) (*Season, error) {
-	return first(tx.Where("starts_at <= ?", at).Order("starts_at DESC"))
+	rows, err := loadSeasons(tx)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if !rows[i].StartsAt.After(at) {
+			return cloneSeason(rows[i]), nil
+		}
+	}
+	return nil, nil
 }
 
 // Next 获取 at 之后最早开始的赛季, 没有时返回 nil
 func Next(tx *gorm.DB, at time.Time) (*Season, error) {
-	return first(tx.Where("starts_at > ?", at).Order("starts_at"))
+	rows, err := loadSeasons(tx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if rows[i].StartsAt.After(at) {
+			return cloneSeason(rows[i]), nil
+		}
+	}
+	return nil, nil
 }
 
 // Previous 获取 s 之前最近的一个赛季, 没有时返回 nil
 func Previous(tx *gorm.DB, s *Season) (*Season, error) {
-	return first(tx.Where("starts_at < ?", s.StartsAt).Order("starts_at DESC"))
+	rows, err := loadSeasons(tx)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].StartsAt.Before(s.StartsAt) {
+			return cloneSeason(rows[i]), nil
+		}
+	}
+	return nil, nil
 }
 
 // first 获取查询到的第一个赛季, 没有时返回 nil

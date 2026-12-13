@@ -29,7 +29,6 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
-	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
@@ -342,15 +341,7 @@ func VerifyEmail(c *gin.Context) {
 // @Failure 500 {object} reply.Response
 // @Router /api/v1/auth/user-info [get]
 func UserInfo(c *gin.Context) {
-	ctx := c.Request.Context()
-	userID := GetUserIDFromContext(c)
-	var user User
-	tx := db.DB(ctx).Where("id = ?", userID).First(&user)
-	if tx.Error != nil {
-		reply.Fail(c, tx.Error, "[UserInfo] query user failed")
-		return
-	}
-	reply.OK(c, NewBasicUserInfo(&user))
+	reply.OK(c, NewBasicUserInfo(CurrentUser(c)))
 }
 
 // UpdateUserInfoRequest 修改资料请求体

@@ -48,6 +48,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/storage"
@@ -800,9 +801,10 @@ func doPreviewPack(ctx context.Context, operatorID uint64, data []byte, actions 
 	if err != nil {
 		return nil, err
 	}
-	r := &Run{ctx: ctx, pack: p, operatorID: operatorID, dryRun: true, images: map[string]*packImageRef{}}
+	bypassCtx := cache.Bypass(ctx)
+	r := &Run{ctx: bypassCtx, pack: p, operatorID: operatorID, dryRun: true, images: map[string]*packImageRef{}}
 	var results []PackEntryResult
-	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+	err = db.DB(bypassCtx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		if results, err = r.run(tx, actions); err != nil {
 			return err
@@ -823,12 +825,13 @@ func doImportPack(ctx context.Context, operatorID uint64, data []byte, actions [
 	if err != nil {
 		return nil, nil, err
 	}
-	r := &Run{ctx: ctx, pack: p, operatorID: operatorID, images: map[string]*packImageRef{}}
+	bypassCtx := cache.Bypass(ctx)
+	r := &Run{ctx: bypassCtx, pack: p, operatorID: operatorID, images: map[string]*packImageRef{}}
 	var (
 		record  *Import
 		results []PackEntryResult
 	)
-	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+	err = db.DB(bypassCtx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		if results, err = r.run(tx, actions); err != nil {
 			return err
@@ -863,6 +866,9 @@ func doImportPack(ctx context.Context, operatorID uint64, data []byte, actions [
 	if err != nil {
 		return nil, results, err
 	}
+
+	// 事务提交成功后按导入的配置段批量失效跨实例静态配置缓存
+	cache.Invalidate(ctx, p.manifest.Sections...)
 	return record, results, nil
 }
 

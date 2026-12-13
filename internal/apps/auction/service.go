@@ -73,14 +73,14 @@ type provider struct {
 
 // Mode 按玩法代码中的地图代码查找地图, 已删除的地图也返回, 进行中的对局还要用它打完
 func (p *provider) Mode(ctx context.Context, code string) (match.Mode, error) {
-	var venues []venue.Venue
-	if err := db.DB(ctx).Unscoped().Where("code = ?", strings.TrimPrefix(code, p.kind+":")).Limit(1).Find(&venues).Error; err != nil {
+	v, ok, err := venue.CachedByCode(db.DB(ctx), strings.TrimPrefix(code, p.kind+":"), true)
+	if err != nil {
 		return nil, err
 	}
-	if len(venues) == 0 {
+	if !ok {
 		return nil, nil
 	}
-	return &venueMode{kind: p.kind, venue: &venues[0]}, nil
+	return &venueMode{kind: p.kind, venue: v}, nil
 }
 
 // Summary 对局记录中暗拍的摘要, 金额为出价货币的最小单位
@@ -326,14 +326,11 @@ type CarryRequest struct {
 // 地图不存在或已关闭时返回 venue.VenueDisabled。
 func SetCarry(ctx context.Context, userID uint64, req *CarryRequest) (*CarryPreference, error) {
 	tx := db.DB(ctx)
-	var v venue.Venue
-	if err := v.ExactCode(tx, req.Venue); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fault.NotFound(venue.VenueDisabled)
-		}
+	v, ok, err := venue.CachedByCode(tx, req.Venue, false)
+	if err != nil {
 		return nil, err
 	}
-	if !v.IsEnabled {
+	if !ok || !v.IsEnabled {
 		return nil, fault.NotFound(venue.VenueDisabled)
 	}
 	pref := &CarryPreference{UserID: userID, Venue: v.Code, Amount: min(max(req.Amount, v.Auction.StartPrice), v.Auction.MaxCarry)}
@@ -1407,11 +1404,11 @@ func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView,
 		case !rule.Allows(req.ItemID):
 			return nil, rejectBid(UseNotAllowed)
 		}
-		var target item.Item
-		if err := tx.Where("id = ?", req.ItemID).Limit(1).Find(&target).Error; err != nil {
+		target, ok, err := item.CachedByID(tx, req.ItemID)
+		if err != nil {
 			return nil, err
 		}
-		if target.ID == 0 || effect.SceneOf(target.Effect) != effect.SceneMatch {
+		if !ok || effect.SceneOf(target.Effect) != effect.SceneMatch {
 			return nil, rejectBid(UseUnusable)
 		}
 		var uses []Use
