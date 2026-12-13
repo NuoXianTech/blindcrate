@@ -29,7 +29,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
@@ -39,6 +38,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/task"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
@@ -152,7 +152,7 @@ func HandleBotFill(ctx context.Context, t *asynq.Task) error {
 // HandleSweep 巡检: 为到期仍在进行中的对局重新投递超时任务, 并为每个有人排队的玩法组局
 //
 // 兜底投递失败、Redis 故障等原因丢失的超时和补位任务; 超时任务还在队列中时 EnqueueOnce 不会重复投递。
-// 队列从 Redis 中扫描, 动态玩法不需要预先知道代码; 玩法已不存在的队列被清空。
+// 活跃队列从 Redis 集合读取, 动态玩法不需要预先知道代码; 玩法已不存在的队列被清空。
 func HandleSweep(ctx context.Context, _ *asynq.Task) error {
 	var overdue []Match
 	if err := db.DB(ctx).
@@ -184,12 +184,30 @@ func HandleSweep(ctx context.Context, _ *asynq.Task) error {
 	return errors.Join(errs...)
 }
 
-// queuedModeCodes 扫描有人排队的玩法代码; 队列清空后 Redis 会删除它的键, 扫描到的都是非空队列
+// queuedModesScript 直接从活跃玩法集合读取有人排队的玩法; 滚动升级首次遇到空集合但用户哈希非空时一次性回填
+//
+// KEYS[1] 活跃玩法集合(queueModesKey), KEYS[2] 用户所在的队列(queueUsersKey)。
+var queuedModesScript = redis.NewScript(`
+local modes = redis.call('SMEMBERS', KEYS[1])
+if #modes > 0 then
+	return modes
+end
+if redis.call('HLEN', KEYS[2]) == 0 then
+	return {}
+end
+local seen = {}
+local result = {}
+for _, mode in ipairs(redis.call('HVALS', KEYS[2])) do
+	if not seen[mode] then
+		seen[mode] = true
+		result[#result + 1] = mode
+		redis.call('SADD', KEYS[1], mode)
+	end
+end
+return result
+`)
+
+// queuedModeCodes 读取存在排队用户的玩法代码, 按活跃玩法数 O(M) 返回而不再全库 SCAN
 func queuedModeCodes(ctx context.Context) ([]string, error) {
-	var codes []string
-	iter := db.Redis.Scan(ctx, 0, queueKeyPrefix+"*", sweepScanCount).Iterator()
-	for iter.Next(ctx) {
-		codes = append(codes, strings.TrimPrefix(iter.Val(), queueKeyPrefix))
-	}
-	return codes, iter.Err()
+	return queuedModesScript.Run(ctx, db.Redis, []string{queueModesKey, queueUsersKey}).StringSlice()
 }

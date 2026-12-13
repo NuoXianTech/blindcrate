@@ -81,16 +81,22 @@ func HandleCleanup(ctx context.Context, _ *asynq.Task) error {
 	return nil
 }
 
-// cleanupBefore 分批删除按天周期早于 dayCutoff、按周周期早于 weekCutoff 的记录, 返回删除的行数; 两种周期在同一次扫描中删除
+// cleanupBefore 分批删除按天周期早于 dayCutoff、按周周期早于 weekCutoff 的记录, 返回删除的行数
 func cleanupBefore(ctx context.Context, target cleanupTarget, dayCutoff, weekCutoff string) (int64, error) {
-	// 表名和列名来自代码中的登记, 不是用户输入
-	query := fmt.Sprintf(
-		"DELETE FROM %[1]s WHERE ctid IN (SELECT ctid FROM %[1]s WHERE (%[2]s LIKE ? AND %[2]s < ?) OR (%[2]s LIKE ? AND %[2]s < ?) LIMIT ?)",
-		target.table, target.column,
-	)
+	dayDeleted, err := cleanupPrefixBefore(ctx, target, periodDayPrefix, dayCutoff)
+	if err != nil {
+		return dayDeleted, err
+	}
+	weekDeleted, err := cleanupPrefixBefore(ctx, target, periodWeekPrefix, weekCutoff)
+	return dayDeleted + weekDeleted, err
+}
+
+// cleanupPrefixBefore 按单一周期前缀分批删除早于 cutoff 的记录, 利用 idx_*_cleanup_period 部分索引
+func cleanupPrefixBefore(ctx context.Context, target cleanupTarget, prefix, cutoff string) (int64, error) {
+	query := buildCleanupPrefixSQL(target, prefix)
 	var deleted int64
 	for {
-		result := db.DB(ctx).Exec(query, periodDayPrefix+"%", dayCutoff, periodWeekPrefix+"%", weekCutoff, cleanupBatch)
+		result := db.DB(ctx).Exec(query, cutoff, cleanupBatch)
 		if result.Error != nil {
 			return deleted, result.Error
 		}
@@ -99,4 +105,33 @@ func cleanupBefore(ctx context.Context, target cleanupTarget, dayCutoff, weekCut
 			return deleted, nil
 		}
 	}
+}
+
+// buildCleanupPrefixSQL 构造单个前缀周期的分批删除语句
+//
+// 表名、列名和前缀均来自代码常量登记; 前缀上下界写成字面量, 确保 PostgreSQL 证明 idx_*_cleanup_period 部分索引谓词。
+func buildCleanupPrefixSQL(target cleanupTarget, prefix string) string {
+	upper := prefixUpperBound(prefix)
+	return fmt.Sprintf(
+		"DELETE FROM %[1]s WHERE ctid IN (SELECT ctid FROM %[1]s WHERE %[2]s COLLATE \"C\" >= '%[3]s' AND %[2]s COLLATE \"C\" < '%[4]s' AND %[2]s COLLATE \"C\" < ? LIMIT ?)",
+		target.table, target.column, prefix, upper,
+	)
+}
+
+// prefixUpperBound 计算可打印 ASCII 前缀在 COLLATE "C" 下的最小排他上界, 如 "day:" -> "day;"
+func prefixUpperBound(prefix string) string {
+	if prefix == "" {
+		panic("stats: empty cleanup prefix")
+	}
+	for i := 0; i < len(prefix); i++ {
+		if prefix[i] < 0x20 || prefix[i] >= 0x7f || prefix[i] == '\'' {
+			panic(fmt.Sprintf("stats: invalid cleanup prefix %q", prefix))
+		}
+	}
+	b := []byte(prefix)
+	b[len(b)-1]++
+	if b[len(b)-1] >= 0x7f || b[len(b)-1] == '\'' {
+		panic(fmt.Sprintf("stats: invalid cleanup prefix upper bound for %q", prefix))
+	}
+	return string(b)
 }

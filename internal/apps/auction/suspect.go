@@ -99,6 +99,25 @@ type suspectRow struct {
 	PriceRate   int64
 	LastMatchID uint64
 	LastMatchAt time.Time
+	TotalCount  int64
+}
+
+// buildSuspectsSQL 根据处理状态筛选条件构造可疑名单基础查询
+func buildSuspectsSQL(reviewed *bool) string {
+	query := suspectPairsSQL
+	if reviewed == nil {
+		return query
+	}
+	if *reviewed {
+		return query + " AND r.last_match_id >= p.last_match_id"
+	}
+	return query + " AND (r.last_match_id IS NULL OR r.last_match_id < p.last_match_id)"
+}
+
+// buildSuspectsPageSQL 在单次 CTE 执行中通过窗口函数同时返回分页结果与总条数
+func buildSuspectsPageSQL(baseSQL string) string {
+	return "SELECT suspects.*, COUNT(*) OVER() AS total_count FROM (" + baseSQL +
+		") suspects ORDER BY suspects.low_wins DESC, suspects.matches DESC, suspects.last_match_id DESC LIMIT @limit OFFSET @offset"
 }
 
 // QuerySuspects 分页获取可疑名单, 其中一人低价成交多的排在前面
@@ -109,14 +128,7 @@ func QuerySuspects(ctx context.Context, reviewed *bool, offset, limit int) (int6
 	if err != nil {
 		return 0, nil, err
 	}
-	query := suspectPairsSQL
-	if reviewed != nil {
-		if *reviewed {
-			query += " AND r.last_match_id >= p.last_match_id"
-		} else {
-			query += " AND (r.last_match_id IS NULL OR r.last_match_id < p.last_match_id)"
-		}
-	}
+	query := buildSuspectsSQL(reviewed)
 	args := map[string]any{
 		"mode":         venue.ModeRanked + ":%",
 		"status":       match.StatusFinished,
@@ -130,14 +142,18 @@ func QuerySuspects(ctx context.Context, reviewed *bool, offset, limit int) (int6
 	}
 
 	tx := db.DB(ctx)
-	var total int64
-	if err := tx.Raw("SELECT COUNT(*) FROM ("+query+") suspects", args).Scan(&total).Error; err != nil {
+	var rows []suspectRow
+	if err := tx.Raw(buildSuspectsPageSQL(query), args).Scan(&rows).Error; err != nil {
 		return 0, nil, err
 	}
-	var rows []suspectRow
-	if err := tx.Raw(query+" ORDER BY p.low_wins DESC, p.matches DESC, p.last_match_id DESC LIMIT @limit OFFSET @offset", args).
-		Scan(&rows).Error; err != nil {
-		return 0, nil, err
+
+	var total int64
+	if len(rows) > 0 {
+		total = rows[0].TotalCount
+	} else if offset > 0 {
+		if err := tx.Raw("SELECT COUNT(*) FROM ("+query+") suspects", args).Scan(&total).Error; err != nil {
+			return 0, nil, err
+		}
 	}
 	suspects, err := loadSuspects(tx, rows)
 	if err != nil {

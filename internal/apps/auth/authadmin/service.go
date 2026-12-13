@@ -40,7 +40,7 @@ func QueryUsersList(ctx context.Context, req *ListUsersRequest) (int64, []auth.U
 	query := db.DB(ctx).Model(&auth.User{})
 	if req.Keyword != "" {
 		keyword := db.EscapeLike(strings.ToLower(req.Keyword)) + "%"
-		query = query.Where("LOWER(username) LIKE ? OR LOWER(email) LIKE ?", keyword, keyword)
+		query = query.Where("LOWER(username) LIKE ? OR (email <> '' AND LOWER(email) LIKE ?)", keyword, keyword)
 	}
 	if req.IsAdmin != nil {
 		query = query.Where("is_admin = ?", *req.IsAdmin)

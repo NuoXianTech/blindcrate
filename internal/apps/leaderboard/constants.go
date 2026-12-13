@@ -27,7 +27,7 @@
 // 榜单只是一行配置(统计范围、周期、指标), 新增榜单不需要改代码:
 //   - 周期: 累计、当天或赛季, 查询时换成 stats 的周期, 如 day:2026-10-28、season:s1
 //   - 排名: 按数值从大到小, 同分时先达到的在前; 封禁和停用的账号不上榜, 人机不写统计
-//   - 缓存: 前 N 名缓存 CacheTTL, 所有人看到同一份; 自己的名次每次单独查询
+//   - 缓存: 前 N 名和名次快照(上限 rankSnapshotLimit)均缓存 CacheTTL, 未进入快照的个人名次按用户缓存 CacheTTL
 //
 // 榜单上只有名次、昵称、头像和数值, 不能查看其他玩家的资料。
 package leaderboard
@@ -48,7 +48,7 @@ const (
 )
 
 const (
-	// CacheTTL 前 N 名的缓存时长
+	// CacheTTL 前 N 名与名次快照的缓存时长
 	CacheTTL = 60 * time.Second
 	// MinSize 榜单展示的最少人数
 	MinSize = 10
@@ -58,8 +58,22 @@ const (
 	DefaultSize = 100
 )
 
-// cacheKeyPrefix 前 N 名的缓存, 后接榜单代码、修改时间和统计周期, 修改榜单后自然失效
-const cacheKeyPrefix = "blindcrate:leaderboard:"
+const (
+	// topCacheKeyPrefix 前 N 名的缓存前缀, 后接榜单代码、修改时间和统计周期, 修改榜单后自然失效
+	topCacheKeyPrefix = "blindcrate:leaderboard:"
+	// ranksCacheKeyPrefix 榜单名次快照哈希前缀, 后接榜单代码、修改时间和统计周期
+	ranksCacheKeyPrefix = "blindcrate:leaderboard:ranks:"
+	// mineCacheKeyPrefix 快照外或未上榜用户的个人名次缓存前缀
+	mineCacheKeyPrefix = "blindcrate:leaderboard:mine:"
+	// rankSnapshotLimit 单个榜单名次快照最多缓存的排名人数, 避免超大榜单占用过多 Redis 内存
+	rankSnapshotLimit = 10_000
+	// rankSnapshotMetaField 名次快照哈希中的元信息字段名
+	rankSnapshotMetaField = "__meta"
+	// rankSnapshotBatch 写入名次快照哈希时每批 HSET 的字段数
+	rankSnapshotBatch = 1000
+	// singleflightTimeout 缓存回源防击穿的超时上限
+	singleflightTimeout = 15 * time.Second
+)
 
 // 操作日志的对象类型, 见 audit.Record
 const (

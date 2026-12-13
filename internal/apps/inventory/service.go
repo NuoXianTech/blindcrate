@@ -364,6 +364,77 @@ func (t *Transaction) batch() uint64 {
 	return t.BatchID
 }
 
+// canQueryBatchRoots 判断背包记录查询是否可以直接按根行 (batch_id = 0) 计数和分页
+//
+// 同批次流水共享 user_id 和 biz_type, 但明细物品和逐条 autoCreateTime 可能不同,
+// 因此仅在未按物品或时间筛选时走根行快路径。
+func canQueryBatchRoots(req *ListTransactionsRequest) bool {
+	return req.ItemID == nil && req.StartTime == nil && req.EndTime == nil
+}
+
+// batchPageRow 带窗口总数的批次分页扫描结构
+type batchPageRow struct {
+	Batch      uint64
+	TotalCount int64
+}
+
+// extractBatchPage 从带窗口总数的批次分页结果中拆出总数与批次 ID 列表
+func extractBatchPage(page []batchPageRow) (int64, []uint64) {
+	if len(page) == 0 {
+		return 0, nil
+	}
+	batches := make([]uint64, len(page))
+	for i, row := range page {
+		batches[i] = row.Batch
+	}
+	return page[0].TotalCount, batches
+}
+
+// queryUserRecordBatches 分页获取用户的背包记录批次 ID 和总批次数
+//
+// 无物品/时间筛选时直查根行(batch_id = 0)命中部分索引, 有筛选时按批次表达式分组; 两条路径均用窗口函数一次扫描返回总数。
+func queryUserRecordBatches(filtered func() *gorm.DB, req *ListTransactionsRequest) (int64, []uint64, error) {
+	offset := (req.Current - 1) * req.Size
+	roots := canQueryBatchRoots(req)
+
+	var page []batchPageRow
+	var err error
+	if roots {
+		err = filtered().Where("batch_id = 0").
+			Select("id AS batch, COUNT(*) OVER() AS total_count").
+			Order("id DESC").Offset(offset).Limit(req.Size).
+			Scan(&page).Error
+	} else {
+		err = filtered().
+			Select(batchKey + " AS batch, COUNT(*) OVER() AS total_count").
+			Group(batchKey).Order("batch DESC").
+			Offset(offset).Limit(req.Size).
+			Scan(&page).Error
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(page) > 0 {
+		total, batches := extractBatchPage(page)
+		return total, batches, nil
+	}
+	if offset == 0 {
+		return 0, nil, nil
+	}
+
+	// 页码越界时窗口查询返回空行, 仅在此兜底补查一次总数
+	var total int64
+	if roots {
+		err = filtered().Where("batch_id = 0").Count(&total).Error
+	} else {
+		err = filtered().Select("COUNT(DISTINCT " + batchKey + ")").Scan(&total).Error
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	return total, nil, nil
+}
+
 // QueryUserRecords 获取用户自己的背包记录, 同一次变动的多种物品合并为一条, 按时间倒序
 //
 // 先按批次分页, 再取出这一页各批次的流水; 按物品筛选时每条记录只含这种物品。
@@ -386,14 +457,8 @@ func QueryUserRecords(ctx context.Context, userID uint64, req *ListTransactionsR
 		return query
 	}
 
-	var total int64
-	if err := filtered().Select("COUNT(DISTINCT " + batchKey + ")").Scan(&total).Error; err != nil {
-		return 0, nil, err
-	}
-
-	var batches []uint64
-	if err := filtered().Select(batchKey + " AS batch").Group("batch").Order("batch DESC").
-		Offset((req.Current - 1) * req.Size).Limit(req.Size).Scan(&batches).Error; err != nil {
+	total, batches, err := queryUserRecordBatches(filtered, req)
+	if err != nil {
 		return 0, nil, err
 	}
 	if len(batches) == 0 {

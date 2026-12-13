@@ -64,3 +64,41 @@ func TestGroupRecords(t *testing.T) {
 		t.Errorf("filtered: got %+v, want %+v", got, want)
 	}
 }
+
+func TestCanQueryBatchRoots(t *testing.T) {
+	itemID := uint64(5)
+	ts := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		req  ListTransactionsRequest
+		want bool
+	}{
+		{"unfiltered", ListTransactionsRequest{}, true},
+		{"biz type only", ListTransactionsRequest{BizType: BizItemSell}, true},
+		{"item filter", ListTransactionsRequest{ItemID: &itemID}, false},
+		{"start time filter", ListTransactionsRequest{StartTime: &ts}, false},
+		{"end time filter", ListTransactionsRequest{EndTime: &ts}, false},
+	}
+	for _, c := range cases {
+		if got := canQueryBatchRoots(&c.req); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestExtractBatchPage(t *testing.T) {
+	if total, batches := extractBatchPage(nil); total != 0 || batches != nil {
+		t.Errorf("empty page: got (%d, %v), want (0, nil)", total, batches)
+	}
+
+	page := []batchPageRow{
+		{Batch: 30, TotalCount: 42},
+		{Batch: 20, TotalCount: 42},
+		{Batch: 10, TotalCount: 42},
+	}
+	total, batches := extractBatchPage(page)
+	want := []uint64{30, 20, 10}
+	if total != 42 || !reflect.DeepEqual(batches, want) {
+		t.Errorf("extractBatchPage: got (%d, %v), want (42, %v)", total, batches, want)
+	}
+}

@@ -62,19 +62,17 @@ func HandleCleanup(ctx context.Context, _ *asynq.Task) error {
 		}
 	}
 
-	// 每个超出封数的用户按 ID 从新到旧排, 排在保留封数之后的移出信箱
+	// 每个超出封数的用户按 ID 从新到旧排, 排在保留封数之后的移出信箱; 内层仅读覆盖索引 idx_mails_user_active, 避免重复分组和排序
 	result := db.DB(ctx).Exec(`
 UPDATE mails SET deleted_at = ? WHERE id IN (
     SELECT id FROM (
-        SELECT id, claimed_at, attachments, expires_at,
+        SELECT id,
                ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY id DESC) AS rn
         FROM mails
-        WHERE deleted_at IS NULL AND expires_at > ? AND user_id IN (
-            SELECT user_id FROM mails WHERE deleted_at IS NULL AND expires_at > ? GROUP BY user_id HAVING COUNT(*) > ?
-        )
+        WHERE deleted_at IS NULL AND expires_at > ?
     ) ranked
-    WHERE rn > ? AND NOT (attachments <> '{}'::jsonb AND claimed_at IS NULL)
-)`, now, now, now, cfg.MaxKept, cfg.MaxKept)
+    WHERE rn > ?
+) AND NOT (attachments <> '{}'::jsonb AND claimed_at IS NULL)`, now, now, cfg.MaxKept)
 	if result.Error != nil {
 		return result.Error
 	}

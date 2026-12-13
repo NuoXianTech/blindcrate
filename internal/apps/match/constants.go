@@ -66,8 +66,6 @@ const (
 	timeoutGrace = 10 * time.Second
 	// sweepBatch 每次巡检最多重新投递的超时任务数
 	sweepBatch = 100
-	// sweepScanCount 巡检扫描队列时每次 SCAN 的数量提示
-	sweepScanCount = 100
 )
 
 // Redis key
@@ -78,6 +76,8 @@ const (
 	queueUsersKey = "blindcrate:matchmaking:users"
 	// queueOriginsKey 哈希, 用户 ID -> 匹配版本和来源(queueOrigin 的 JSON), 组局时用于去重和防串通
 	queueOriginsKey = "blindcrate:matchmaking:origins"
+	// queueModesKey 集合, 当前存在排队用户的玩法代码, 巡检直接读取而不扫描全库
+	queueModesKey = "blindcrate:matchmaking:modes"
 )
 
 // 设备标识, 同一浏览器中登录的账号共用, 用于防串通
