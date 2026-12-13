@@ -31,6 +31,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -98,6 +99,7 @@ func settleSeason(ctx context.Context, s *season.Season) error {
 		return result.Error
 	}
 	if result.RowsAffected > 0 {
+		cache.Invalidate(ctx, cache.NamespaceSeasons)
 		logger.InfoF(ctx, "[Ranked] settled season %s, mailed rewards to %d users", s.Code, granted)
 	}
 	return nil

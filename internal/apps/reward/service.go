@@ -289,14 +289,11 @@ func Lines(tx *gorm.DB, bundles ...Bundle) ([][]Line, error) {
 			itemIDs = append(itemIDs, line.ItemID)
 		}
 	}
-	currencies := make(map[string]wallet.Currency, len(codes))
+	var currencies map[string]wallet.Currency
 	if len(codes) > 0 {
-		var found []wallet.Currency
-		if err := tx.Where("code IN ?", codes).Find(&found).Error; err != nil {
+		var err error
+		if currencies, err = wallet.CachedCurrencyMap(tx); err != nil {
 			return nil, err
-		}
-		for _, c := range found {
-			currencies[c.Code] = c
 		}
 	}
 	items, err := item.Resolve(tx, itemIDs)

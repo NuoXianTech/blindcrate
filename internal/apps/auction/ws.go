@@ -30,8 +30,6 @@ import (
 	"errors"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/match"
-	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
 )
@@ -74,29 +72,32 @@ func handleUse(ctx context.Context, client *ws.Client, data json.RawMessage) (in
 
 // pushViews 把暗拍推送给对局中的每个真人, 每人看到自己的视角; 需要在事务提交后调用, 失败只记录日志
 func pushViews(ctx context.Context, matchID uint64) {
-	tx := db.DB(ctx)
-	var m match.Match
-	if err := m.Exact(tx, matchID); err != nil {
-		logger.ErrorF(ctx, "[Auction] load match %d failed: %v", matchID, err)
-		return
-	}
-	st, err := loadState(tx, &m)
+	pushViewsExcept(ctx, matchID, 0)
+}
+
+// pushViewsExcept 加载对局快照并只构建一次 PublicView, 向除 skipUserID 以外的真人推送 auction:updated;
+// 若 skipUserID 在对局中则返回该玩家的视角, 供 PlaceBid 直接作为请求回复返回, 消除二次查库与重复推送。
+func pushViewsExcept(ctx context.Context, matchID, skipUserID uint64) *AuctionView {
+	st, items, uses, err := queryState(ctx, matchID)
 	if err != nil {
 		logger.ErrorF(ctx, "[Auction] load auction of match %d failed: %v", matchID, err)
-		return
-	}
-	items, uses, err := st.loadDetails(tx)
-	if err != nil {
-		logger.ErrorF(ctx, "[Auction] load details of match %d failed: %v", matchID, err)
-		return
+		return nil
 	}
 
+	var skipped *AuctionView
+	pub := st.publicView(items, uses)
 	for _, p := range st.players {
 		if p.UserID == 0 {
 			continue
 		}
-		if err := ws.SendToUser(ctx, p.UserID, MessageUpdated, st.view(p.UserID, items, uses)); err != nil {
+		view := st.playerView(p.UserID, pub, uses)
+		if skipUserID != 0 && p.UserID == skipUserID {
+			skipped = view
+			continue
+		}
+		if err := ws.SendToUser(ctx, p.UserID, MessageUpdated, view); err != nil {
 			logger.ErrorF(ctx, "[Auction] push match %d to %d failed: %v", matchID, p.UserID, err)
 		}
 	}
+	return skipped
 }

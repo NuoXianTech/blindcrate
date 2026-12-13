@@ -73,14 +73,14 @@ type provider struct {
 
 // Mode 按玩法代码中的地图代码查找地图, 已删除的地图也返回, 进行中的对局还要用它打完
 func (p *provider) Mode(ctx context.Context, code string) (match.Mode, error) {
-	var venues []venue.Venue
-	if err := db.DB(ctx).Unscoped().Where("code = ?", strings.TrimPrefix(code, p.kind+":")).Limit(1).Find(&venues).Error; err != nil {
+	v, ok, err := venue.CachedByCode(db.DB(ctx), strings.TrimPrefix(code, p.kind+":"), true)
+	if err != nil {
 		return nil, err
 	}
-	if len(venues) == 0 {
+	if !ok {
 		return nil, nil
 	}
-	return &venueMode{kind: p.kind, venue: &venues[0]}, nil
+	return &venueMode{kind: p.kind, venue: v}, nil
 }
 
 // Summary 对局记录中暗拍的摘要, 金额为出价货币的最小单位
@@ -326,14 +326,11 @@ type CarryRequest struct {
 // 地图不存在或已关闭时返回 venue.VenueDisabled。
 func SetCarry(ctx context.Context, userID uint64, req *CarryRequest) (*CarryPreference, error) {
 	tx := db.DB(ctx)
-	var v venue.Venue
-	if err := v.ExactCode(tx, req.Venue); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fault.NotFound(venue.VenueDisabled)
-		}
+	v, ok, err := venue.CachedByCode(tx, req.Venue, false)
+	if err != nil {
 		return nil, err
 	}
-	if !v.IsEnabled {
+	if !ok || !v.IsEnabled {
 		return nil, fault.NotFound(venue.VenueDisabled)
 	}
 	pref := &CarryPreference{UserID: userID, Venue: v.Code, Amount: min(max(req.Amount, v.Auction.StartPrice), v.Auction.MaxCarry)}
@@ -481,7 +478,8 @@ func (vm *venueMode) newLots(tx *gorm.DB, matchID uint64) ([]Lot, []DepotItem, e
 	var rows []DepotItem
 	for i := range lots {
 		k := lineup.Pick()
-		depot, err := lineup.Tier(k).Generate(valueFactor)
+		tier := lineup.Tier(k)
+		depot, err := tier.Generate(valueFactor)
 		if err != nil {
 			return nil, nil, fmt.Errorf("auction: generate depot of venue %s failed: %w", v.Code, err)
 		}
@@ -502,18 +500,10 @@ func (vm *venueMode) newLots(tx *gorm.DB, matchID uint64) ([]Lot, []DepotItem, e
 			lots[i].FirstRound = 1
 		}
 
-		itemIDs := make([]uint64, len(depot.Pieces))
-		for j, piece := range depot.Pieces {
-			itemIDs[j] = piece.ItemID
-		}
-		items, err := item.Resolve(tx, itemIDs)
-		if err != nil {
-			return nil, nil, err
-		}
 		outlined := outlineRounds(len(depot.Pieces), &v.Auction, rand.Int64N)
 		scanOrder := scanOrders(depot.Pieces)
 		for j, piece := range depot.Pieces {
-			target := items[piece.ItemID]
+			target := tier.Item(piece.ItemID)
 			rows = append(rows, DepotItem{
 				MatchID:      matchID,
 				LotNo:        int32(i + 1),
@@ -610,20 +600,31 @@ func biddingPhase(rule *venue.AuctionRule, round int32) *match.Phase {
 
 // state 一局暗拍的当前状态, 在锁定对局的事务中读出后修改
 type state struct {
-	match     *match.Match
-	auction   Match
-	lots      []Lot           // 按序号排序
-	lot       *Lot            // 当前拍品, lots 中的一个
-	players   []Player        // 按座位号排序
-	submitted map[int16]bool  // 本轮已出价的座位
-	hints     []HostHint      // 主持人的提示, 只有展示时读出, 见 loadDetails
-	hypes     []HypeEvent     // 热度的变动, 同上
-	bids      []Bid           // 全部出价记录, 同上
-	entry     [][]reward.Line // 各座位出价货币以外的入场代价, 同 players 的顺序, 同上
+	match      *match.Match
+	auction    Match
+	lots       []Lot           // 按序号排序
+	lot        *Lot            // 当前拍品, lots 中的一个
+	players    []Player        // 按座位号排序
+	submitted  map[int16]bool  // 本轮已出价的座位
+	hints      []HostHint      // 主持人的提示, 只有展示时读出, 见 loadDetails
+	hypes      []HypeEvent     // 热度的变动, 同上
+	bids       []Bid           // 全部出价记录, 同上
+	entry      [][]reward.Line // 各座位出价货币以外的入场代价, 同 players 的顺序, 同上
+	lotItemsNo int32           // lotItems 对应的拍品序号, 0 表示未缓存
+	lotItems   []DepotItem     // 当前拍品的藏品缓存, 供同事务内 lotSpec / hint / grantDepot / lotScanDuration 复用
+	lotHintsNo int32           // lotHints 对应的拍品序号, 0 表示未缓存
+	lotHints   []HostHint      // 当前拍品已给出的提示缓存, hint 写入时同步追加
+	callerID   uint64          // 触发 advance 的发起人, 非 0 时 pushViewsExcept 跳过对其重复推送并捕获其视角
+	callerView **AuctionView   // 供 PlaceBid 接收 pushViewsExcept 构建好的发起人视角
 }
 
-// loadState 读出对局的暗拍状态, 不是暗拍的对局返回 gorm.ErrRecordNotFound
+// loadState 读出对局的暗拍状态(含出价阶段本轮已出价座位), 不是暗拍的对局返回 gorm.ErrRecordNotFound
 func loadState(tx *gorm.DB, m *match.Match) (*state, error) {
+	return loadStateCore(tx, m, true)
+}
+
+// loadStateCore 读出对局的暗拍核心状态; loadSubmitted 为 false 时由后续 loadDetails 从 st.bids 推导 submitted
+func loadStateCore(tx *gorm.DB, m *match.Match, loadSubmitted bool) (*state, error) {
 	st := &state{match: m, submitted: map[int16]bool{}}
 	if err := tx.Where("match_id = ?", m.ID).First(&st.auction).Error; err != nil {
 		return nil, err
@@ -638,7 +639,7 @@ func loadState(tx *gorm.DB, m *match.Match) (*state, error) {
 	if err := tx.Where("match_id = ?", m.ID).Order("seat").Find(&st.players).Error; err != nil {
 		return nil, err
 	}
-	if m.Phase == PhaseBidding {
+	if loadSubmitted && m.Phase == PhaseBidding {
 		var seats []int16
 		if err := tx.Model(&Bid{}).Where("match_id = ? AND round = ?", m.ID, m.Round).Pluck("seat", &seats).Error; err != nil {
 			return nil, err
@@ -648,6 +649,34 @@ func loadState(tx *gorm.DB, m *match.Match) (*state, error) {
 		}
 	}
 	return st, nil
+}
+
+// currentLotItems 读取并缓存当前拍品的藏品, 避免同事务内 lotSpec、hint、grantDepot 与 scanDuration 重复查库
+func (st *state) currentLotItems(tx *gorm.DB) ([]DepotItem, error) {
+	lotNo := st.lot.LotNo
+	if st.lotItemsNo == lotNo {
+		return st.lotItems, nil
+	}
+	items, err := loadItems(tx, st.match.ID, lotNo)
+	if err != nil {
+		return nil, err
+	}
+	st.lotItemsNo, st.lotItems = lotNo, items
+	return items, nil
+}
+
+// currentLotHints 读取并缓存当前拍品已给出的提示, 避免同事务内 lotSpec 与 hint 重复查库
+func (st *state) currentLotHints(tx *gorm.DB) ([]HostHint, error) {
+	lotNo := st.lot.LotNo
+	if st.lotHintsNo == lotNo {
+		return st.lotHints, nil
+	}
+	hints, err := loadHints(tx, st.match.ID, lotNo)
+	if err != nil {
+		return nil, err
+	}
+	st.lotHintsNo, st.lotHints = lotNo, hints
+	return hints, nil
 }
 
 // player 按座位号获取玩家, 没有时返回 nil
@@ -710,16 +739,30 @@ func (st *state) warehouse() *warehouse {
 		if p.BidAt != nil {
 			s.Seats[i].BidAt = *p.BidAt
 		}
-		if p.UserID == 0 {
-			s.Seats[i].Decide = func(obs Observation, rng *rand.Rand) (Decision, error) {
-				return bot.Decide[Observation, Decision](&p.Persona, obs, rng)
-			}
-		}
 	}
 	return s
 }
 
-// lotSpec 当前拍品开拍时就确定的信息和已经公开的提示; 扫出的轮廓和提示只有人机决策时用, 没有人机时不读
+// prepareBots 为所有机器座位预编译一次强类型决策器, 避免逐轮推进时反复 JSON 编解码参数; 编译失败时保留为决策错误由调用方记日志降级
+func (st *state) prepareBots(s *warehouse) {
+	for i := range st.players {
+		p := &st.players[i]
+		if p.UserID != 0 || s.Seats[i].Decide != nil {
+			continue
+		}
+		decide, err := bot.Prepare[Observation, Decision](&p.Persona)
+		if err != nil {
+			prepErr := err
+			s.Seats[i].Decide = func(Observation, *rand.Rand) (Decision, error) {
+				return Decision{}, prepErr
+			}
+			continue
+		}
+		s.Seats[i].Decide = decide
+	}
+}
+
+// lotSpec 当前拍品开拍时就确定的信息和已经公开的提示; 扫出的轮廓、提示和估值模型只有人机决策时用, 没有人机时不读
 func (st *state) lotSpec(tx *gorm.DB) (lotSpec, error) {
 	lot := st.lot
 	spec := lotSpec{Rule: st.rule(), Grid: lot.Grid, Odds: lot.Odds, LotsLeft: st.auction.LotCount - lot.LotNo}
@@ -727,13 +770,14 @@ func (st *state) lotSpec(tx *gorm.DB) (lotSpec, error) {
 		spec.Future += expectedValue(l.Odds)
 	}
 	if slices.ContainsFunc(st.players, func(p Player) bool { return p.UserID == 0 }) {
-		items, err := loadItems(tx, st.match.ID, lot.LotNo)
+		spec.oddsModel = newOddsModel(lot.Odds)
+		items, err := st.currentLotItems(tx)
 		if err != nil {
 			return lotSpec{}, err
 		}
 		spec.Outlines = outlines(items)
 		if st.auction.Host != "" {
-			hints, err := loadHints(tx, st.match.ID, lot.LotNo)
+			hints, err := st.currentLotHints(tx)
 			if err != nil {
 				return lotSpec{}, err
 			}
@@ -765,9 +809,16 @@ func (st *state) resolveRound(tx *gorm.DB, waited bool) (*match.Phase, error) {
 // 玩家可以离开去排下一局。没有真人可以出价的轮次(只有人机并列的加轮、真人的剩余资金都不够起拍价)不等待超时, 直接结束下一轮。
 // waited 为本轮是否等待过真人出价: 是时人机的出价时间见 botBidAt; 否则没有真人可比, 为现在。
 func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, error) {
+	st.prepareBots(s)
 	a, lot := &st.auction, st.lot
 	rule := st.rule()
-	match.AfterCommit(tx, func(ctx context.Context) { pushViews(ctx, st.match.ID) })
+	matchID, callerID, callerView := st.match.ID, st.callerID, st.callerView
+	match.AfterCommit(tx, func(ctx context.Context) {
+		view := pushViewsExcept(ctx, matchID, callerID)
+		if callerView != nil {
+			*callerView = view
+		}
+	})
 	now := time.Now()
 	var start time.Time
 	var length time.Duration
@@ -791,7 +842,7 @@ func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, 
 			if err := st.settleLot(tx, res.Verdict); err != nil {
 				return nil, err
 			}
-			scan, err := scanDuration(tx, st.match.ID, lot.LotNo)
+			scan, err := st.lotScanDuration(tx)
 			if err != nil {
 				return nil, err
 			}
@@ -833,32 +884,48 @@ func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, 
 	}
 }
 
-// saveBots 写入人机在 res 这一轮的估值和出价; 决策出错的人机记录日志并视为不加价, 不影响对局
+// saveBots 批量写入人机在 res 这一轮的出价, 并将每个变动机器人的估值和出价合并为单次 UPDATE; 决策出错的人机记录日志并视为不加价
 func (st *state) saveBots(tx *gorm.DB, s *warehouse, res *roundResult) error {
 	for _, f := range res.Failed {
 		logger.ErrorF(tx.Statement.Context, "[Auction] bot of seat %d in match %d failed to decide: %v", f.Seat, st.match.ID, f.Err)
 	}
-	for i := range st.players {
-		p := &st.players[i]
-		if p.UserID != 0 || p.Estimate == s.Seats[i].Estimate {
-			continue
+	raised := make([]int64, len(st.players))
+	if len(res.Bots) > 0 {
+		bids := make([]Bid, len(res.Bots))
+		for k, b := range res.Bots {
+			bids[k] = Bid{MatchID: st.match.ID, LotNo: st.lot.LotNo, Round: res.Round, Seat: b.Seat, Amount: b.Amount}
+			if b.Amount > 0 {
+				if idx := slices.IndexFunc(st.players, func(p Player) bool { return p.Seat == b.Seat }); idx >= 0 {
+					raised[idx] = b.Amount
+				}
+			}
 		}
-		p.Estimate = s.Seats[i].Estimate
-		if err := tx.Model(p).Select("estimate").Updates(p).Error; err != nil {
+		if err := tx.Create(&bids).Error; err != nil {
 			return err
 		}
 	}
-	for _, b := range res.Bots {
-		if err := tx.Create(&Bid{MatchID: st.match.ID, LotNo: st.lot.LotNo, Round: res.Round, Seat: b.Seat, Amount: b.Amount}).Error; err != nil {
-			return err
-		}
-		if b.Amount == 0 {
+	var cols [3]string
+	for i := range st.players {
+		p := &st.players[i]
+		if p.UserID != 0 {
 			continue
 		}
-		i := slices.IndexFunc(st.players, func(p Player) bool { return p.Seat == b.Seat })
-		p, at := &st.players[i], s.Seats[i].BidAt
-		p.Bid, p.BidAt = b.Amount, &at
-		if err := tx.Model(p).Select("bid", "bid_at").Updates(p).Error; err != nil {
+		n := 0
+		if p.Estimate != s.Seats[i].Estimate {
+			p.Estimate = s.Seats[i].Estimate
+			cols[n] = "estimate"
+			n++
+		}
+		if raised[i] > 0 {
+			at := s.Seats[i].BidAt
+			p.Bid, p.BidAt = raised[i], &at
+			cols[n], cols[n+1] = "bid", "bid_at"
+			n += 2
+		}
+		if n == 0 {
+			continue
+		}
+		if err := tx.Model(p).Select(cols[:n]).Updates(p).Error; err != nil {
 			return err
 		}
 	}
@@ -874,6 +941,9 @@ func (st *state) startLot(tx *gorm.DB) (*match.Phase, error) {
 	s := st.warehouse()
 	a.Lot++
 	st.lot = &st.lots[a.Lot-1]
+
+	// 新拍品尚未给出任何提示, 预置空缓存跳过 lotSpec 与 hint 中的空表查询
+	st.lotHintsNo, st.lotHints = st.lot.LotNo, nil
 	spec, err := st.lotSpec(tx)
 	if err != nil {
 		return nil, err
@@ -911,6 +981,18 @@ func (st *state) startLot(tx *gorm.DB) (*match.Phase, error) {
 	match.AfterCommit(tx, func(ctx context.Context) { pushViews(ctx, st.match.ID) })
 	rule := st.rule()
 	return biddingPhase(&rule, s.Round), nil
+}
+
+// lotScanDuration 计算当前拍品的扫描总时长; 已缓存当前拍品藏品时在内存求和, 否则回退聚合 SQL
+func (st *state) lotScanDuration(tx *gorm.DB) (time.Duration, error) {
+	if st.lotItemsNo == st.lot.LotNo {
+		var total int64
+		for i := range st.lotItems {
+			total += int64(st.lotItems[i].ScanMs)
+		}
+		return time.Duration(total) * time.Millisecond, nil
+	}
+	return scanDuration(tx, st.match.ID, st.lot.LotNo)
 }
 
 // scanDuration 开箱时扫描一个拍品的全部藏品的时长
@@ -973,6 +1055,13 @@ func (st *state) wonProfit(seat int16) int64 {
 	return total
 }
 
+// lotSeatBid 单个拍品中一个座位的最高出价聚合结果
+type lotSeatBid struct {
+	LotNo  int32
+	Seat   int16
+	Amount int64
+}
+
 // settleWarehouse 最后一个拍品结算后结算仓库: 写入盈亏和名次, 全部流拍时退还入场费和入场代价, 解冻剩余的带入资金, 写入统计;
 // 排位至少成交一个拍品时结算段位分
 //
@@ -981,19 +1070,12 @@ func (st *state) settleWarehouse(tx *gorm.DB) error {
 	a := &st.auction
 	now := time.Now()
 	sold := st.soldLots()
-	afk, err := st.afkUsers(tx)
-	if err != nil {
-		return err
-	}
-	var finals []struct {
-		LotNo  int32
-		Seat   int16
-		Amount int64
-	}
+	var finals []lotSeatBid
 	if err := tx.Model(&Bid{}).Where("match_id = ?", st.match.ID).
 		Select("lot_no, seat, MAX(amount) AS amount").Group("lot_no, seat").Scan(&finals).Error; err != nil {
 		return err
 	}
+	afk := st.afkUsers(finals)
 
 	totals := make([]seatTotal, len(st.players))
 	for i := range st.players {
@@ -1076,24 +1158,24 @@ func (st *state) settleWarehouse(tx *gorm.DB) error {
 	return tx.Model(a).Select("outcome", "settled_at").Updates(a).Error
 }
 
-// afkUsers 排位中整个仓库都没有提交出价的真人, 练习局和其他模式不算
+// afkUsers 排位中整个仓库都没有提交出价的真人, 练习局和其他模式不算; 直接复用 finals 聚合结果避免重复扫 auction_bids
 //
 // 每轮都可以提交"不加价", 一次都没有提交说明人不在; 轮次到期时没提交的人没有出价记录。
-func (st *state) afkUsers(tx *gorm.DB) ([]uint64, error) {
+func (st *state) afkUsers(finals []lotSeatBid) []uint64 {
 	if st.kind() != venue.ModeRanked {
-		return nil, nil
+		return nil
 	}
-	var seats []int16
-	if err := tx.Model(&Bid{}).Where("match_id = ?", st.match.ID).Distinct("seat").Pluck("seat", &seats).Error; err != nil {
-		return nil, err
+	active := make(map[int16]struct{}, len(st.players))
+	for _, f := range finals {
+		active[f.Seat] = struct{}{}
 	}
 	var afk []uint64
 	for _, p := range st.players {
-		if p.UserID != 0 && !p.IsPractice && !slices.Contains(seats, p.Seat) {
+		if _, ok := active[p.Seat]; !ok && p.UserID != 0 && !p.IsPractice {
 			afk = append(afk, p.UserID)
 		}
 	}
-	return afk, nil
+	return afk
 }
 
 // recordAfk 记录挂机次数, 达到次数时禁赛; 失败只记录日志, 只是少算一次
@@ -1138,7 +1220,15 @@ func (st *state) settleRatings(tx *gorm.DB, ranks map[int16]int16, now time.Time
 
 // grantDepot 把拍品 lotNo 里的藏品发给成交者, 已下架或已删除的藏品按开局时的回收价折成货币
 func (st *state) grantDepot(tx *gorm.DB, p *Player, lotNo int32) error {
-	items, err := loadItems(tx, st.match.ID, lotNo)
+	var (
+		items []DepotItem
+		err   error
+	)
+	if st.lot != nil && st.lot.LotNo == lotNo {
+		items, err = st.currentLotItems(tx)
+	} else {
+		items, err = loadItems(tx, st.match.ID, lotNo)
+	}
 	if err != nil {
 		return err
 	}
@@ -1295,30 +1385,49 @@ type BidRequest struct {
 	Amount  int64  `json:"amount"` // 0 表示不加价; 否则不低于当前拍品的起拍价和自己之前的出价, 不超过剩余资金
 }
 
+// loadBiddingState 校验用户是否在出价阶段的当前轮次中, 并加载暗拍状态和该玩家的座位号
+func loadBiddingState(tx *gorm.DB, m *match.Match, players []match.Player, userID uint64, round int32) (*state, int16, error) {
+	var seat int16
+	for _, player := range players {
+		if !player.IsBot() && player.UserID == userID {
+			seat = player.Seat
+		}
+	}
+	if seat == 0 {
+		return nil, 0, rejectBid(match.MatchNotFound)
+	}
+	if m.Phase != PhaseBidding {
+		return nil, 0, rejectBid(NotBidding)
+	}
+	if m.Round != round || (m.PhaseEndsAt != nil && time.Now().After(*m.PhaseEndsAt)) {
+		return nil, 0, rejectBid(RoundClosed)
+	}
+	st, err := loadState(tx, m)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, 0, rejectBid(match.MatchNotFound)
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return st, seat, nil
+}
+
+// wrapBidAdvanceErr 把对局推进层返回的不可操作错误转换为可展示给玩家的 *bidError
+func wrapBidAdvanceErr(err error) error {
+	switch err.Error() {
+	case match.MatchNotFound, match.MatchNotPlaying:
+		return &bidError{reason: err.Error()}
+	}
+	return err
+}
+
 // PlaceBid 真人出价, 本轮可以出价的真人都提交后立即判定本轮, 返回出价后自己的视角
 //
 // 不满足出价规则时返回 *bidError, 原因可以直接展示。
 func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView, error) {
+	var pushedView *AuctionView
 	_, err := match.Advance(ctx, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
-		var seat int16
-		for _, player := range players {
-			if !player.IsBot() && player.UserID == userID {
-				seat = player.Seat
-			}
-		}
-		if seat == 0 {
-			return nil, rejectBid(match.MatchNotFound)
-		}
-		if m.Phase != PhaseBidding {
-			return nil, rejectBid(NotBidding)
-		}
-		if m.Round != req.Round || (m.PhaseEndsAt != nil && time.Now().After(*m.PhaseEndsAt)) {
-			return nil, rejectBid(RoundClosed)
-		}
-		st, err := loadState(tx, m)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, rejectBid(match.MatchNotFound)
-		}
+		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)
 		if err != nil {
 			return nil, err
 		}
@@ -1346,14 +1455,15 @@ func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView
 		if !st.allSubmitted() {
 			return nil, nil
 		}
+		st.callerID = userID
+		st.callerView = &pushedView
 		return st.resolveRound(tx, true)
 	})
 	if err != nil {
-		switch err.Error() {
-		case match.MatchNotFound, match.MatchNotPlaying:
-			return nil, &bidError{reason: err.Error()}
-		}
-		return nil, err
+		return nil, wrapBidAdvanceErr(err)
+	}
+	if pushedView != nil {
+		return pushedView, nil
 	}
 	return QueryAuction(ctx, userID, req.MatchID)
 }
@@ -1369,26 +1479,9 @@ type UseRequest struct {
 //
 // 本轮已出过价也可以用, 情报留到这个拍品之后几轮; 次数上限按整个仓库计。不满足使用规则时返回 *bidError, 原因可以直接展示。
 func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView, error) {
+	var matchItems []DepotItem
 	_, err := match.Advance(ctx, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
-		var seat int16
-		for _, player := range players {
-			if !player.IsBot() && player.UserID == userID {
-				seat = player.Seat
-			}
-		}
-		if seat == 0 {
-			return nil, rejectBid(match.MatchNotFound)
-		}
-		if m.Phase != PhaseBidding {
-			return nil, rejectBid(NotBidding)
-		}
-		if m.Round != req.Round || (m.PhaseEndsAt != nil && time.Now().After(*m.PhaseEndsAt)) {
-			return nil, rejectBid(RoundClosed)
-		}
-		st, err := loadState(tx, m)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, rejectBid(match.MatchNotFound)
-		}
+		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)
 		if err != nil {
 			return nil, err
 		}
@@ -1407,11 +1500,11 @@ func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView,
 		case !rule.Allows(req.ItemID):
 			return nil, rejectBid(UseNotAllowed)
 		}
-		var target item.Item
-		if err := tx.Where("id = ?", req.ItemID).Limit(1).Find(&target).Error; err != nil {
+		target, ok, err := item.CachedByID(tx, req.ItemID)
+		if err != nil {
 			return nil, err
 		}
-		if target.ID == 0 || effect.SceneOf(target.Effect) != effect.SceneMatch {
+		if !ok || effect.SceneOf(target.Effect) != effect.SceneMatch {
 			return nil, rejectBid(UseUnusable)
 		}
 		var uses []Use
@@ -1447,6 +1540,7 @@ func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView,
 		if err != nil {
 			return nil, err
 		}
+		matchItems = items
 		scene := &useScene{
 			Lot:      st.lot,
 			Rule:     st.rule(),
@@ -1486,13 +1580,9 @@ func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView,
 		}).Error
 	})
 	if err != nil {
-		switch err.Error() {
-		case match.MatchNotFound, match.MatchNotPlaying:
-			return nil, &bidError{reason: err.Error()}
-		}
-		return nil, err
+		return nil, wrapBidAdvanceErr(err)
 	}
-	return QueryAuction(ctx, userID, req.MatchID)
+	return queryAuctionWithItems(ctx, userID, req.MatchID, matchItems)
 }
 
 // loadUses 一局中用掉的全部道具, 按使用顺序

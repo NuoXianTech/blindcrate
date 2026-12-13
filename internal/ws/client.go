@@ -44,16 +44,26 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// inboundJob 待异步顺序执行的单条入站业务消息
+type inboundJob struct {
+	msg     Message
+	handler HandlerFunc
+	size    int
+}
+
 // Client 一个 WebSocket 连接, 同一用户可以同时有多个连接(多个页面或设备)
 type Client struct {
-	userID    uint64
-	sessionID string
-	conn      *websocket.Conn
-	sendCh    chan []byte               // 待发送的消息, 由 writeLoop 依次写出
-	closeCh   chan websocket.CloseError // 其他 goroutine 发起的关闭, 由 writeLoop 完成关闭握手
-	cancel    context.CancelFunc        // 取消后连接立即断开
-	limiter   *rate.Limiter             // 限制交给处理函数的消息频率
-	kickOnce  sync.Once
+	userID      uint64
+	sessionID   string
+	conn        *websocket.Conn
+	sendCh      chan []byte               // 待发送的消息, 由 writeLoop 依次写出
+	closeCh     chan websocket.CloseError // 其他 goroutine 发起的关闭, 由 writeLoop 完成关闭握手
+	cancel      context.CancelFunc        // 取消后连接立即断开
+	limiter     *rate.Limiter             // 限制交给处理函数的消息频率
+	kickOnce    sync.Once
+	inboundMu   sync.Mutex
+	inbound     []inboundJob // 按到达顺序排队的入站业务消息, 避免耗时处理阻塞 readLoop 与 Pong
+	dispatching bool
 }
 
 func newClient(userID uint64, sessionID string, conn *websocket.Conn, cancel context.CancelFunc) *Client {
@@ -73,15 +83,16 @@ func (c *Client) UserID() uint64 {
 	return c.userID
 }
 
-// serve 处理连接直到断开: 当前 goroutine 读消息, 写消息和心跳各占一个 goroutine
+// serve 处理连接直到断开: 当前 goroutine 持续读消息与控制帧, 写消息和心跳各占一个 goroutine,
+// 业务处理函数按需拉起单协程顺序消费, 空闲时不占用额外 goroutine
 func (c *Client) serve(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { c.writeLoop(ctx) })
 	wg.Go(func() { c.heartbeatLoop(ctx) })
 
-	c.readLoop(ctx)
+	c.readLoop(ctx, &wg)
 
-	// 读取结束说明连接已断开, 让另外两个 goroutine 退出
+	// 读取结束说明连接已断开, 取消上下文并等待写协程、心跳协程与在途业务处理退出
 	c.cancel()
 	wg.Wait()
 }
@@ -107,8 +118,8 @@ func (c *Client) close(code websocket.StatusCode, reason string) {
 	}
 }
 
-// readLoop 读取并处理客户端消息, 连接断开时返回
-func (c *Client) readLoop(ctx context.Context) {
+// readLoop 持续读取客户端消息与 Pong 控制帧, 连接断开时返回
+func (c *Client) readLoop(ctx context.Context, wg *sync.WaitGroup) {
 	for {
 		typ, data, err := c.conn.Read(ctx)
 		if err != nil {
@@ -118,7 +129,7 @@ func (c *Client) readLoop(ctx context.Context) {
 			_ = c.conn.Close(websocket.StatusUnsupportedData, BinaryUnsupported)
 			return
 		}
-		c.handle(ctx, data)
+		c.handle(ctx, wg, data)
 	}
 }
 
@@ -147,10 +158,11 @@ func (c *Client) write(ctx context.Context, frame []byte) error {
 	return c.conn.Write(ctx, websocket.MessageText, frame)
 }
 
-// heartbeatLoop 定期 ping 客户端, 并检查 session 是否仍然有效(登出、改密码、过期等)
+// heartbeatLoop 定期 ping 客户端, 并低频兜底校验 session 有效性(主动吊销由事件驱动立即断开)
 func (c *Client) heartbeatLoop(ctx context.Context) {
 	ticker := time.NewTicker(heartbeatInterval)
 	defer ticker.Stop()
+	lastSessionCheck := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -164,6 +176,10 @@ func (c *Client) heartbeatLoop(ctx context.Context) {
 			return
 		}
 
+		// 登出、改密码、封禁和停用会经事件驱动立即断开, 此处仅低频兜底 TTL 自然过期或漏通知
+		if time.Since(lastSessionCheck) < sessionCheckInterval {
+			continue
+		}
 		active, err := auth.IsSessionActive(ctx, c.userID, c.sessionID)
 		if ctx.Err() != nil {
 			return
@@ -173,6 +189,7 @@ func (c *Client) heartbeatLoop(ctx context.Context) {
 			logger.ErrorF(ctx, "[WebSocket] check session of %d failed: %v", c.userID, err)
 			continue
 		}
+		lastSessionCheck = time.Now()
 		if !active {
 			_ = c.conn.Close(StatusUnauthorized, SessionExpired)
 			return
@@ -187,8 +204,8 @@ func (c *Client) ping(ctx context.Context) error {
 	return c.conn.Ping(ctx)
 }
 
-// handle 处理一条客户端消息并回复
-func (c *Client) handle(ctx context.Context, raw []byte) {
+// handle 校验并分发一条客户端消息: ping 与错误消息立即回复, 业务消息投入有界顺序队列异步执行
+func (c *Client) handle(ctx context.Context, wg *sync.WaitGroup, raw []byte) {
 	var msg Message
 	if err := json.Unmarshal(raw, &msg); err != nil || msg.Type == "" {
 		c.reply(ctx, Message{Type: TypeError, ID: msg.ID, ErrorMsg: MessageInvalid}, nil)
@@ -209,20 +226,65 @@ func (c *Client) handle(ctx context.Context, raw []byte) {
 		c.reply(ctx, Message{Type: msg.Type, ID: msg.ID, ErrorMsg: ratelimit.TooManyRequests}, nil)
 		return
 	}
+	c.enqueue(ctx, wg, inboundJob{msg: msg, handler: handler, size: len(raw)})
+}
 
+// enqueue 将业务消息放入有界顺序队列, 按需拉起单协程顺序消费; 队列满时按限流拒绝
+func (c *Client) enqueue(ctx context.Context, wg *sync.WaitGroup, job inboundJob) {
+	c.inboundMu.Lock()
+	if len(c.inbound) >= handleQueueSize {
+		c.inboundMu.Unlock()
+		c.reply(ctx, Message{Type: job.msg.Type, ID: job.msg.ID, ErrorMsg: ratelimit.TooManyRequests}, nil)
+		return
+	}
+	c.inbound = append(c.inbound, job)
+	startWorker := !c.dispatching
+	if startWorker {
+		c.dispatching = true
+	}
+	c.inboundMu.Unlock()
+
+	if startWorker {
+		wg.Go(func() { c.drainInbound(ctx) })
+	}
+}
+
+// drainInbound 按 FIFO 顺序逐条执行待处理的入站业务消息, 排空或连接断开后退出释放协程
+func (c *Client) drainInbound(ctx context.Context) {
+	for {
+		c.inboundMu.Lock()
+		if ctx.Err() != nil || len(c.inbound) == 0 {
+			clear(c.inbound)
+			c.inbound = nil
+			c.dispatching = false
+			c.inboundMu.Unlock()
+			return
+		}
+		job := c.inbound[0]
+		copy(c.inbound, c.inbound[1:])
+		c.inbound[len(c.inbound)-1] = inboundJob{}
+		c.inbound = c.inbound[:len(c.inbound)-1]
+		c.inboundMu.Unlock()
+
+		c.execute(ctx, job)
+	}
+}
+
+// execute 执行单条业务处理函数、记录链路追踪与日志并回写响应
+func (c *Client) execute(ctx context.Context, job inboundJob) {
 	// 每条消息单独记录 trace, 与 HTTP 请求一样按采样率采样
-	ctx, span := otel_trace.Start(ctx, "WebSocket_"+msg.Type, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer))
+	ctx, span := otel_trace.Start(ctx, "WebSocket_"+job.msg.Type, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer))
 	defer span.End()
 	span.SetAttributes(
-		attribute.String("ws.type", msg.Type),
-		attribute.Int("ws.message_size", len(raw)),
+		attribute.String("ws.type", job.msg.Type),
+		attribute.Int("ws.message_size", job.size),
 	)
 
 	start := time.Now()
-	result, err := c.call(ctx, handler, msg.Data)
+	result, err := c.call(ctx, job.handler, job.msg.Data)
 	latency := time.Since(start)
 
-	reply := Message{Type: msg.Type, ID: msg.ID}
+	reply := Message{Type: job.msg.Type, ID: job.msg.ID}
 	if err != nil {
 		reply.ErrorMsg = err.Error()
 		result = nil
@@ -233,7 +295,7 @@ func (c *Client) handle(ctx context.Context, raw []byte) {
 	logger.InfoF(
 		ctx,
 		"[WebSocket] %s %d\nStartTime: %s\nLatency: %d\nErrorMsg: %s",
-		msg.Type,
+		job.msg.Type,
 		c.userID,
 		start.Format(time.RFC3339),
 		latency.Milliseconds(),

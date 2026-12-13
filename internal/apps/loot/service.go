@@ -26,7 +26,6 @@ package loot
 
 import (
 	"context"
-	"errors"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -34,9 +33,45 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
+
+// lootSnapshot 掉落池与原始条目快照, 物品/货币详情在读取时与各自缓存动态拼装以保证联动一致
+type lootSnapshot struct {
+	poolsByCode map[string]Pool
+	entries     map[uint64][]Entry
+}
+
+// lootCache 掉落池与条目整表快照缓存
+var lootCache = cache.New[*lootSnapshot](cache.NamespaceLootPools, cache.DefaultConfigTTL)
+
+// loadLoot 从缓存或数据库加载全部掉落池及条目快照
+func loadLoot(tx *gorm.DB) (*lootSnapshot, error) {
+	return lootCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*lootSnapshot, error) {
+		q := cache.LoaderDB(tx, loadCtx)
+		var pools []Pool
+		if err := q.Find(&pools).Error; err != nil {
+			return nil, err
+		}
+		var entries []Entry
+		if err := q.Order("id").Find(&entries).Error; err != nil {
+			return nil, err
+		}
+		snap := &lootSnapshot{
+			poolsByCode: make(map[string]Pool, len(pools)),
+			entries:     make(map[uint64][]Entry, len(pools)),
+		}
+		for _, pool := range pools {
+			snap.poolsByCode[pool.Code] = pool
+		}
+		for _, entry := range entries {
+			snap.entries[entry.PoolID] = append(snap.entries[entry.PoolID], entry)
+		}
+		return snap, nil
+	})
+}
 
 func init() {
 	audit.RegisterAction(ActionLootPoolCreate, "新建掉落池")
@@ -76,28 +111,33 @@ type EntryDetail struct {
 //
 // 已下架或删除的物品、已停用或不存在的货币不参与抽取, 概率按其余条目的权重计算, 与 Roll 一致。
 func QueryEntries(tx *gorm.DB, poolID uint64) ([]EntryDetail, error) {
-	var entries []Entry
-	if err := tx.Where("pool_id = ?", poolID).Order("id").Find(&entries).Error; err != nil {
+	snap, err := loadLoot(tx)
+	if err != nil {
 		return nil, err
 	}
+	return resolveEntries(tx, snap.entries[poolID])
+}
 
+// resolveEntries 将掉落池原始条目与物品、货币快照拼装为带可用状态和概率的详情列表
+func resolveEntries(tx *gorm.DB, entries []Entry) ([]EntryDetail, error) {
 	var itemIDs []uint64
+	hasCurrency := false
 	for _, entry := range entries {
 		if entry.ItemID != 0 {
 			itemIDs = append(itemIDs, entry.ItemID)
+		} else {
+			hasCurrency = true
 		}
 	}
 	items, err := item.Resolve(tx, itemIDs)
 	if err != nil {
 		return nil, err
 	}
-	var currencyList []wallet.Currency
-	if err := tx.Find(&currencyList).Error; err != nil {
-		return nil, err
-	}
-	currencies := make(map[string]*wallet.Currency, len(currencyList))
-	for i := range currencyList {
-		currencies[currencyList[i].Code] = &currencyList[i]
+	var currencies map[string]wallet.Currency
+	if hasCurrency {
+		if currencies, err = wallet.CachedCurrencyMap(tx); err != nil {
+			return nil, err
+		}
 	}
 
 	details := make([]EntryDetail, len(entries))
@@ -110,7 +150,7 @@ func QueryEntries(tx *gorm.DB, poolID uint64) ([]EntryDetail, error) {
 			detail.Quality = target.Quality
 			detail.ImageURL = target.ImageURL
 			detail.IsAvailable = target.IsEnabled && !target.IsPlaceholder
-		} else if currency := currencies[entry.Currency]; currency != nil {
+		} else if currency, ok := currencies[entry.Currency]; ok {
 			detail.Name = currency.Name
 			detail.IsAvailable = currency.IsEnabled
 		} else {
@@ -133,18 +173,19 @@ func QueryEntries(tx *gorm.DB, poolID uint64) ([]EntryDetail, error) {
 //
 // 需要多次抽取时(如货仓生成)先读出条目再在内存中抽取, 避免每次抽取都查库。
 func QueryAvailable(tx *gorm.DB, code string) (*Pool, []EntryDetail, error) {
-	var pool Pool
-	if err := pool.ExactCode(tx, code); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil, fault.NotFound(PoolNotFound)
-		}
+	snap, err := loadLoot(tx)
+	if err != nil {
 		return nil, nil, err
+	}
+	pool, ok := snap.poolsByCode[code]
+	if !ok {
+		return nil, nil, fault.NotFound(PoolNotFound)
 	}
 	if !pool.IsEnabled {
 		return nil, nil, fault.NotFound(PoolDisabled)
 	}
 
-	entries, err := QueryEntries(tx, pool.ID)
+	entries, err := resolveEntries(tx, snap.entries[pool.ID])
 	if err != nil {
 		return nil, nil, err
 	}
@@ -178,12 +219,22 @@ func (d Drop) Bundle() reward.Bundle {
 
 // Draw 从可抽取的条目中按权重抽取一项, 数量在条目的范围内均匀随机; entries 不能为空, 见 QueryAvailable
 func Draw(entries []EntryDetail) Drop {
+	return drawWith(entries, entryWeights(entries), RandInt64N)
+}
+
+// entryWeights 提取条目的权重数组, 供多次连续抽取复用
+func entryWeights(entries []EntryDetail) []int64 {
 	weights := make([]int64, len(entries))
 	for i := range entries {
 		weights[i] = int64(entries[i].Weight)
 	}
-	entry := entries[PickIndex(weights)]
-	quantity := entry.MinQuantity + RandInt64N(entry.MaxQuantity-entry.MinQuantity+1)
+	return weights
+}
+
+// drawWith 使用预提取的权重和指定的随机源从条目中抽取一项
+func drawWith(entries []EntryDetail, weights []int64, randN func(int64) int64) Drop {
+	entry := entries[PickIndexWith(weights, randN)]
+	quantity := entry.MinQuantity + randN(entry.MaxQuantity-entry.MinQuantity+1)
 	return Drop{EntryID: entry.ID, ItemID: entry.ItemID, Currency: entry.Currency, Quantity: quantity}
 }
 
@@ -208,10 +259,12 @@ func Roll(tx *gorm.DB, code string, times int) (*RollResult, error) {
 		return nil, err
 	}
 
+	weights := entryWeights(entries)
+	randN := NewCryptoRand().Int64N
 	result := &RollResult{PoolID: pool.ID, Drops: make([]Drop, times)}
 	var bundle reward.Bundle
 	for i := range times {
-		result.Drops[i] = Draw(entries)
+		result.Drops[i] = drawWith(entries, weights, randN)
 		bundle.Add(result.Drops[i].Bundle())
 	}
 	if result.Bundle, err = bundle.Normalize(); err != nil {

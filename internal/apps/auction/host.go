@@ -346,11 +346,11 @@ func (st *state) recordHype(tx *gorm.DB, round, raises, hype int32) error {
 // hint 给出当前拍品在 s 的当前轮次的提示(见 makeHint), 并交给 s, 这一轮人机决策时也看得到
 func (st *state) hint(tx *gorm.DB, s *warehouse) error {
 	a, lot := &st.auction, st.lot
-	items, err := loadItems(tx, a.MatchID, lot.LotNo)
+	items, err := st.currentLotItems(tx)
 	if err != nil {
 		return err
 	}
-	given, err := loadHints(tx, a.MatchID, lot.LotNo)
+	given, err := st.currentLotHints(tx)
 	if err != nil {
 		return err
 	}
@@ -358,6 +358,8 @@ func (st *state) hint(tx *gorm.DB, s *warehouse) error {
 	if err != nil || hint == nil {
 		return err
 	}
+	st.lotHintsNo = lot.LotNo
+	st.lotHints = append(st.lotHints, *hint)
 	s.addHint(publicHint(hint))
 	return nil
 }

@@ -22,24 +22,35 @@
  * SOFTWARE.
  */
 
-package task
+package worker
 
 import (
-	"fmt"
+	"testing"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/config"
-	"github.com/hibiken/asynq"
+	"github.com/NuoXianTech/blindcrate/internal/task"
 )
 
-// RedisOpt asynq 的 Redis 连接配置, 与 db.Redis 使用同一个 Redis
-var RedisOpt = asynq.RedisClientOpt{
-	Addr:         fmt.Sprintf("%s:%d", config.Config.Redis.Host, config.Config.Redis.Port),
-	Username:     config.Config.Redis.Username,
-	Password:     config.Config.Redis.Password,
-	DB:           config.Config.Redis.DB,
-	PoolSize:     config.Config.Redis.PoolSize,
-	DialTimeout:  time.Duration(config.Config.Redis.DialTimeout) * time.Second,
-	ReadTimeout:  time.Duration(config.Config.Redis.ReadTimeout) * time.Second,
-	WriteTimeout: time.Duration(config.Config.Redis.WriteTimeout) * time.Second,
+func TestBuildAsynqConfig(t *testing.T) {
+	cfg := buildAsynqConfig(0)
+	if cfg.Concurrency != defaultWorkerConcurrency {
+		t.Fatalf("default concurrency = %d, want %d", cfg.Concurrency, defaultWorkerConcurrency)
+	}
+	if cfg.StrictPriority {
+		t.Fatal("StrictPriority should be false to prevent starving default/low queues")
+	}
+	if cfg.DelayedTaskCheckInterval != 500*time.Millisecond {
+		t.Fatalf("DelayedTaskCheckInterval = %v, want 500ms", cfg.DelayedTaskCheckInterval)
+	}
+	if cfg.ShutdownTimeout != 3*time.Minute {
+		t.Fatalf("ShutdownTimeout = %v, want 3m", cfg.ShutdownTimeout)
+	}
+	if cfg.Queues[task.QueueCritical] != 10 || cfg.Queues[task.QueueDefault] != 5 || cfg.Queues[task.QueueLow] != 1 {
+		t.Fatalf("unexpected queue weights: %+v", cfg.Queues)
+	}
+
+	custom := buildAsynqConfig(64)
+	if custom.Concurrency != 64 {
+		t.Fatalf("custom concurrency = %d, want 64", custom.Concurrency)
+	}
 }

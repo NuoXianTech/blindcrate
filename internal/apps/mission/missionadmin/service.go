@@ -31,6 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mission"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -77,12 +78,13 @@ func doCreateMission(ctx context.Context, req *MissionRequest) (*mission.Mission
 		}
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceMissions)
 	return target, nil
 }
 
 // doUpdateMission 校验并修改任务, 返回修改后的任务和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateMission(ctx context.Context, missionID uint64, req *MissionRequest) (*mission.Mission, map[string]interface{}, error) {
-	return admin.Update(ctx, missionID, mission.MissionNotFound, "", func(tx *gorm.DB, target *mission.Mission) error {
+	updated, changes, err := admin.Update(ctx, missionID, mission.MissionNotFound, "", func(tx *gorm.DB, target *mission.Mission) error {
 		if req.Code != target.Code {
 			return fault.Invalid(mission.CodeImmutable)
 		}
@@ -92,11 +94,23 @@ func doUpdateMission(ctx context.Context, missionID uint64, req *MissionRequest)
 		ApplyMission(target, req)
 		return mission.Validate(tx, target)
 	}, missionFields)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceMissions)
+	}
+	return updated, changes, nil
 }
 
 // doDeleteMission 软删除任务, 返回被删除的任务
 func doDeleteMission(ctx context.Context, missionID uint64) (*mission.Mission, error) {
-	return admin.Delete[mission.Mission](ctx, missionID, mission.MissionNotFound, nil)
+	deleted, err := admin.Delete[mission.Mission](ctx, missionID, mission.MissionNotFound, nil)
+	if err != nil {
+		return nil, err
+	}
+	cache.Invalidate(ctx, cache.NamespaceMissions)
+	return deleted, nil
 }
 
 // LockMission 锁定任务, 防止并发修改、删除和领取互相覆盖

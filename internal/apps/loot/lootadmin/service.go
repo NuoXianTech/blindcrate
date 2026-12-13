@@ -39,6 +39,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
@@ -87,6 +88,7 @@ func doCreateLootPool(ctx context.Context, req *LootPoolRequest) (*loot.Pool, er
 	if err := admin.Create(ctx, target, loot.PoolCodeTaken); err != nil {
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceLootPools)
 	return target, nil
 }
 
@@ -94,9 +96,16 @@ func doCreateLootPool(ctx context.Context, req *LootPoolRequest) (*loot.Pool, er
 //
 // 修改代码后, 仍使用旧代码的玩法会找不到掉落池。
 func doUpdateLootPool(ctx context.Context, poolID uint64, req *LootPoolRequest) (*loot.Pool, map[string]interface{}, error) {
-	return admin.Update(ctx, poolID, loot.PoolNotFound, loot.PoolCodeTaken, func(_ *gorm.DB, target *loot.Pool) error {
+	updated, changes, err := admin.Update(ctx, poolID, loot.PoolNotFound, loot.PoolCodeTaken, func(_ *gorm.DB, target *loot.Pool) error {
 		return ApplyLootPool(target, req)
 	}, lootPoolFields)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceLootPools)
+	}
+	return updated, changes, nil
 }
 
 // doDeleteLootPool 删除掉落池及其条目, 返回被删除的掉落池和条目数
@@ -107,7 +116,11 @@ func doDeleteLootPool(ctx context.Context, poolID uint64) (*loot.Pool, int64, er
 		entries = result.RowsAffected
 		return result.Error
 	})
-	return target, entries, err
+	if err != nil {
+		return nil, 0, err
+	}
+	cache.Invalidate(ctx, cache.NamespaceLootPools)
+	return target, entries, nil
 }
 
 // queryLootPoolEntries 获取掉落池及其全部条目
@@ -140,7 +153,9 @@ func doReplaceLootPoolEntries(ctx context.Context, poolID uint64, req *ReplaceLo
 		old     []loot.Entry
 		details []loot.EntryDetail
 	)
-	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+
+	// 事务内替换后紧接着调用 QueryEntries 回读新条目, 绕过进程内缓存以读取本事务内未提交数据
+	err = db.DB(cache.Bypass(ctx)).Transaction(func(tx *gorm.DB) error {
 		if err := LockLootPool(tx, &target, poolID); err != nil {
 			return err
 		}
@@ -165,6 +180,7 @@ func doReplaceLootPoolEntries(ctx context.Context, poolID uint64, req *ReplaceLo
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceLootPools)
 	changes := map[string]interface{}{
 		"old": lootEntryFields(old),
 		"new": lootEntryFields(entries),

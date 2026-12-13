@@ -73,3 +73,60 @@ func TestQueuedUserIDs(t *testing.T) {
 		t.Errorf("queuedUserIDs(nil): got %v, want empty", empty)
 	}
 }
+
+func TestPopScriptBoundedAndIndexed(t *testing.T) {
+	if strings.Contains(popScriptSource, "0, -1") {
+		t.Fatalf("popScript must bound ZRANGE scan window instead of 0, -1")
+	}
+	if !strings.Contains(popScriptSource, "ZRANGE', KEYS[1], 0, scanLimit - 1, 'WITHSCORES'") {
+		t.Fatalf("popScript missing bounded ZRANGE scan")
+	}
+	if strings.Contains(popScriptSource, "cjson.encode") {
+		t.Fatalf("popScript should reuse rawOrigins instead of re-encoding JSON")
+	}
+	for _, token := range []string{"usedIP", "usedDevice", "blockedRecent", "o._recent", "unpack(zremArgs)", "unpack(hdelArgs)"} {
+		if !strings.Contains(popScriptSource, token) {
+			t.Fatalf("popScript missing expected optimization token %q", token)
+		}
+	}
+	if popScanLimit < maxPlayers {
+		t.Fatalf("popScanLimit=%d must be >= maxPlayers=%d", popScanLimit, maxPlayers)
+	}
+}
+
+func TestCollectStaleQueues(t *testing.T) {
+	admitted := []queuedUser{
+		{UserID: 1, MatchID: 10},
+		{UserID: 2, MatchID: 11},
+		{UserID: 3, MatchID: 12},
+		{UserID: 4, MatchID: 13},
+	}
+
+	// 绝大多数正常开局所有玩家均已不在任何队列中, 应零分配返回空切片
+	if got := collectStaleQueues(admitted, []interface{}{nil, nil, nil, nil}); len(got) != 0 {
+		t.Fatalf("all-nil modes should produce empty stale list, got %+v", got)
+	}
+
+	got := collectStaleQueues(admitted, []interface{}{nil, "ranked:dock", "", "pve:dock"})
+	want := []staleQueueEntry{
+		{UserID: 2, ModeCode: "ranked:dock", MatchID: 11},
+		{UserID: 4, ModeCode: "pve:dock", MatchID: 13},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("collectStaleQueues() = %+v, want %+v", got, want)
+	}
+}
+
+func TestDecodeQueuedUsers(t *testing.T) {
+	got, err := decodeQueuedUsers([]string{"101", "1700000000000", "55", `{"match_id":"55"}`})
+	if err != nil {
+		t.Fatalf("decodeQueuedUsers failed: %v", err)
+	}
+	want := []queuedUser{{UserID: 101, JoinedAt: 1700000000000, MatchID: 55, Origin: `{"match_id":"55"}`}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("decodeQueuedUsers() = %+v, want %+v", got, want)
+	}
+	if _, err := decodeQueuedUsers([]string{"101", "1700"}); err == nil {
+		t.Fatalf("expected error for malformed tuple length")
+	}
+}

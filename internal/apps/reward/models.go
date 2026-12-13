@@ -70,6 +70,14 @@ func (b *Bundle) Add(other Bundle) {
 	b.Items = append(b.Items, other.Items...)
 }
 
+// Clone 深拷贝 Bundle 的货币和物品切片, 避免调用方修改缓存快照
+func (b Bundle) Clone() Bundle {
+	return Bundle{
+		Currencies: slices.Clone(b.Currencies),
+		Items:      slices.Clone(b.Items),
+	}
+}
+
 // IsEmpty 是否没有任何变动
 func (b Bundle) IsEmpty() bool {
 	return len(b.Currencies) == 0 && len(b.Items) == 0

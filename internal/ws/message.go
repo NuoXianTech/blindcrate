@@ -41,8 +41,8 @@ type Message struct {
 // HandlerFunc 处理一种客户端消息, 返回值作为回复的 data
 //
 // 返回的错误信息会直接发给客户端, 内部错误需要自行记录日志, 再返回 fault.InternalError。
-// 处理函数在读取消息的 goroutine 中执行, 同一连接的消息按顺序处理; 耗时过长会阻塞该连接后续的消息,
-// 超过 pongTimeout 还会因读不到 pong 被当作断线, 耗时的操作交给异步任务。
+// 处理函数在连接专属的异步顺序队列中执行, 同一连接的消息仍按到达顺序串行处理,
+// 不会阻塞读协程和 Pong 心跳控制帧; 耗时过长的操作仍应交给异步任务, 避免占满入站缓冲。
 type HandlerFunc func(ctx context.Context, client *Client, data json.RawMessage) (interface{}, error)
 
 // handlers 已注册的处理函数, 只在 API 服务启动前写入
@@ -60,14 +60,23 @@ func Handle(msgType string, handler HandlerFunc) {
 	handlers[msgType] = handler
 }
 
+// outboundMessage 携带非空 data 的出站消息, 供 encode 单次完成 JSON 序列化
+type outboundMessage struct {
+	Type     string      `json:"type"`
+	ID       string      `json:"id,omitempty"`
+	ErrorMsg string      `json:"error_msg,omitempty"`
+	Data     interface{} `json:"data"`
+}
+
 // encode 把 data 填入消息并编码为 JSON, data 为 nil 时不带 data 字段
 func encode(msg Message, data interface{}) ([]byte, error) {
-	if data != nil {
-		raw, err := json.Marshal(data)
-		if err != nil {
-			return nil, err
-		}
-		msg.Data = raw
+	if data == nil {
+		return json.Marshal(msg)
 	}
-	return json.Marshal(msg)
+	return json.Marshal(outboundMessage{
+		Type:     msg.Type,
+		ID:       msg.ID,
+		ErrorMsg: msg.ErrorMsg,
+		Data:     data,
+	})
 }

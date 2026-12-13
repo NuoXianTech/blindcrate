@@ -28,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -38,6 +39,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -108,6 +110,66 @@ func placeholderName(id uint64) string {
 	return fmt.Sprintf("未知物品 #%d", id)
 }
 
+type itemsSnapshot struct {
+	byID map[uint64]Item
+}
+
+type qualitiesSnapshot struct {
+	list          []Quality
+	scanDurations map[int16]int32
+}
+
+var (
+	itemsCache     = cache.New[*itemsSnapshot](cache.NamespaceItems, cache.DefaultConfigTTL)
+	qualitiesCache = cache.New[*qualitiesSnapshot](cache.NamespaceQualities, cache.DefaultConfigTTL)
+)
+
+func cloneItem(it Item) *Item {
+	it.EffectParams = maps.Clone(it.EffectParams)
+	return &it
+}
+
+func loadItemsSnapshot(tx *gorm.DB) (*itemsSnapshot, error) {
+	return itemsCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*itemsSnapshot, error) {
+		var rows []Item
+		if err := cache.LoaderDB(tx, loadCtx).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		byID := make(map[uint64]Item, len(rows))
+		for _, it := range rows {
+			byID[it.ID] = it
+		}
+		return &itemsSnapshot{byID: byID}, nil
+	})
+}
+
+func loadQualitiesSnapshot(tx *gorm.DB) (*qualitiesSnapshot, error) {
+	return qualitiesCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*qualitiesSnapshot, error) {
+		rows := []Quality{}
+		if err := cache.LoaderDB(tx, loadCtx).Order("sort_order, level").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		durations := make(map[int16]int32, len(rows))
+		for _, quality := range rows {
+			durations[quality.Level] = quality.ScanMs
+		}
+		return &qualitiesSnapshot{list: rows, scanDurations: durations}, nil
+	})
+}
+
+// CachedByID 按 ID 从进程内缓存获取未删除物品副本, 事务绕过上下文下自动回退查库
+func CachedByID(tx *gorm.DB, id uint64) (*Item, bool, error) {
+	snap, err := loadItemsSnapshot(tx)
+	if err != nil {
+		return nil, false, err
+	}
+	it, ok := snap.byID[id]
+	if !ok {
+		return nil, false, nil
+	}
+	return cloneItem(it), true, nil
+}
+
 // Resolve 按 ID 批量获取物品, 已删除或不存在的物品返回占位物品, 占位物品按基础货币回收; 没有选择基础货币时占位物品不能出售
 //
 // 背包展示、卖出、货仓暗拍等读取用户持有的物品时都应走这里, 占位规则只在这一处决定。
@@ -117,20 +179,37 @@ func Resolve(tx *gorm.DB, ids []uint64) (map[uint64]*Item, error) {
 		return result, nil
 	}
 
-	var items []Item
-	if err := tx.Where("id IN ?", ids).Find(&items).Error; err != nil {
-		return nil, err
+	ctx := db.TxContext(tx)
+	if cache.IsBypassed(ctx) {
+		var items []Item
+		if err := tx.Where("id IN ?", ids).Find(&items).Error; err != nil {
+			return nil, err
+		}
+		for i := range items {
+			result[items[i].ID] = &items[i]
+		}
+	} else {
+		snap, err := loadItemsSnapshot(tx)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			if _, seen := result[id]; seen {
+				continue
+			}
+			if it, ok := snap.byID[id]; ok {
+				result[id] = cloneItem(it)
+			}
+		}
 	}
-	for i := range items {
-		result[items[i].ID] = &items[i]
-	}
+
 	var currency string
 	for _, id := range ids {
 		if result[id] != nil {
 			continue
 		}
 		if currency == "" {
-			economy, err := settings.Economy.Get(tx.Statement.Context)
+			economy, err := settings.Economy.Get(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -181,11 +260,11 @@ func FindCategory(code string) *Category {
 
 // QueryQualities 获取全部品质, 按排序值和等级排列
 func QueryQualities(ctx context.Context) ([]Quality, error) {
-	qualities := []Quality{}
-	if err := db.DB(ctx).Order("sort_order, level").Find(&qualities).Error; err != nil {
+	snap, err := loadQualitiesSnapshot(db.DB(ctx))
+	if err != nil {
 		return nil, err
 	}
-	return qualities, nil
+	return slices.Clone(snap.list), nil
 }
 
 // ValidateQuality 校验品质的代码、名称、颜色和特效
@@ -221,13 +300,9 @@ func CheckQuality(tx *gorm.DB, level int16) error {
 
 // ScanDurations 每个品质等级的扫描时长, 毫秒
 func ScanDurations(tx *gorm.DB) (map[int16]int32, error) {
-	var qualities []Quality
-	if err := tx.Select("level", "scan_ms").Find(&qualities).Error; err != nil {
+	snap, err := loadQualitiesSnapshot(tx)
+	if err != nil {
 		return nil, err
 	}
-	durations := make(map[int16]int32, len(qualities))
-	for _, q := range qualities {
-		durations[q.Level] = q.ScanMs
-	}
-	return durations, nil
+	return maps.Clone(snap.scanDurations), nil
 }

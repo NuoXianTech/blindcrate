@@ -38,6 +38,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -96,14 +97,19 @@ func doCreateItem(ctx context.Context, req *ItemRequest) (*item.Item, error) {
 		}
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceItems)
 	return target, nil
 }
 
 // doUpdateItem 修改物品, 返回修改后的物品和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateItem(ctx context.Context, itemID uint64, req *ItemRequest) (*item.Item, map[string]interface{}, error) {
-	return admin.Update(ctx, itemID, item.ItemNotFound, item.ItemNameTaken, func(tx *gorm.DB, target *item.Item) error {
+	target, changes, err := admin.Update(ctx, itemID, item.ItemNotFound, item.ItemNameTaken, func(tx *gorm.DB, target *item.Item) error {
 		return ApplyItem(tx, target, req)
 	}, itemFields)
+	if err == nil && len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceItems)
+	}
+	return target, changes, err
 }
 
 // doDeleteItem 软删除物品, 返回被删除的物品和当时的持有人数
@@ -114,6 +120,9 @@ func doDeleteItem(ctx context.Context, itemID uint64) (*item.Item, int64, error)
 	target, err := admin.Delete[item.Item](ctx, itemID, item.ItemNotFound, func(tx *gorm.DB, _ *item.Item) error {
 		return tx.Model(&inventory.UserItem{}).Where("item_id = ? AND quantity > 0", itemID).Count(&holders).Error
 	})
+	if err == nil {
+		cache.Invalidate(ctx, cache.NamespaceItems)
+	}
 	return target, holders, err
 }
 
@@ -218,6 +227,7 @@ func doCreateQuality(ctx context.Context, req *CreateQualityRequest) (*item.Qual
 	if err := admin.Create(ctx, target, item.QualityTaken); err != nil {
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceQualities)
 	return target, nil
 }
 
@@ -244,6 +254,9 @@ func doUpdateQuality(ctx context.Context, level int16, req *QualityRequest) (*it
 	if err != nil {
 		return nil, nil, err
 	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceQualities)
+	}
 	return &target, changes, nil
 }
 
@@ -268,6 +281,7 @@ func doDeleteQuality(ctx context.Context, level int16) (*item.Quality, error) {
 	if err != nil {
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceQualities)
 	return &target, nil
 }
 
@@ -296,12 +310,12 @@ func ApplyQuality(target *item.Quality, req *QualityRequest) error {
 // qualityFields 品质的字段, 用于操作日志
 func qualityFields(target *item.Quality) map[string]interface{} {
 	return map[string]interface{}{
-		"code":       target.Code,
-		"name":       target.Name,
-		"color":      target.Color,
+		"code":            target.Code,
+		"name":            target.Name,
+		"color":           target.Color,
 		"effect":          target.Effect,
 		"inspect_enabled": target.InspectEnabled,
 		"scan_ms":         target.ScanMs,
-		"sort_order": target.SortOrder,
+		"sort_order":      target.SortOrder,
 	}
 }

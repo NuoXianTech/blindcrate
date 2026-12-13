@@ -36,6 +36,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -167,6 +168,7 @@ func doCreateCurrency(ctx context.Context, req *CreateCurrencyRequest) (*wallet.
 	if err := admin.Create(ctx, target, wallet.CurrencyTaken); err != nil {
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceCurrencies)
 	return target, nil
 }
 
@@ -196,6 +198,9 @@ func doUpdateCurrency(ctx context.Context, code string, req *CurrencyRequest) (*
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceCurrencies)
 	}
 	return &target, changes, nil
 }

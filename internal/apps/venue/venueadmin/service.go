@@ -33,6 +33,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
@@ -65,6 +66,7 @@ func doCreateVenue(ctx context.Context, req *VenueRequest) (*venue.Venue, error)
 		}
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceVenues)
 	return target, nil
 }
 
@@ -107,12 +109,18 @@ func doUpdateVenue(ctx context.Context, venueID uint64, req *VenueRequest) (*ven
 	if err != nil {
 		return nil, nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceVenues)
 	return &target, changes, nil
 }
 
 // doDeleteVenue 软删除地图, 返回被删除的地图
 func doDeleteVenue(ctx context.Context, venueID uint64) (*venue.Venue, error) {
-	return admin.Delete[venue.Venue](ctx, venueID, venue.VenueNotFound, nil)
+	deleted, err := admin.Delete[venue.Venue](ctx, venueID, venue.VenueNotFound, nil)
+	if err != nil {
+		return nil, err
+	}
+	cache.Invalidate(ctx, cache.NamespaceVenues)
+	return deleted, nil
 }
 
 // doSimulateVenue 按保存时的规则校验并模拟, 不保存; 验算未通过时不拒绝, 结果中可以看到未通过的闸门
@@ -136,6 +144,12 @@ func doRecalibrateVenues(ctx context.Context) (*RecalibrateResponseData, error) 
 		return nil, err
 	}
 	data := &RecalibrateResponseData{Results: make([]RecalibrateResult, 0, len(venues))}
+	updated := false
+	defer func() {
+		if updated {
+			cache.Invalidate(ctx, cache.NamespaceVenues)
+		}
+	}()
 	for i := range venues {
 		candidate := venues[i]
 		err := venue.Validate(db.DB(ctx), &candidate)
@@ -163,6 +177,7 @@ func doRecalibrateVenues(ctx context.Context) (*RecalibrateResponseData, error) 
 		var invalid *venue.InvalidError
 		switch {
 		case err == nil:
+			updated = true
 		case errors.As(err, &invalid):
 			result.Reason = err.Error()
 		case err.Error() == venue.VenueNotFound:

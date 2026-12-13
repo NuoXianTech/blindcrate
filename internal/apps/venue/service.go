@@ -48,9 +48,100 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
+
+// venuesSnapshot 地图静态配置快照, 含已软删除记录供进行中的对局与历史统计范围使用
+type venuesSnapshot struct {
+	enabled        []Venue
+	byCode         map[string]Venue
+	unscopedByCode map[string]Venue
+}
+
+// venuesCache 地图配置快照缓存, 缓存中剥离仅后台验算使用的 Simulation.Balance 减小内存占用
+var venuesCache = cache.New[*venuesSnapshot](cache.NamespaceVenues, cache.DefaultConfigTTL)
+
+// loadVenues 从缓存或数据库加载地图快照
+func loadVenues(tx *gorm.DB) (*venuesSnapshot, error) {
+	return venuesCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*venuesSnapshot, error) {
+		var all []Venue
+		if err := cache.LoaderDB(tx, loadCtx).Unscoped().Order("sort_order, id").Find(&all).Error; err != nil {
+			return nil, err
+		}
+		snap := &venuesSnapshot{
+			enabled:        make([]Venue, 0, len(all)),
+			byCode:         make(map[string]Venue, len(all)),
+			unscopedByCode: make(map[string]Venue, len(all)),
+		}
+		for _, v := range all {
+			// 在线路径不消费 Balance 验算明细, 剥离大字段以降低常驻内存
+			v.Simulation.Balance = nil
+			snap.unscopedByCode[v.Code] = v
+			if !v.DeletedAt.Valid {
+				snap.byCode[v.Code] = v
+				if v.IsEnabled {
+					snap.enabled = append(snap.enabled, v)
+				}
+			}
+		}
+		return snap, nil
+	})
+}
+
+// cloneVenue 深拷贝地图中的切片字段, 防止调用方修改缓存快照
+func cloneVenue(v Venue) Venue {
+	v.EntryCost = v.EntryCost.Clone()
+	v.Requirements = condition.Clone(v.Requirements)
+	if v.Lots.Tiers != nil {
+		tiers := make([]Tier, len(v.Lots.Tiers))
+		for i, t := range v.Lots.Tiers {
+			t.Depot.Slots = slices.Clone(t.Depot.Slots)
+			t.Depot.Swings = slices.Clone(t.Depot.Swings)
+			tiers[i] = t
+		}
+		v.Lots.Tiers = tiers
+	}
+	v.Auction.QuickWin = slices.Clone(v.Auction.QuickWin)
+	v.Bots.Pve = slices.Clone(v.Bots.Pve)
+	v.Bots.Ranked = slices.Clone(v.Bots.Ranked)
+	v.Consumables.Allowed = slices.Clone(v.Consumables.Allowed)
+	v.Host.Personas = slices.Clone(v.Host.Personas)
+	v.Simulation.Tiers = slices.Clone(v.Simulation.Tiers)
+	return v
+}
+
+// CachedEnabled 返回全部已启用地图的副本, 按排序值和 ID 排列
+func CachedEnabled(tx *gorm.DB) ([]Venue, error) {
+	snap, err := loadVenues(tx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Venue, len(snap.enabled))
+	for i, v := range snap.enabled {
+		out[i] = cloneVenue(v)
+	}
+	return out, nil
+}
+
+// CachedByCode 按代码获取地图副本; includeDeleted 为 true 时包含已软删除的地图
+func CachedByCode(tx *gorm.DB, code string, includeDeleted bool) (*Venue, bool, error) {
+	snap, err := loadVenues(tx)
+	if err != nil {
+		return nil, false, err
+	}
+	table := snap.byCode
+	if includeDeleted {
+		table = snap.unscopedByCode
+	}
+	v, ok := table[code]
+	if !ok {
+		return nil, false, nil
+	}
+	cloned := cloneVenue(v)
+	return &cloned, true, nil
+}
 
 func init() {
 	audit.RegisterAction(ActionVenueCreate, "新建地图")
@@ -460,14 +551,14 @@ func modeScopeName(_ *gorm.DB, scope string) (string, error) {
 // 已删除的地图仍按原名称展示, 地图不存在时展示统计范围本身。
 func venueScopeName(tx *gorm.DB, scope string) (string, error) {
 	code, mode, hasMode := strings.Cut(strings.TrimPrefix(scope, "venue:"), ":")
-	var venues []Venue
-	if err := tx.Unscoped().Select("name").Where("code = ?", code).Limit(1).Find(&venues).Error; err != nil {
+	v, ok, err := CachedByCode(tx, code, true)
+	if err != nil {
 		return "", err
 	}
-	if len(venues) == 0 {
+	if !ok {
 		return "", nil
 	}
-	name := venues[0].Name
+	name := v.Name
 	if hasMode {
 		name += "·" + ModeName(mode)
 	}
@@ -512,26 +603,57 @@ func (c ProfitCap) Reached() bool {
 
 // PveProfitCaps 用户在 at 当天的人机每日收益上限: 全局的上限和这张地图的上限, 按地图的出价货币计算; 为 0 的上限不限制, 不返回
 func PveProfitCaps(tx *gorm.DB, userID uint64, v *Venue, at time.Time) ([]ProfitCap, error) {
-	economySettings, err := settings.Economy.Get(tx.Statement.Context)
+	batch, err := pveProfitCapsBatch(tx, userID, []Venue{*v}, at)
 	if err != nil {
 		return nil, err
 	}
-	limits := []ProfitCap{
-		{Scope: stats.ScopeMode(ModePve), Limit: int64(economySettings.PveDailyProfitCap)},
-		{Scope: stats.ScopeVenueMode(v.Code, ModePve), Limit: v.Pve.DailyProfitCap},
+	return batch[0], nil
+}
+
+// pveProfitCapsBatch 一次批量查询多张地图在 at 当天的人机每日收益上限, 避免列表接口按地图逐条查统计
+func pveProfitCapsBatch(tx *gorm.DB, userID uint64, venues []Venue, at time.Time) ([][]ProfitCap, error) {
+	result := make([][]ProfitCap, len(venues))
+	if len(venues) == 0 {
+		return result, nil
 	}
-	day, metric := stats.PeriodDay(at), stats.MetricProfit(v.BidCurrency)
-	caps := make([]ProfitCap, 0, len(limits))
-	for _, c := range limits {
-		if c.Limit == 0 {
-			continue
-		}
-		if c.Profit, err = stats.Get(tx, userID, c.Scope, day, metric); err != nil {
-			return nil, err
-		}
-		caps = append(caps, c)
+	economySettings, err := settings.Economy.Get(db.TxContext(tx))
+	if err != nil {
+		return nil, err
 	}
-	return caps, nil
+	globalLimit := int64(economySettings.PveDailyProfitCap)
+	globalScope := stats.ScopeMode(ModePve)
+	day := stats.PeriodDay(at)
+
+	keys := make([]stats.StatKey, 0, len(venues)*2)
+	for i := range venues {
+		v := &venues[i]
+		metric := stats.MetricProfit(v.BidCurrency)
+		caps := make([]ProfitCap, 0, 2)
+		if globalLimit != 0 {
+			caps = append(caps, ProfitCap{Scope: globalScope, Limit: globalLimit})
+			keys = append(keys, stats.StatKey{Scope: globalScope, Period: day, Metric: metric})
+		}
+		if v.Pve.DailyProfitCap != 0 {
+			scope := stats.ScopeVenueMode(v.Code, ModePve)
+			caps = append(caps, ProfitCap{Scope: scope, Limit: v.Pve.DailyProfitCap})
+			keys = append(keys, stats.StatKey{Scope: scope, Period: day, Metric: metric})
+		}
+		result[i] = caps
+	}
+	if len(keys) == 0 {
+		return result, nil
+	}
+	profits, err := stats.GetBatch(tx, userID, keys)
+	if err != nil {
+		return nil, err
+	}
+	for i := range venues {
+		metric := stats.MetricProfit(venues[i].BidCurrency)
+		for j := range result[i] {
+			result[i][j].Profit = profits[stats.StatKey{Scope: result[i][j].Scope, Period: day, Metric: metric}]
+		}
+	}
+	return result, nil
 }
 
 // VenueView 玩家看到的地图
@@ -614,17 +736,32 @@ type VariantOdds struct {
 // QueryVenues 获取启用的地图, 按排序值和 ID 排列, 附带用户对入场条件的达成情况
 func QueryVenues(ctx context.Context, userID uint64) ([]VenueView, error) {
 	tx := db.DB(ctx)
-	var venues []Venue
-	if err := tx.Where("is_enabled").Order("sort_order, id").Find(&venues).Error; err != nil {
+	venues, err := CachedEnabled(tx)
+	if err != nil {
 		return nil, err
+	}
+	views := make([]VenueView, len(venues))
+	if len(venues) == 0 {
+		return views, nil
 	}
 	costs, err := resolveCosts(tx, venues)
 	if err != nil {
 		return nil, err
 	}
-	views := make([]VenueView, len(venues))
+	reqGroups := make([][]condition.Condition, len(venues))
 	for i := range venues {
-		view, err := newView(tx, userID, &venues[i], costs)
+		reqGroups[i] = venues[i].Requirements
+	}
+	evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+	if err != nil {
+		return nil, err
+	}
+	capsBatch, err := pveProfitCapsBatch(tx, userID, venues, condition.Now(evalTx))
+	if err != nil {
+		return nil, err
+	}
+	for i := range venues {
+		view, err := newView(evalTx, userID, &venues[i], costs, capsBatch[i])
 		if err != nil {
 			return nil, err
 		}
@@ -636,21 +773,22 @@ func QueryVenues(ctx context.Context, userID uint64) ([]VenueView, error) {
 // QueryVenue 获取一张启用的地图的详情, 不存在或已停用时返回 VenueNotFound
 func QueryVenue(ctx context.Context, userID uint64, code string) (*VenueDetail, error) {
 	tx := db.DB(ctx)
-	var v Venue
-	if err := v.ExactCode(tx, code); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fault.NotFound(VenueNotFound)
-		}
-		return nil, err
-	}
-	if !v.IsEnabled {
-		return nil, fault.NotFound(VenueNotFound)
-	}
-	costs, err := resolveCosts(tx, []Venue{v})
+	v, ok, err := CachedByCode(tx, code, false)
 	if err != nil {
 		return nil, err
 	}
-	view, err := newView(tx, userID, &v, costs)
+	if !ok || !v.IsEnabled {
+		return nil, fault.NotFound(VenueNotFound)
+	}
+	costs, err := resolveCosts(tx, []Venue{*v})
+	if err != nil {
+		return nil, err
+	}
+	caps, err := PveProfitCaps(tx, userID, v, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	view, err := newView(tx, userID, v, costs, caps)
 	if err != nil {
 		return nil, err
 	}
@@ -716,12 +854,14 @@ func resolveCosts(tx *gorm.DB, venues []Venue) (*costNames, error) {
 
 	names := &costNames{currencies: make(map[string]string, len(codes))}
 	if len(codes) > 0 {
-		var currencies []wallet.Currency
-		if err := tx.Where("code IN ?", slices.Collect(maps.Keys(codes))).Find(&currencies).Error; err != nil {
+		currencies, err := wallet.CachedCurrencyMap(tx)
+		if err != nil {
 			return nil, err
 		}
-		for _, currency := range currencies {
-			names.currencies[currency.Code] = currency.Name
+		for code := range codes {
+			if currency, ok := currencies[code]; ok {
+				names.currencies[code] = currency.Name
+			}
 		}
 	}
 	items, err := item.Resolve(tx, slices.Collect(maps.Keys(itemIDs)))
@@ -733,12 +873,8 @@ func resolveCosts(tx *gorm.DB, venues []Venue) (*costNames, error) {
 }
 
 // newView 生成玩家看到的地图
-func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames) (*VenueView, error) {
+func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []ProfitCap) (*VenueView, error) {
 	progress, err := condition.Evaluate(tx, userID, v.Requirements)
-	if err != nil {
-		return nil, err
-	}
-	caps, err := PveProfitCaps(tx, userID, v, time.Now())
 	if err != nil {
 		return nil, err
 	}

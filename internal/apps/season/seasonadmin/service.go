@@ -34,6 +34,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
@@ -80,6 +81,7 @@ func doCreateSeason(ctx context.Context, req *CreateSeasonRequest) (*season.View
 		}
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceSeasons)
 	view := season.NewView(target, now)
 	return &view, nil
 }
@@ -136,6 +138,9 @@ func doUpdateSeason(ctx context.Context, seasonID uint64, req *SeasonRequest) (*
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceSeasons)
 	}
 	view := season.NewView(&target, now)
 	return &view, changes, nil
@@ -203,12 +208,16 @@ func updateSeason(tx *gorm.DB, target *season.Season, req *SeasonRequest, now ti
 
 // doDeleteSeason 删除未开始的赛季
 func doDeleteSeason(ctx context.Context, seasonID uint64) (*season.Season, error) {
-	return admin.Delete(ctx, seasonID, season.SeasonNotFound, func(_ *gorm.DB, target *season.Season) error {
+	target, err := admin.Delete(ctx, seasonID, season.SeasonNotFound, func(_ *gorm.DB, target *season.Season) error {
 		if target.StatusAt(time.Now()) != season.StatusUpcoming {
 			return fault.Conflict(season.DeleteStarted)
 		}
 		return nil
 	})
+	if err == nil {
+		cache.Invalidate(ctx, cache.NamespaceSeasons)
+	}
+	return target, err
 }
 
 // doEndSeason 提前结束进行中的赛季, 结束时间改为当前时间, 返回结束后的赛季和修改的字段
@@ -233,6 +242,7 @@ func doEndSeason(ctx context.Context, seasonID uint64) (*season.View, map[string
 	if err != nil {
 		return nil, nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceSeasons)
 	view := season.NewView(&target, now)
 	return &view, changes, nil
 }

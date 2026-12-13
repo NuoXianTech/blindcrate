@@ -30,6 +30,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
@@ -48,19 +49,28 @@ func doCreateRankedTier(ctx context.Context, req *RankedTierRequest) (*ranked.Ti
 	if err := admin.Create(ctx, target, ranked.TierRatingTaken); err != nil {
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceRankedTiers)
 	return target, nil
 }
 
 // doUpdateRankedTier 修改段位, 返回修改后的段位和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateRankedTier(ctx context.Context, tierID uint64, req *RankedTierRequest) (*ranked.Tier, map[string]interface{}, error) {
-	return admin.Update(ctx, tierID, ranked.TierNotFound, ranked.TierRatingTaken, func(_ *gorm.DB, target *ranked.Tier) error {
+	target, changes, err := admin.Update(ctx, tierID, ranked.TierNotFound, ranked.TierRatingTaken, func(_ *gorm.DB, target *ranked.Tier) error {
 		return applyRankedTier(target, req)
 	}, rankedTierFields)
+	if err == nil && len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceRankedTiers)
+	}
+	return target, changes, err
 }
 
 // doDeleteRankedTier 删除段位, 段位分不受影响
 func doDeleteRankedTier(ctx context.Context, tierID uint64) (*ranked.Tier, error) {
-	return admin.Delete[ranked.Tier](ctx, tierID, ranked.TierNotFound, nil)
+	target, err := admin.Delete[ranked.Tier](ctx, tierID, ranked.TierNotFound, nil)
+	if err == nil {
+		cache.Invalidate(ctx, cache.NamespaceRankedTiers)
+	}
+	return target, err
 }
 
 // lockRankedTier 锁定段位, 防止并发修改和删除互相覆盖

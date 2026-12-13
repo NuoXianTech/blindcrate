@@ -40,10 +40,71 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// codexSetsSnapshot 已启用图鉴收集组的静态配置快照
+type codexSetsSnapshot struct {
+	enabled []Set
+	byCode  map[string]Set
+}
+
+// codexSetsCache 已启用图鉴收集组的整表快照缓存
+var codexSetsCache = cache.New[*codexSetsSnapshot](cache.NamespaceCodexSets, cache.DefaultConfigTTL)
+
+// loadEnabledSets 从缓存或数据库加载全部已启用的图鉴收集组
+func loadEnabledSets(tx *gorm.DB) (*codexSetsSnapshot, error) {
+	return codexSetsCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*codexSetsSnapshot, error) {
+		var list []Set
+		if err := cache.LoaderDB(tx, loadCtx).Where("is_enabled").Order("sort_order, id").Find(&list).Error; err != nil {
+			return nil, err
+		}
+		snap := &codexSetsSnapshot{
+			enabled: list,
+			byCode:  make(map[string]Set, len(list)),
+		}
+		for _, s := range list {
+			snap.byCode[s.Code] = s
+		}
+		return snap, nil
+	})
+}
+
+// cloneSet 深拷贝收集组中的引用字段, 防止调用方修改缓存快照
+func cloneSet(s Set) Set {
+	s.ItemIDs = slices.Clone(s.ItemIDs)
+	s.Reward = s.Reward.Clone()
+	return s
+}
+
+// cachedEnabledSets 返回全部已启用收集组的深拷贝列表
+func cachedEnabledSets(tx *gorm.DB) ([]Set, error) {
+	snap, err := loadEnabledSets(tx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Set, len(snap.enabled))
+	for i, s := range snap.enabled {
+		out[i] = cloneSet(s)
+	}
+	return out, nil
+}
+
+// cachedEnabledSetByCode 按代码获取已启用收集组的深拷贝
+func cachedEnabledSetByCode(tx *gorm.DB, code string) (Set, bool, error) {
+	snap, err := loadEnabledSets(tx)
+	if err != nil {
+		return Set{}, false, err
+	}
+	s, ok := snap.byCode[code]
+	if !ok {
+		return Set{}, false, nil
+	}
+	return cloneSet(s), true, nil
+}
 
 func init() {
 	reward.RegisterBizType(BizReward, "图鉴奖励")
@@ -200,8 +261,8 @@ func QueryCodex(ctx context.Context, userID uint64) (*CodexData, error) {
 		}
 	}
 
-	var sets []Set
-	if err := tx.Where("is_enabled").Order("sort_order, id").Find(&sets).Error; err != nil {
+	sets, err := cachedEnabledSets(tx)
+	if err != nil {
 		return nil, err
 	}
 	if len(sets) == 0 {
@@ -291,21 +352,18 @@ type ClaimResult struct {
 func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		var s Set
-		if err := tx.Where("code = ? AND is_enabled", code).First(&s).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fault.NotFound(SetNotFound)
-			}
+		s, ok, err := cachedEnabledSetByCode(tx, code)
+		if err != nil {
 			return err
 		}
-		var ids []uint64
-		if len(s.ItemIDs) > 0 {
-			if err := tx.Model(&item.Item{}).
-				Where("id IN ? AND category = ? AND is_enabled", s.ItemIDs, item.CategoryCollectible).
-				Pluck("id", &ids).Error; err != nil {
-				return err
-			}
+		if !ok {
+			return fault.NotFound(SetNotFound)
 		}
+		ids, err := enabledMembers(tx, s.ItemIDs)
+		if err != nil {
+			return err
+		}
+
 		// 组内没有启用的藏品时玩家看不到这个收集组
 		if len(ids) == 0 {
 			return fault.NotFound(SetNotFound)
@@ -325,7 +383,6 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 			return fault.Conflict(NotCompleted)
 		}
 		// 奖励发不出时不记领取, 奖励改好后还可以领
-		var err error
 		delivery, err = reward.Deliver(tx, &reward.ApplyRequest{
 			UserID:         userID,
 			Bundle:         s.Reward,

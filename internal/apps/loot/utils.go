@@ -25,15 +25,34 @@
 package loot
 
 import (
-	"crypto/rand"
+	cryptorand "crypto/rand"
 	"fmt"
 	"math"
-	"math/big"
+	mathrand "math/rand/v2"
+	"sync"
 )
+
+// cryptoRandPool 复用以 crypto/rand 播种的 ChaCha8 CSPRNG, 避免单次抽取产生系统调用与 big.Int 堆分配
+var cryptoRandPool = sync.Pool{
+	New: func() any {
+		return NewCryptoRand()
+	},
+}
+
+// NewCryptoRand 创建以 crypto/rand 32 字节真随机种子初始化的 ChaCha8 密码学安全随机数源
+//
+// 不是并发安全的, 供单次开局或批量抽取独占复用, 在保持不可预测性的同时消除逐次系统调用。
+func NewCryptoRand() *mathrand.Rand {
+	var seed [32]byte
+	if _, err := cryptorand.Read(seed[:]); err != nil {
+		panic(fmt.Sprintf("loot: read random seed failed: %v", err))
+	}
+	return mathrand.New(mathrand.NewChaCha8(seed))
+}
 
 // PickIndex 按权重随机选出一个下标, 选中下标 i 的概率为 weights[i] / 权重之和
 //
-// 权重需全部大于 0 且之和不溢出, 否则 panic。使用 crypto/rand, 结果无法被预测。
+// 权重需全部大于 0 且之和不溢出, 否则 panic。使用 crypto/rand 播种的 ChaCha8 CSPRNG, 结果无法被预测。
 func PickIndex(weights []int64) int {
 	return PickIndexWith(weights, RandInt64N)
 }
@@ -63,14 +82,13 @@ func PickIndexWith(weights []int64, randN func(n int64) int64) int {
 	panic("loot: unreachable")
 }
 
-// RandInt64N 返回 [0, n) 内均匀分布的随机数, n 需大于 0, 否则 panic; 使用 crypto/rand
+// RandInt64N 返回 [0, n) 内均匀分布的随机数, n 需大于 0, 否则 panic; 使用 crypto/rand 播种的 ChaCha8 CSPRNG
 func RandInt64N(n int64) int64 {
 	if n <= 0 {
 		panic(fmt.Sprintf("loot: invalid n %d", n))
 	}
-	value, err := rand.Int(rand.Reader, big.NewInt(n))
-	if err != nil {
-		panic(fmt.Sprintf("loot: read random failed: %v", err))
-	}
-	return value.Int64()
+	rng := cryptoRandPool.Get().(*mathrand.Rand)
+	val := rng.Int64N(n)
+	cryptoRandPool.Put(rng)
+	return val
 }

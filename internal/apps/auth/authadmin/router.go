@@ -25,6 +25,7 @@
 package authadmin
 
 import (
+	"context"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
@@ -147,13 +148,9 @@ func BanUser(c *gin.Context) {
 		reply.Fail(c, err, "[BanUser] ban failed")
 		return
 	}
-	// 所有设备下线
-	if err := auth.RevokeUserSessions(ctx, userID, ""); err != nil {
-		logger.ErrorF(ctx, "[BanUser] revoke sessions failed: %v", err)
-	}
-	if err := ws.DisconnectUser(ctx, userID); err != nil {
-		logger.ErrorF(ctx, "[BanUser] disconnect websocket failed: %v", err)
-	}
+
+	// 所有设备下线(吊销成功时会经事件驱动立即断开长连接, 失败时兜底直推断开)
+	revokeUserSessions(ctx, "BanUser", userID)
 	audit.Record(c, operator.ID, audit.ScopeAdmin, auth.ActionUserBan, auth.TargetUser, userID, map[string]interface{}{"banned_until": req.BannedUntil, "reason": req.Reason})
 	logger.InfoF(ctx, "[BanUser] %d banned %d until %s", operator.ID, userID, req.BannedUntil.Format(time.RFC3339))
 	reply.OK(c, nil)
@@ -219,14 +216,10 @@ func SetUserDisabled(c *gin.Context) {
 		reply.Fail(c, err, "[SetUserDisabled] set failed")
 		return
 	}
+
 	// 停用时所有设备下线
 	if *req.Disabled {
-		if err := auth.RevokeUserSessions(ctx, userID, ""); err != nil {
-			logger.ErrorF(ctx, "[SetUserDisabled] revoke sessions failed: %v", err)
-		}
-		if err := ws.DisconnectUser(ctx, userID); err != nil {
-			logger.ErrorF(ctx, "[SetUserDisabled] disconnect websocket failed: %v", err)
-		}
+		revokeUserSessions(ctx, "SetUserDisabled", userID)
 	}
 	action := auth.ActionUserEnable
 	if *req.Disabled {
@@ -269,11 +262,20 @@ func SetUserPassword(c *gin.Context) {
 		reply.Fail(c, err, "[SetUserPassword] set failed")
 		return
 	}
-	// 所有设备下线, 长连接在下次心跳时断开
-	if err := auth.RevokeUserSessions(ctx, userID, ""); err != nil {
-		logger.ErrorF(ctx, "[SetUserPassword] revoke sessions failed: %v", err)
-	}
+
+	// 所有设备下线, 长连接经事件驱动立即断开
+	revokeUserSessions(ctx, "SetUserPassword", userID)
 	audit.Record(c, operator.ID, audit.ScopeAdmin, auth.ActionUserPasswordUpdate, auth.TargetUser, userID, nil)
 	logger.InfoF(ctx, "[SetUserPassword] %d set password of %d", operator.ID, userID)
 	reply.OK(c, nil)
+}
+
+// revokeUserSessions 吊销用户全部会话; 正常路径由 OnSessionRevoke 钩子触发一次断开广播, 吊销失败时兜底显式断开长连接
+func revokeUserSessions(ctx context.Context, tag string, userID uint64) {
+	if err := auth.RevokeUserSessions(ctx, userID, ""); err != nil {
+		logger.ErrorF(ctx, "[%s] revoke sessions failed: %v", tag, err)
+		if wsErr := ws.DisconnectUser(ctx, userID); wsErr != nil {
+			logger.ErrorF(ctx, "[%s] disconnect websocket failed: %v", tag, wsErr)
+		}
+	}
 }

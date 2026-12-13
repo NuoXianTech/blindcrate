@@ -60,12 +60,16 @@ const (
 )
 
 const (
-	// heartbeatInterval 服务端 ping 客户端并检查 session 的间隔, 需要小于反向代理的空闲超时(Next.js 代理为 30 秒)
+	// heartbeatInterval 服务端 ping 客户端的间隔, 需要小于反向代理的空闲超时(Next.js 代理为 30 秒)
 	heartbeatInterval = 15 * time.Second
+	// sessionCheckInterval 心跳中低频兜底校验 session 有效性的间隔(主动吊销由事件驱动立即断开)
+	sessionCheckInterval = 5 * time.Minute
 	// pongTimeout 等待客户端回复 pong 的时间, 超时视为连接已断开
 	pongTimeout = 10 * time.Second
 	// writeTimeout 写出一条消息的超时时间
 	writeTimeout = 10 * time.Second
+	// pubsubOpTimeout 订阅或退订分片频道的超时时间
+	pubsubOpTimeout = 5 * time.Second
 )
 
 const (
@@ -73,6 +77,8 @@ const (
 	maxMessageSize = 8 << 10
 	// sendQueueSize 每个连接待发送消息的队列长度, 队列满说明客户端处理不过来, 直接断开
 	sendQueueSize = 256
+	// handleQueueSize 每个连接待异步执行的入站消息队列长度, 队列满时按限流回复
+	handleQueueSize = 32
 	// maxConnsPerUser 同一用户在单个 API 实例上的最大连接数
 	maxConnsPerUser = 10
 	// messageRate 每个连接每秒最多交给处理函数的消息数
@@ -81,12 +87,24 @@ const (
 	messageBurst = 20
 )
 
-// eventChannel 各 API 实例订阅的 Redis 频道, 推送和断开连接的事件经它转发到连接所在的实例
-const eventChannel = "blindcrate:ws:events"
-
-// 事件的动作
 const (
-	actionSend       = "send"
-	actionBroadcast  = "broadcast"
-	actionDisconnect = "disconnect"
+	// shardCount 按用户 ID 哈希划分的 Redis Pub/Sub 分片数, 避免无关实例收到全集群推送
+	shardCount = 64
+	// shardWorkerCount 每个 API 实例并行消费 Pub/Sub 消息的订阅连接与协程数
+	shardWorkerCount = 4
+	// pubsubChannelSize 每个消费协程的 go-redis 本地消息缓冲长度
+	pubsubChannelSize = 256
+	// broadcastChannel 全员广播使用的 Redis 频道
+	broadcastChannel = "blindcrate:ws:broadcast"
+	// shardChannelPrefix 按用户分片定向推送和断开连接使用的 Redis 频道前缀
+	shardChannelPrefix = "blindcrate:ws:shard:"
+	// workerAnchorPrefix 非 0 号消费协程的常驻锚点频道前缀, 确保无活跃分片时连接仍处于 Pub/Sub 模式
+	workerAnchorPrefix = "blindcrate:ws:worker:"
+)
+
+// Pub/Sub 内部轻量载荷前缀, 避免外层信封的重复 JSON 编解码
+const (
+	wireSend       byte = 'S'
+	wireBroadcast  byte = 'B'
+	wireDisconnect byte = 'D'
 )

@@ -33,6 +33,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
@@ -100,20 +101,35 @@ func doCreateNames(ctx context.Context, req *CreateNamesRequest) (*CreateNamesRe
 		}
 		return nil, err
 	}
+	if len(result.Created) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceBotNames)
+	}
 	return result, nil
 }
 
 // doUpdateName 校验并修改人机昵称, 返回修改后的昵称和本次修改的字段, 没有任何字段变化时不写库
 func doUpdateName(ctx context.Context, nameID uint64, req *NameRequest) (*bot.Name, map[string]interface{}, error) {
-	return admin.Update(ctx, nameID, bot.NameNotFound, bot.NameTaken, func(_ *gorm.DB, target *bot.Name) error {
+	updated, changes, err := admin.Update(ctx, nameID, bot.NameNotFound, bot.NameTaken, func(_ *gorm.DB, target *bot.Name) error {
 		ApplyName(target, req)
 		return bot.ValidateName(target.Name)
 	}, nameFields)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceBotNames)
+	}
+	return updated, changes, nil
 }
 
 // doDeleteName 删除人机昵称, 返回被删除的昵称
 func doDeleteName(ctx context.Context, nameID uint64) (*bot.Name, error) {
-	return admin.Delete[bot.Name](ctx, nameID, bot.NameNotFound, nil)
+	deleted, err := admin.Delete[bot.Name](ctx, nameID, bot.NameNotFound, nil)
+	if err != nil {
+		return nil, err
+	}
+	cache.Invalidate(ctx, cache.NamespaceBotNames)
+	return deleted, nil
 }
 
 // LockName 锁定人机昵称, 防止并发修改和删除互相覆盖
@@ -157,25 +173,33 @@ func doCreatePersona(ctx context.Context, req *PersonaRequest) (*bot.Persona, er
 		}
 		return nil, err
 	}
+	cache.Invalidate(ctx, cache.NamespaceBotPersonas)
 	return target, nil
 }
 
 // doUpdatePersona 校验并修改人机风格, 返回修改后的风格和本次修改的字段, 没有任何字段变化时不写库
 func doUpdatePersona(ctx context.Context, personaID uint64, req *PersonaRequest) (*bot.Persona, map[string]interface{}, error) {
-	return admin.Update(ctx, personaID, bot.PersonaNotFound, "", func(tx *gorm.DB, target *bot.Persona) error {
+	updated, changes, err := admin.Update(ctx, personaID, bot.PersonaNotFound, "", func(tx *gorm.DB, target *bot.Persona) error {
 		if req.Code != target.Code {
 			return fault.Invalid(bot.CodeImmutable)
 		}
 		ApplyPersona(target, req)
 		return bot.Validate(tx, target)
 	}, personaFields)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(changes) > 0 {
+		cache.Invalidate(ctx, cache.NamespaceBotPersonas)
+	}
+	return updated, changes, nil
 }
 
 // doDeletePersona 软删除人机风格, 返回被删除的风格; 被地图引用时返回 *InUseError
 //
 // 保存地图时会对引用的风格加共享锁, 这里先锁住风格再查地图, 不会漏掉并发保存的地图。
 func doDeletePersona(ctx context.Context, personaID uint64) (*bot.Persona, error) {
-	return admin.Delete(ctx, personaID, bot.PersonaNotFound, func(tx *gorm.DB, target *bot.Persona) error {
+	deleted, err := admin.Delete(ctx, personaID, bot.PersonaNotFound, func(tx *gorm.DB, target *bot.Persona) error {
 		using, err := venue.UsingPersona(tx, target.Code)
 		if err != nil {
 			return err
@@ -185,6 +209,11 @@ func doDeletePersona(ctx context.Context, personaID uint64) (*bot.Persona, error
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	cache.Invalidate(ctx, cache.NamespaceBotPersonas)
+	return deleted, nil
 }
 
 // LockPersona 锁定人机风格, 防止并发修改和删除互相覆盖

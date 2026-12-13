@@ -42,6 +42,23 @@ func init() {
 	condition.Register(TypeCollected, "图鉴: 收集过物品", "曾经获得过指定的物品, 之后卖掉或用掉也算, 只检查不消耗; 用于高级地图的门槛、收藏家才能买的商品", checkCollected)
 	condition.Register(TypeSetCompleted, "图鉴: 集齐收集组", "集齐指定收集组中全部启用的藏品, 不要求领取过奖励; 收集组停用或删除后不再满足", checkSetCompleted)
 	condition.Register(TypeCollectedCount, "图鉴: 收集数量", "图鉴中已收集的藏品不少于指定的种数, 只算启用的藏品", checkCollectedCount)
+
+	condition.RegisterPrefetcher(TypeCollected, func(_ *gorm.DB, plan *condition.PrefetchPlan, p *collectedParams) error {
+		plan.AddItem(p.ItemID)
+		return nil
+	})
+	condition.RegisterPrefetcher(TypeSetCompleted, func(tx *gorm.DB, plan *condition.PrefetchPlan, p *setCompletedParams) error {
+		s, ok, err := cachedEnabledSetByCode(tx, p.Set)
+		if err != nil || !ok {
+			return err
+		}
+		ids, err := enabledMembers(tx, s.ItemIDs)
+		if err != nil {
+			return err
+		}
+		plan.AddItem(ids...)
+		return nil
+	})
 }
 
 // setOptions 可以选的收集组, 按排序值和 ID; 停用的不能新选
@@ -105,15 +122,16 @@ func (p *setCompletedParams) Validate(tx *gorm.DB) (string, error) {
 }
 
 func checkSetCompleted(tx *gorm.DB, userID uint64, p *setCompletedParams) (*condition.Progress, error) {
-	var sets []Set
-	if err := tx.Where("code = ? AND is_enabled", p.Set).Limit(1).Find(&sets).Error; err != nil {
+	s, ok, err := cachedEnabledSetByCode(tx, p.Set)
+	if err != nil {
 		return nil, err
 	}
+
 	// 收集组已停用或删除时玩家看不到它, 按代码展示, 不算满足
-	if len(sets) == 0 {
+	if !ok {
 		return &condition.Progress{Text: "集齐收集组 " + p.Set}, nil
 	}
-	ids, err := enabledMembers(tx, sets[0].ItemIDs)
+	ids, err := enabledMembers(tx, s.ItemIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -126,9 +144,11 @@ func checkSetCompleted(tx *gorm.DB, userID uint64, p *setCompletedParams) (*cond
 		Met:     total > 0 && collected == total,
 		Current: collected,
 		Target:  total,
-		Text:    fmt.Sprintf("集齐%s(%d/%d)", sets[0].Name, collected, total),
+		Text:    fmt.Sprintf("集齐%s(%d/%d)", s.Name, collected, total),
 	}, nil
 }
+
+type collectedCountMemoKey struct{}
 
 // collectedCountParams 收集数量的参数
 type collectedCountParams struct {
@@ -136,11 +156,17 @@ type collectedCountParams struct {
 }
 
 func checkCollectedCount(tx *gorm.DB, userID uint64, p *collectedCountParams) (*condition.Progress, error) {
-	var collected int64
-	if err := tx.Model(&inventory.UserItem{}).
-		Joins("JOIN items ON items.id = inventory_items.item_id AND items.deleted_at IS NULL").
-		Where("inventory_items.user_id = ? AND items.category = ? AND items.is_enabled", userID, item.CategoryCollectible).
-		Count(&collected).Error; err != nil {
+	collected, err := condition.Memo(tx, userID, collectedCountMemoKey{}, func() (int64, error) {
+		var n int64
+		if err := tx.Model(&inventory.UserItem{}).
+			Joins("JOIN items ON items.id = inventory_items.item_id AND items.deleted_at IS NULL").
+			Where("inventory_items.user_id = ? AND items.category = ? AND items.is_enabled", userID, item.CategoryCollectible).
+			Count(&n).Error; err != nil {
+			return 0, err
+		}
+		return n, nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return &condition.Progress{
@@ -153,22 +179,57 @@ func checkCollectedCount(tx *gorm.DB, userID uint64, p *collectedCountParams) (*
 
 // enabledMembers 物品中启用的藏品, 只有它们计入收集组的进度
 func enabledMembers(tx *gorm.DB, itemIDs []uint64) ([]uint64, error) {
-	var ids []uint64
 	if len(itemIDs) == 0 {
-		return ids, nil
+		return nil, nil
 	}
-	err := tx.Model(&item.Item{}).
-		Where("id IN ? AND category = ? AND is_enabled", itemIDs, item.CategoryCollectible).
-		Pluck("id", &ids).Error
-	return ids, err
+	resolved, err := item.Resolve(tx, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uint64, 0, len(itemIDs))
+	for _, id := range itemIDs {
+		it := resolved[id]
+		if it != nil && !it.IsPlaceholder && it.Category == item.CategoryCollectible && it.IsEnabled {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 // countCollected 用户收集过 itemIDs 中的几种: 背包中有这一行就算, 数量扣到 0 也保留
 func countCollected(tx *gorm.DB, userID uint64, itemIDs []uint64) (int64, error) {
-	var collected int64
 	if len(itemIDs) == 0 {
 		return 0, nil
 	}
-	err := tx.Model(&inventory.UserItem{}).Where("user_id = ? AND item_id IN ?", userID, itemIDs).Count(&collected).Error
-	return collected, err
+	var (
+		collected int64
+		missing   []uint64
+		seen      map[uint64]struct{}
+	)
+	if len(itemIDs) > 1 {
+		seen = make(map[uint64]struct{}, len(itemIDs))
+	}
+	for _, id := range itemIDs {
+		if seen != nil {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+		}
+		if state, ok := condition.PrefetchedInventory(tx, userID, id); ok {
+			if state.Exists {
+				collected++
+			}
+			continue
+		}
+		missing = append(missing, id)
+	}
+	if len(missing) == 0 {
+		return collected, nil
+	}
+	var dbCount int64
+	if err := tx.Model(&inventory.UserItem{}).Where("user_id = ? AND item_id IN ?", userID, missing).Count(&dbCount).Error; err != nil {
+		return 0, err
+	}
+	return collected + dbCount, nil
 }

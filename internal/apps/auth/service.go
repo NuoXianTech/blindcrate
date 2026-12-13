@@ -29,12 +29,15 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -58,6 +61,66 @@ func init() {
 	audit.RegisterAction(ActionUserPasswordUpdate, "修改用户密码")
 }
 
+const (
+	authUserCacheTTL     = 30 * time.Second
+	authUserCacheMaxSize = 10000
+)
+
+var authUsersCache = cache.NewKeyed[uint64, User](
+	cache.NamespaceAuthUsers,
+	authUserCacheTTL,
+	authUserCacheMaxSize,
+	func(id uint64) string { return strconv.FormatUint(id, 10) },
+	func(raw string) (uint64, bool) {
+		id, err := strconv.ParseUint(raw, 10, 64)
+		return id, err == nil
+	},
+)
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	return &cp
+}
+
+func cloneUser(u User) *User {
+	u.EmailVerifiedAt = cloneTimePtr(u.EmailVerifiedAt)
+	u.BannedUntil = cloneTimePtr(u.BannedUntil)
+	u.LastLoginAt = cloneTimePtr(u.LastLoginAt)
+	return &u
+}
+
+// loadUserByID 通过短 TTL 进程内缓存按主键加载用户, 返回独立副本避免调用方修改缓存状态
+func loadUserByID(ctx context.Context, userID uint64) (*User, error) {
+	return loadUser(ctx, nil, userID)
+}
+
+// CachedUser 通过短 TTL 进程内缓存加载用户副本, 处于 Bypass 上下文时沿用调用方事务 tx
+func CachedUser(tx *gorm.DB, userID uint64) (*User, error) {
+	return loadUser(db.TxContext(tx), tx, userID)
+}
+
+func loadUser(ctx context.Context, tx *gorm.DB, userID uint64) (*User, error) {
+	u, err := authUsersCache.Get(ctx, userID, func(loadCtx context.Context) (User, error) {
+		var row User
+		if err := cache.LoaderDB(tx, loadCtx).Where("id = ?", userID).First(&row).Error; err != nil {
+			return User{}, err
+		}
+		return row, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cloneUser(u), nil
+}
+
+// InvalidateUserCache 在用户信息、密码、邮箱或封禁/停用状态变更后失效该用户的跨实例鉴权缓存
+func InvalidateUserCache(ctx context.Context, userID uint64) {
+	cache.InvalidateKey(ctx, cache.NamespaceAuthUsers, strconv.FormatUint(userID, 10))
+}
+
 // RegisterHook 在注册的事务内、创建用户之后执行, 返回错误时注册失败并回滚
 type RegisterHook func(tx *gorm.DB, user *User) error
 
@@ -69,6 +132,36 @@ var registerHooks []RegisterHook
 // 其他模块依赖 auth, auth 不能反过来依赖它们, 注册时要做的事通过钩子接入。
 func OnRegister(hook RegisterHook) {
 	registerHooks = append(registerHooks, hook)
+}
+
+// SessionRevokeHook 在用户 session 被主动吊销(登出、改密码、封禁、停用或管理员改密)后触发
+//
+// sessionID 非空表示仅吊销该指定 session; 否则表示吊销该用户除 keepSessionID 外的所有 session(keepSessionID 为空时为全部)。
+type SessionRevokeHook func(ctx context.Context, userID uint64, sessionID, keepSessionID string)
+
+var (
+	sessionRevokeHooks   []SessionRevokeHook
+	sessionRevokeHooksMu sync.RWMutex
+)
+
+// OnSessionRevoke 添加 session 吊销钩子, 供长连接等模块实时断开已失效会话
+func OnSessionRevoke(hook SessionRevokeHook) {
+	if hook == nil {
+		return
+	}
+	sessionRevokeHooksMu.Lock()
+	sessionRevokeHooks = append(sessionRevokeHooks, hook)
+	sessionRevokeHooksMu.Unlock()
+}
+
+// notifySessionRevoked 通知已注册的钩子有 session 被主动吊销
+func notifySessionRevoked(ctx context.Context, userID uint64, sessionID, keepSessionID string) {
+	sessionRevokeHooksMu.RLock()
+	hooks := append([]SessionRevokeHook(nil), sessionRevokeHooks...)
+	sessionRevokeHooksMu.RUnlock()
+	for _, hook := range hooks {
+		hook(ctx, userID, sessionID, keepSessionID)
+	}
 }
 
 // doLogin 用户名或已验证邮箱 + 密码登录
@@ -118,6 +211,8 @@ func doLogin(ctx context.Context, identifier, password string) (*User, error) {
 	// update last login
 	if err := user.UpdateLastLogin(db.DB(ctx)); err != nil {
 		logger.ErrorF(ctx, "[Login] update last login failed: %v", err)
+	} else {
+		InvalidateUserCache(ctx, user.ID)
 	}
 
 	return &user, nil
@@ -286,6 +381,7 @@ func UpdateUserPassword(ctx context.Context, userID uint64, password string) err
 	if tx.RowsAffected == 0 {
 		return fault.NotFound(UserNotFound)
 	}
+	InvalidateUserCache(ctx, userID)
 	return nil
 }
 
@@ -299,9 +395,13 @@ func trackSession(ctx context.Context, userID uint64, sessionID string) error {
 	return err
 }
 
-// untrackSession 移除用户的某个 session ID(登出时调用)
+// untrackSession 移除用户的某个 session ID(登出时调用), 并通知长连接即时断开
 func untrackSession(ctx context.Context, userID uint64, sessionID string) error {
-	return db.Redis.SRem(ctx, userSessionsKey(userID), sessionID).Err()
+	if err := db.Redis.SRem(ctx, userSessionsKey(userID), sessionID).Err(); err != nil {
+		return err
+	}
+	notifySessionRevoked(ctx, userID, sessionID, "")
+	return nil
 }
 
 // RevokeUserSessions 让用户的 session 全部失效, keepSessionID 非空时保留该 session(当前设备)
@@ -317,18 +417,23 @@ func RevokeUserSessions(ctx context.Context, userID uint64, keepSessionID string
 		if sessionID == keepSessionID {
 			continue
 		}
-		pipe.Del(ctx, sessionKeyPrefix+sessionID)
+		pipe.Del(ctx, SessionKeyPrefix+sessionID)
 		pipe.SRem(ctx, key, sessionID)
 	}
-	_, err = pipe.Exec(ctx)
-	return err
+	if pipe.Len() > 0 {
+		if _, err = pipe.Exec(ctx); err != nil {
+			return err
+		}
+	}
+	notifySessionRevoked(ctx, userID, "", keepSessionID)
+	return nil
 }
 
 // IsSessionActive session 是否仍然有效: 没有过期, 也没有因登出、改密码、封禁或停用被移除
 func IsSessionActive(ctx context.Context, userID uint64, sessionID string) (bool, error) {
 	pipe := db.Redis.Pipeline()
 	tracked := pipe.SIsMember(ctx, userSessionsKey(userID), sessionID)
-	exists := pipe.Exists(ctx, sessionKeyPrefix+sessionID)
+	exists := pipe.Exists(ctx, SessionKeyPrefix+sessionID)
 	if _, err := pipe.Exec(ctx); err != nil {
 		return false, err
 	}
@@ -509,6 +614,7 @@ func doVerifyEmail(ctx context.Context, userID uint64, rawEmail, code string) er
 		return err
 	}
 	db.Redis.Del(ctx, key)
+	InvalidateUserCache(ctx, userID)
 	return nil
 }
 
@@ -557,6 +663,9 @@ func UpdateUserProfile(ctx context.Context, userID uint64, nickname, avatarURL *
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(values) > 0 {
+		InvalidateUserCache(ctx, userID)
 	}
 	return &user, nil
 }

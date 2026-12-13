@@ -70,6 +70,7 @@ func updateOtherUser(ctx context.Context, operatorID, userID uint64, values map[
 	if tx.RowsAffected == 0 {
 		return fault.NotFound(auth.UserNotFound)
 	}
+	auth.InvalidateUserCache(ctx, userID)
 	return nil
 }
 

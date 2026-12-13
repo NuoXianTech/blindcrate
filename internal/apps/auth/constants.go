@@ -36,8 +36,8 @@ const (
 )
 
 const (
-	// sessionKeyPrefix gin-contrib/sessions(redistore) 存储 session 的默认 key 前缀
-	sessionKeyPrefix = "session_"
+	// SessionKeyPrefix Redis 中存储 session 的 key 前缀, 与 router 的 session 存储共享
+	SessionKeyPrefix = "session_"
 	// userSessionsKeyPrefix 记录用户所有 session ID 的集合, 用于让其他设备下线
 	userSessionsKeyPrefix = "blindcrate:user_sessions:"
 	// emailCodeKeyPrefix 邮箱验证码(email/code/attempts)

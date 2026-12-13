@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 )
 
@@ -290,5 +291,71 @@ func TestWarehouseResume(t *testing.T) {
 		if (want.Verdict.Outcome != "") != (n == len(humans)-1) {
 			t.Fatalf("round %d: verdict %+v", n+1, want.Verdict)
 		}
+	}
+}
+
+func TestPrepareBotsAndLiveAppraisalCache(t *testing.T) {
+	st := &state{
+		match: &match.Match{Round: 1},
+		players: []Player{
+			{Seat: 1, UserID: 101, Carry: 5000},
+			{Seat: 2, Carry: 5000, Seed: 11, Persona: bot.Snapshot{Code: "steady", Strategy: StrategyBasic, Params: map[string]any{"perception": PerceptionSize, "hint_trust": 8000}}},
+			{Seat: 3, Carry: 5000, Seed: 22, Persona: bot.Snapshot{Code: "steady", Strategy: StrategyBasic, Params: map[string]any{"perception": PerceptionSize, "hint_trust": 8000}}},
+			{Seat: 4, Carry: 5000, Seed: 33, Persona: bot.Snapshot{Code: "broken", Strategy: "missing_strategy"}},
+		},
+	}
+
+	s := st.warehouse()
+	for i := range s.Seats {
+		if s.Seats[i].Decide != nil {
+			t.Fatalf("warehouse() should defer bot preparation until advance, seat %d already prepared", s.Seats[i].Seat)
+		}
+	}
+
+	st.prepareBots(s)
+	if s.Seats[0].Decide != nil {
+		t.Fatalf("human seat should not have a bot decider")
+	}
+	if s.Seats[1].Decide == nil || s.Seats[2].Decide == nil || s.Seats[3].Decide == nil {
+		t.Fatalf("all bot seats should be prepared")
+	}
+
+	// 验证同轮多机器人共享 oddsModel + appraisalCache 与非缓存路径结果完全一致, 且损坏策略优雅降级到 res.Failed
+	odds := []venue.PieceOdds{
+		{Quality: 1, Width: 1, Height: 1, Count: 2, Price: 300},
+		{Quality: 2, Width: 2, Height: 1, Count: 1.5, Price: 900},
+	}
+	specWithModel := lotSpec{
+		Rule:      venue.AuctionRule{Rounds: 3, QuickWin: []int32{20000, 20000}, MaxExtraRounds: 1, StartPrice: 100},
+		Grid:      venue.Grid{Width: 4, Height: 4},
+		Odds:      odds,
+		Outlines:  []Footprint{{Width: 2, Height: 1, Round: 1}},
+		oddsModel: newOddsModel(odds),
+	}
+	specPlain := specWithModel
+	specPlain.oddsModel = nil
+
+	sPlain := st.warehouse()
+	st.prepareBots(sPlain)
+
+	fixedClock := func() time.Time { return time.Unix(1000, 0) }
+	s.Clock, sPlain.Clock = fixedClock, fixedClock
+	s.openLot(specWithModel)
+	sPlain.openLot(specPlain)
+
+	got := s.closeRound()
+	want := sPlain.closeRound()
+	if len(got.Failed) != 1 || got.Failed[0].Seat != 4 {
+		t.Fatalf("expected seat 4 failure, got %+v", got.Failed)
+	}
+	if !reflect.DeepEqual(got.Bots, want.Bots) {
+		t.Fatalf("cached bots %+v != plain bots %+v", got.Bots, want.Bots)
+	}
+	if s.appraisalCache.count != 1 {
+		t.Fatalf("expected 1 cached appraisal shared across identical bot seats, got %d", s.appraisalCache.count)
+	}
+	if s.Seats[1].Estimate != sPlain.Seats[1].Estimate || s.Seats[2].Estimate != sPlain.Seats[2].Estimate {
+		t.Fatalf("estimates mismatch: cached=(%d,%d) plain=(%d,%d)",
+			s.Seats[1].Estimate, s.Seats[2].Estimate, sPlain.Seats[1].Estimate, sPlain.Seats[2].Estimate)
 	}
 }

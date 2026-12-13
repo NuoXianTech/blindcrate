@@ -30,8 +30,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
-	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
@@ -52,6 +50,29 @@ func init() {
 	Register(TypeTimeWindow, "时间窗口", "现在在指定的时间内: 起止时间、星期几、每天几点到几点, 填了的几项需要同时满足; 用于限时地图、周末活动商品", checkTimeWindow)
 	Register(TypeAnyOf, "满足其中几个", "列出的条件中至少满足指定的个数, 如持有门票或段位分够高", checkAnyOf)
 	Register(TypeNoneOf, "都不满足", "列出的条件一个都不满足时才算满足, 如还没有持有某件物品", checkNoneOf)
+
+	RegisterPrefetcher(TypeMinBalance, func(_ *gorm.DB, plan *PrefetchPlan, p *minBalanceParams) error {
+		plan.AddCurrency(p.Currency)
+		return nil
+	})
+	RegisterPrefetcher(TypeMinStat, func(_ *gorm.DB, plan *PrefetchPlan, p *minStatParams) error {
+		plan.AddStat(p.Scope, p.Period, p.Metric)
+		return nil
+	})
+	RegisterPrefetcher(TypeStatLimit, func(_ *gorm.DB, plan *PrefetchPlan, p *statLimitParams) error {
+		plan.AddStat(p.Scope, p.Period, p.Metric)
+		return nil
+	})
+	RegisterPrefetcher(TypeHasItem, func(_ *gorm.DB, plan *PrefetchPlan, p *hasItemParams) error {
+		plan.AddItem(p.ItemID)
+		return nil
+	})
+	RegisterPrefetcher(TypeAnyOf, func(tx *gorm.DB, plan *PrefetchPlan, p *anyOfParams) error {
+		return collectPrefetch(tx, plan, p.Conditions)
+	})
+	RegisterPrefetcher(TypeNoneOf, func(tx *gorm.DB, plan *PrefetchPlan, p *noneOfParams) error {
+		return collectPrefetch(tx, plan, p.Conditions)
+	})
 }
 
 // minBalanceParams 最低余额的参数
@@ -73,20 +94,24 @@ func (p *minBalanceParams) Validate(tx *gorm.DB) (string, error) {
 }
 
 func checkMinBalance(tx *gorm.DB, userID uint64, p *minBalanceParams) (*Progress, error) {
-	var balance wallet.Balance
-	if err := tx.Where("user_id = ? AND currency = ?", userID, p.Currency).Limit(1).Find(&balance).Error; err != nil {
+	ec := evalContextFor(tx, userID)
+	amount, err := ec.balance(tx, userID, p.Currency)
+	if err != nil {
 		return nil, err
 	}
+
 	// 货币被删除时按代码展示
 	currency := wallet.Currency{Code: p.Currency, Name: p.Currency}
-	if err := tx.Where("code = ?", p.Currency).Limit(1).Find(&currency).Error; err != nil {
+	if cached, ok, err := wallet.CachedCurrency(tx, p.Currency); err != nil {
 		return nil, err
+	} else if ok {
+		currency = cached
 	}
 	return &Progress{
-		Met:     balance.Balance >= p.Amount,
-		Current: balance.Balance,
+		Met:     amount >= p.Amount,
+		Current: amount,
 		Target:  p.Amount,
-		Text:    fmt.Sprintf("%s不少于 %s(当前 %s)", currency.Name, formatAmount(p.Amount, currency.Decimals), formatAmount(balance.Balance, currency.Decimals)),
+		Text:    fmt.Sprintf("%s不少于 %s(当前 %s)", currency.Name, formatAmount(p.Amount, currency.Decimals), formatAmount(amount, currency.Decimals)),
 	}, nil
 }
 
@@ -166,10 +191,12 @@ func (p *hasItemParams) Validate(tx *gorm.DB) (string, error) {
 }
 
 func checkHasItem(tx *gorm.DB, userID uint64, p *hasItemParams) (*Progress, error) {
-	var owned inventory.UserItem
-	if err := tx.Where("user_id = ? AND item_id = ?", userID, p.ItemID).Limit(1).Find(&owned).Error; err != nil {
+	ec := evalContextFor(tx, userID)
+	owned, err := ec.inventoryState(tx, userID, p.ItemID)
+	if err != nil {
 		return nil, err
 	}
+
 	// 物品被删除时按占位物品展示
 	items, err := item.Resolve(tx, []uint64{p.ItemID})
 	if err != nil {
@@ -189,11 +216,11 @@ type accountAgeParams struct {
 }
 
 func checkAccountAge(tx *gorm.DB, userID uint64, p *accountAgeParams) (*Progress, error) {
-	var user auth.User
-	if err := user.Exact(tx, userID); err != nil {
+	user, err := evalContextFor(tx, userID).loadUser(tx, userID)
+	if err != nil {
 		return nil, err
 	}
-	days := int64(time.Since(user.CreatedAt) / (24 * time.Hour))
+	days := int64(Now(tx).Sub(user.CreatedAt) / (24 * time.Hour))
 	return &Progress{
 		Met:     days >= p.Days,
 		Current: days,
@@ -206,8 +233,8 @@ func checkAccountAge(tx *gorm.DB, userID uint64, p *accountAgeParams) (*Progress
 type emailVerifiedParams struct{}
 
 func checkEmailVerified(tx *gorm.DB, userID uint64, _ *emailVerifiedParams) (*Progress, error) {
-	var user auth.User
-	if err := user.Exact(tx, userID); err != nil {
+	user, err := evalContextFor(tx, userID).loadUser(tx, userID)
+	if err != nil {
 		return nil, err
 	}
 	return &Progress{Met: user.EmailVerifiedAt != nil, Text: "已验证邮箱"}, nil
@@ -242,7 +269,8 @@ func metricLabel(metric string) string {
 
 // periodStat 获取用户现在所在的周期内, 在统计范围内的一个指标, 以及范围的展示名称; period 为周期的名称, 现在没有这种周期(如不在赛季中)时为 0
 func periodStat(tx *gorm.DB, userID uint64, scope, period, metric string) (int64, string, error) {
-	key, ok, err := stats.PeriodKey(tx, periodOf(period), time.Now())
+	ec := evalContextFor(tx, userID)
+	key, ok, err := ec.periodKey(tx, periodOf(period))
 	if err != nil {
 		return 0, "", err
 	}
@@ -251,11 +279,11 @@ func periodStat(tx *gorm.DB, userID uint64, scope, period, metric string) (int64
 	}
 	var value int64
 	if key != "" {
-		if value, err = stats.Get(tx, userID, scope, key, metric); err != nil {
+		if value, err = ec.statValue(tx, userID, scope, key, metric); err != nil {
 			return 0, "", err
 		}
 	}
-	name, err := ScopeName(tx, scope)
+	name, err := ec.scopeName(tx, scope)
 	if err != nil {
 		return 0, "", err
 	}

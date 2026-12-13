@@ -35,11 +35,15 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// checkinDaysCache 签到周期奖励的整表快照缓存
+var checkinDaysCache = cache.New[[]Day](cache.NamespaceCheckinDays, cache.DefaultConfigTTL)
 
 func init() {
 	audit.RegisterAction(ActionUpdateDays, "修改签到奖励")
@@ -86,11 +90,22 @@ func ValidateDay(tx *gorm.DB, d *Day) error {
 
 // QueryDays 签到周期中每一天的奖励, 按天排列
 func QueryDays(tx *gorm.DB) ([]Day, error) {
-	days := []Day{}
-	if err := tx.Order("day").Find(&days).Error; err != nil {
+	cached, err := checkinDaysCache.Get(db.TxContext(tx), func(loadCtx context.Context) ([]Day, error) {
+		days := []Day{}
+		if err := cache.LoaderDB(tx, loadCtx).Order("day").Find(&days).Error; err != nil {
+			return nil, err
+		}
+		return days, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return days, nil
+	out := make([]Day, len(cached))
+	for i, d := range cached {
+		d.Reward = d.Reward.Clone()
+		out[i] = d
+	}
+	return out, nil
 }
 
 // periods 今天和昨天的签到周期

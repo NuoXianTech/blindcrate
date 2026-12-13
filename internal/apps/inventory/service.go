@@ -174,17 +174,17 @@ func checkItem(tx *gorm.DB, req *ChangeRequest) (*item.Item, error) {
 		return items[req.ItemID], nil
 	}
 
-	var target item.Item
-	if err := target.Exact(tx, req.ItemID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fault.Invalid(item.ItemNotFound)
-		}
+	target, ok, err := item.CachedByID(tx, req.ItemID)
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, fault.Invalid(item.ItemNotFound)
 	}
 	if !target.IsEnabled {
 		return nil, fault.Invalid(item.ItemDisabled)
 	}
-	return &target, nil
+	return target, nil
 }
 
 // LockItems 按物品 ID 的顺序锁定用户背包中的这些物品, 直到事务结束; 还没有的物品没有行可锁

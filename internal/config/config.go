@@ -48,6 +48,10 @@ func init() {
 	viper.AutomaticEnv()
 
 	// 可选配置的默认值
+	viper.SetDefault("database.max_idle_conn", 50)
+	viper.SetDefault("database.conn_max_idle_time", 300)
+	viper.SetDefault("database.log_level", "warn")
+	viper.SetDefault("worker.concurrency", 32)
 	viper.SetDefault("storage.driver", "local")
 	viper.SetDefault("storage.local_dir", "./data/uploads")
 	viper.SetDefault("storage.public_url", "/uploads")

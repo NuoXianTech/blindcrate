@@ -40,11 +40,72 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// missionsSnapshot 已启用任务的静态配置快照
+type missionsSnapshot struct {
+	enabled []Mission
+	byCode  map[string]Mission
+}
+
+// missionsCache 已启用任务的整表快照缓存
+var missionsCache = cache.New[*missionsSnapshot](cache.NamespaceMissions, cache.DefaultConfigTTL)
+
+// loadEnabledMissions 从缓存或数据库加载全部已启用任务快照
+func loadEnabledMissions(tx *gorm.DB) (*missionsSnapshot, error) {
+	return missionsCache.Get(db.TxContext(tx), func(loadCtx context.Context) (*missionsSnapshot, error) {
+		var list []Mission
+		if err := cache.LoaderDB(tx, loadCtx).Where("is_enabled").Order("sort_order, id").Find(&list).Error; err != nil {
+			return nil, err
+		}
+		snap := &missionsSnapshot{
+			enabled: list,
+			byCode:  make(map[string]Mission, len(list)),
+		}
+		for _, m := range list {
+			snap.byCode[m.Code] = m
+		}
+		return snap, nil
+	})
+}
+
+// cloneMission 深拷贝任务中的引用字段, 防止调用方修改缓存快照
+func cloneMission(m Mission) Mission {
+	m.Reward = m.Reward.Clone()
+	m.Requirements = condition.Clone(m.Requirements)
+	return m
+}
+
+// cachedEnabledMissions 返回全部已启用任务的深拷贝列表
+func cachedEnabledMissions(tx *gorm.DB) ([]Mission, error) {
+	snap, err := loadEnabledMissions(tx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Mission, len(snap.enabled))
+	for i, m := range snap.enabled {
+		out[i] = cloneMission(m)
+	}
+	return out, nil
+}
+
+// cachedEnabledMissionByCode 按代码获取已启用任务的深拷贝
+func cachedEnabledMissionByCode(tx *gorm.DB, code string) (Mission, bool, error) {
+	snap, err := loadEnabledMissions(tx)
+	if err != nil {
+		return Mission{}, false, err
+	}
+	m, ok := snap.byCode[code]
+	if !ok {
+		return Mission{}, false, nil
+	}
+	return cloneMission(m), true, nil
+}
 
 func init() {
 	reward.RegisterBizType(BizReward, "任务奖励")
@@ -206,11 +267,6 @@ type MissionsData struct {
 	Claimable int         `json:"claimable"` // 可以领取的任务数
 }
 
-// statKey 一个任务的进度对应的统计
-type statKey struct {
-	scope, period, metric string
-}
-
 // claimKey 一条领取记录
 type claimKey struct {
 	missionID uint64
@@ -221,8 +277,8 @@ type claimKey struct {
 func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 	tx := db.DB(ctx)
 	now := time.Now()
-	var missions []Mission
-	if err := tx.Where("is_enabled").Order("sort_order, id").Find(&missions).Error; err != nil {
+	missions, err := cachedEnabledMissions(tx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -235,14 +291,20 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 		return nil, err
 	}
 	bundles := make([]reward.Bundle, len(missions))
+	reqGroups := make([][]condition.Condition, len(missions))
 	for i := range missions {
 		bundles[i] = missions[i].Reward
+		reqGroups[i] = missions[i].Requirements
 	}
 	lines, err := reward.Lines(tx, bundles...)
 	if err != nil {
 		return nil, err
 	}
 	decimals, err := queryDecimals(tx, missions)
+	if err != nil {
+		return nil, err
+	}
+	evalTx, err := condition.Prepare(tx, userID, reqGroups...)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +321,7 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 		if group == nil {
 			continue
 		}
-		requirements, err := condition.Evaluate(tx, userID, m.Requirements)
+		requirements, err := condition.Evaluate(evalTx, userID, m.Requirements)
 		if err != nil {
 			return nil, err
 		}
@@ -273,7 +335,7 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 			Name:         m.Name,
 			Description:  m.Description,
 			Cycle:        m.Cycle,
-			Progress:     progress[statKey{m.Scope, period, m.Metric}],
+			Progress:     progress[stats.StatKey{Scope: m.Scope, Period: period, Metric: m.Metric}],
 			Target:       m.Target,
 			Reward:       lines[i],
 			Requirements: requirements,
@@ -293,25 +355,15 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 }
 
 // queryProgress 一次查出用户在每个任务当前周期的指标值, 没有记录的为 0
-func queryProgress(tx *gorm.DB, userID uint64, missions []Mission, now time.Time) (map[statKey]int64, error) {
-	progress := map[statKey]int64{}
+func queryProgress(tx *gorm.DB, userID uint64, missions []Mission, now time.Time) (map[stats.StatKey]int64, error) {
 	if len(missions) == 0 {
-		return progress, nil
+		return map[stats.StatKey]int64{}, nil
 	}
-	keys := make([][]any, len(missions))
+	keys := make([]stats.StatKey, len(missions))
 	for i, m := range missions {
-		keys[i] = []any{m.Scope, Period(m.Cycle, now), m.Metric}
+		keys[i] = stats.StatKey{Scope: m.Scope, Period: Period(m.Cycle, now), Metric: m.Metric}
 	}
-	var rows []stats.Stat
-	if err := tx.Select("scope, period, metric, value").
-		Where("user_id = ? AND (scope, period, metric) IN ?", userID, keys).
-		Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		progress[statKey{row.Scope, row.Period, row.Metric}] = row.Value
-	}
-	return progress, nil
+	return stats.GetBatch(tx, userID, keys)
 }
 
 // queryDecimals 净收益任务用到的货币的小数位, 没有这类任务时不查库
@@ -326,12 +378,14 @@ func queryDecimals(tx *gorm.DB, missions []Mission) (map[string]int16, error) {
 	if len(codes) == 0 {
 		return decimals, nil
 	}
-	var currencies []wallet.Currency
-	if err := tx.Select("code, decimals").Where("code IN ?", codes).Find(&currencies).Error; err != nil {
+	currencies, err := wallet.CachedCurrencyMap(tx)
+	if err != nil {
 		return nil, err
 	}
-	for _, c := range currencies {
-		decimals[c.Code] = c.Decimals
+	for _, code := range codes {
+		if c, ok := currencies[code]; ok {
+			decimals[code] = c.Decimals
+		}
 	}
 	return decimals, nil
 }
@@ -389,12 +443,12 @@ func claimFailureError(err error) error {
 func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		var m Mission
-		if err := tx.Where("code = ? AND is_enabled", code).First(&m).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fault.NotFound(MissionNotFound)
-			}
+		m, ok, err := cachedEnabledMissionByCode(tx, code)
+		if err != nil {
 			return err
+		}
+		if !ok {
+			return fault.NotFound(MissionNotFound)
 		}
 		period := Period(m.Cycle, time.Now())
 		unmet, err := condition.FirstUnmet(tx, userID, m.Requirements)
@@ -472,8 +526,8 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 	}
 
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		var missions []Mission
-		if err := tx.Where("is_enabled").Order("sort_order, id").Find(&missions).Error; err != nil {
+		missions, err := cachedEnabledMissions(tx)
+		if err != nil {
 			return err
 		}
 		if len(missions) == 0 {
@@ -493,25 +547,39 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			period  string
 			bundle  reward.Bundle
 		}
-		eligible := make([]eligibleMission, 0, len(missions))
-		rawBundles := make([]reward.Bundle, 0, len(missions))
+		candidates := make([]eligibleMission, 0, len(missions))
+		reqGroups := make([][]condition.Condition, 0, len(missions))
 		for _, m := range missions {
 			period := Period(m.Cycle, now)
 			if claimed[claimKey{m.ID, period}] {
 				continue
 			}
-			if progress[statKey{m.Scope, period, m.Metric}] < m.Target {
+			if progress[stats.StatKey{Scope: m.Scope, Period: period, Metric: m.Metric}] < m.Target {
 				continue
 			}
-			unmet, err := condition.FirstUnmet(tx, userID, m.Requirements)
+			candidates = append(candidates, eligibleMission{mission: m, period: period})
+			reqGroups = append(reqGroups, m.Requirements)
+		}
+		if len(candidates) == 0 {
+			return fault.Conflict(NoClaimableMission)
+		}
+		evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+		if err != nil {
+			return err
+		}
+
+		eligible := make([]eligibleMission, 0, len(candidates))
+		rawBundles := make([]reward.Bundle, 0, len(candidates))
+		for _, c := range candidates {
+			unmet, err := condition.FirstUnmet(evalTx, userID, c.mission.Requirements)
 			if err != nil {
 				return err
 			}
 			if unmet != nil {
 				continue
 			}
-			eligible = append(eligible, eligibleMission{mission: m, period: period})
-			rawBundles = append(rawBundles, m.Reward)
+			eligible = append(eligible, c)
+			rawBundles = append(rawBundles, c.mission.Reward)
 		}
 		if len(eligible) == 0 {
 			return fault.Conflict(NoClaimableMission)

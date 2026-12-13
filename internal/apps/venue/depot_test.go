@@ -380,3 +380,33 @@ func TestSimulateDeterministicAcrossGOMAXPROCS(t *testing.T) {
 		}
 	}
 }
+
+func TestLineupItemLookupAndCryptoGenerate(t *testing.T) {
+	l := benchmarkLineup()
+	if got := l.Tier(0).Item(1); got == nil || got.SellPrice != 120 {
+		t.Fatalf("Tier(0).Item(1) = %+v, want SellPrice=120", got)
+	}
+	if got := l.Item(7); got == nil || got.SellPrice != 36000 {
+		t.Fatalf("Lineup.Item(7) fallback = %+v, want SellPrice=36000", got)
+	}
+	if got := l.Item(9999); got != nil {
+		t.Fatalf("Lineup.Item(9999) = %+v, want nil", got)
+	}
+
+	// 使用独立 ChaCha8 CSPRNG 生成多个货仓, 验证所有藏品都能在生成器预加载表中 O(1) 命中且无越界重叠
+	randN := loot.NewCryptoRand().Int64N
+	for range 20 {
+		depot, err := l.Tier(0).withRand(randN).Generate(BasisPoints)
+		if err != nil {
+			t.Fatalf("Generate failed: %v", err)
+		}
+		if len(depot.Pieces) == 0 || depot.Value <= 0 {
+			t.Fatalf("unexpected depot: %+v", depot)
+		}
+		for _, p := range depot.Pieces {
+			if l.Tier(0).Item(p.ItemID) == nil {
+				t.Fatalf("generated piece item %d missing from Generator.Item", p.ItemID)
+			}
+		}
+	}
+}

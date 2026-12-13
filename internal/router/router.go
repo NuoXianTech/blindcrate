@@ -26,9 +26,7 @@ package router
 
 import (
 	"context"
-	"fmt"
 	"log"
-	"strconv"
 
 	_ "github.com/NuoXianTech/blindcrate/docs"
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
@@ -77,14 +75,16 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue/venueadmin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet/walletadmin"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/captcha"
 	"github.com/NuoXianTech/blindcrate/internal/config"
+	"github.com/NuoXianTech/blindcrate/internal/db"
+	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
 	"github.com/NuoXianTech/blindcrate/internal/storage"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
 	"github.com/gin-contrib/sessions"
-	"github.com/gin-contrib/sessions/redis"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -92,6 +92,7 @@ import (
 )
 
 func Serve() {
+	defer logger.Sync()
 	defer otel_trace.Shutdown(context.Background())
 
 	// 运行模式
@@ -117,14 +118,10 @@ func Serve() {
 		r.HEAD(prefix+"/*key", storage.LocalHandler(dir))
 	}
 
-	// Session
-	sessionStore, err := redis.NewStoreWithDB(
-		config.Config.Redis.MinIdleConn,
-		"tcp",
-		fmt.Sprintf("%s:%d", config.Config.Redis.Host, config.Config.Redis.Port),
-		config.Config.Redis.Username,
-		config.Config.Redis.Password,
-		strconv.Itoa(config.Config.Redis.DB),
+	// Session, 复用全局 db.Redis 连接池并挂在 otelgin 之后以便纳入链路追踪
+	sessionStore, err := newRedisSessionStore(
+		db.Redis,
+		auth.SessionKeyPrefix,
 		[]byte(config.Config.App.SessionSecret),
 	)
 	if err != nil {
@@ -139,10 +136,13 @@ func Serve() {
 			Secure:   config.Config.App.SessionSecure, // 若用 HTTPS 可以设 true
 		},
 	)
-	r.Use(sessions.Sessions(config.Config.App.SessionCookieName, sessionStore))
 
-	// 补充中间件
-	r.Use(otelgin.Middleware(config.Config.App.AppName), loggerMiddleware())
+	// 中间件: otelgin 需在 session 之前, 确保会话读写携带请求 Trace Context
+	r.Use(
+		otelgin.Middleware(config.Config.App.AppName),
+		loggerMiddleware(),
+		sessions.Sessions(config.Config.App.SessionCookieName, sessionStore),
+	)
 
 	apiGroup := r.Group(config.Config.App.APIPrefix, noStoreMiddleware())
 	{
@@ -157,6 +157,9 @@ func Serve() {
 		userRoutes(apiV1Router.Group("", auth.LoginRequired()))
 		adminRoutes(apiV1Router.Group("/admin", auth.LoginRequired(), admin.LoginAdminRequired()))
 	}
+
+	// 启动跨实例配置缓存失效订阅
+	cache.Start()
 
 	// WebSocket 推送
 	if err := ws.Start(); err != nil {
