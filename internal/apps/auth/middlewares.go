@@ -38,17 +38,6 @@ import (
 	"gorm.io/gorm"
 )
 
-type loginRequiredAuditLog struct {
-	UserID     uint64 `json:"user_id"`
-	Username   string `json:"username"`
-	ClientIP   string `json:"client_ip"`
-	Method     string `json:"method"`
-	Path       string `json:"path"`
-	RequestURI string `json:"request_uri"`
-	UserAgent  string `json:"user_agent"`
-	Referer    string `json:"referer"`
-}
-
 // LoginRequired 登录校验中间件, 每次请求都从数据库重新加载用户, 已停用或封禁中的用户直接拒绝
 func LoginRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {

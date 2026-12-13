@@ -26,29 +26,28 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
-// LogForAudit 把已登录用户的这次访问(IP、路径、UA 等)写入应用日志, 便于事后排查
+// LogForAudit 把已登录用户的这次访问(IP、路径、UA 等)以结构化字段写入应用日志, 便于事后排查
 func LogForAudit(ctx context.Context, user *User, c *gin.Context) {
-	auditLog := loginRequiredAuditLog{
-		UserID:     user.ID,
-		Username:   user.Username,
-		ClientIP:   c.ClientIP(),
-		Method:     c.Request.Method,
-		Path:       c.Request.URL.Path,
-		RequestURI: c.Request.RequestURI,
-		UserAgent:  c.Request.UserAgent(),
-		Referer:    c.Request.Referer(),
+	if !logger.Enabled(zapcore.InfoLevel) {
+		return
 	}
-	auditJSON, err := json.Marshal(auditLog)
-	if err != nil {
-		logger.ErrorF(ctx, "[LoginRequiredAudit] marshal failed: %v", err)
-		logger.InfoF(ctx, "[LoginRequiredAudit] %s %d %s", c.ClientIP(), user.ID, user.Username)
-	} else {
-		logger.InfoF(ctx, "[LoginRequiredAudit] %s", auditJSON)
-	}
+	logger.Info(
+		ctx,
+		"[LoginRequiredAudit]",
+		zap.Uint64("user_id", user.ID),
+		zap.String("username", user.Username),
+		zap.String("client_ip", c.ClientIP()),
+		zap.String("method", c.Request.Method),
+		zap.String("path", c.Request.URL.Path),
+		zap.String("request_uri", c.Request.RequestURI),
+		zap.String("user_agent", c.Request.UserAgent()),
+		zap.String("referer", c.Request.Referer()),
+	)
 }

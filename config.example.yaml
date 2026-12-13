@@ -26,10 +26,11 @@ database:
   database: "blindcrate"
   ssl_mode: "disable"
   time_zone: "UTC"
-  max_idle_conn: 10
+  max_idle_conn: 50
   max_open_conn: 100
   conn_max_lifetime: 3600
-  log_level: "info"  # silent, error, warn, info
+  conn_max_idle_time: 300
+  log_level: "warn"  # silent, error, warn, info
   slow_threshold: 200ms
   ignore_record_not_found_error: false
 

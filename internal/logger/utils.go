@@ -31,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"go.opentelemetry.io/otel/trace"
@@ -39,13 +40,18 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
+const (
+	logBufferSize          = 256 * 1024
+	logBufferFlushInterval = time.Second
+)
+
 var (
 	logWriter         zapcore.WriteSyncer
 	initLogWriterOnce sync.Once
 	initLogWriterErr  error
 )
 
-// GetLogWriter 获取日志输出写入器
+// GetLogWriter 获取带内存缓冲的日志输出写入器, 避免高频日志逐条同步阻塞系统调用
 func GetLogWriter() (zapcore.WriteSyncer, error) {
 	initLogWriterOnce.Do(func() {
 		logWriter, initLogWriterErr = initWriter()
@@ -57,6 +63,7 @@ func GetLogWriter() (zapcore.WriteSyncer, error) {
 func initWriter() (zapcore.WriteSyncer, error) {
 	logConfig := config.Config.Log
 
+	var ws zapcore.WriteSyncer
 	if logConfig.Output == "file" {
 		// 初始化日志目录
 		logPath := logConfig.FilePath
@@ -73,11 +80,16 @@ func initWriter() (zapcore.WriteSyncer, error) {
 			MaxAge:     logConfig.MaxAge,
 			Compress:   logConfig.Compress,
 		}
-
-		return zapcore.AddSync(logOutput), nil
+		ws = zapcore.AddSync(logOutput)
+	} else {
+		ws = zapcore.AddSync(os.Stdout)
 	}
 
-	return zapcore.AddSync(os.Stdout), nil
+	return &zapcore.BufferedWriteSyncer{
+		WS:            ws,
+		Size:          logBufferSize,
+		FlushInterval: logBufferFlushInterval,
+	}, nil
 }
 
 // getEncoder 获取日志编码器

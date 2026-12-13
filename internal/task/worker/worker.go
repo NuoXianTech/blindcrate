@@ -26,9 +26,12 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/config"
+	"github.com/NuoXianTech/blindcrate/internal/db"
+	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
 	"github.com/NuoXianTech/blindcrate/internal/task"
 	"github.com/hibiken/asynq"
@@ -38,10 +41,15 @@ import (
 //
 // 可以运行多个实例; 收到退出信号后最多等 3 分钟让正在处理的任务完成, 没完成的任务会重新入队。
 func StartWorker() error {
+	defer logger.Sync()
 	defer otel_trace.Shutdown(context.Background())
 
-	asynqServer := asynq.NewServer(
-		task.RedisOpt,
+	if db.Redis == nil {
+		return errors.New("worker: redis is disabled")
+	}
+
+	asynqServer := asynq.NewServerFromRedisClient(
+		db.Redis,
 		asynq.Config{
 			Concurrency:     config.Config.Worker.Concurrency,
 			ShutdownTimeout: 3 * time.Minute,

@@ -42,34 +42,102 @@ func init() {
 		log.Fatalf("[Logger] get log writer err: %v\n", err)
 	}
 
+	level := getLogLevel()
+	logger = newLogger(logWriter, getEncoder(), level)
+}
+
+// newLogger 创建带 OTel 关联的日志器; 经由 InfoF/Info -> logf/logWithFields -> writeLog 3 层转发后调用 otelzap
+func newLogger(writer zapcore.WriteSyncer, encoder zapcore.Encoder, level zapcore.Level) *otelzap.Logger {
 	zapLogger := zap.New(
-		zapcore.NewCore(getEncoder(), logWriter, getLogLevel()),
+		zapcore.NewCore(encoder, writer, level),
 		zap.AddCaller(),
-		zap.AddCallerSkip(1),
+		zap.AddCallerSkip(3),
 	)
-	logger = otelzap.New(
+	return otelzap.New(
 		zapLogger,
-		otelzap.WithMinLevel(zapLogger.Level()),
+		otelzap.WithMinLevel(otelMinLevel(level)),
 	)
-	logger.Level()
+}
+
+// otelMinLevel 仅对 Warn 及以上日志附加 OTel Span Event, 避免高频 Info/Debug 日志撑爆链路 Span
+func otelMinLevel(level zapcore.Level) zapcore.Level {
+	if level < zapcore.WarnLevel {
+		return zapcore.WarnLevel
+	}
+	return level
+}
+
+// Enabled 判断当前日志级别是否启用, 调用方可在高开销参数拼装前提前短路
+func Enabled(level zapcore.Level) bool {
+	return logger.Core().Enabled(level)
+}
+
+// Sync 刷新日志缓冲区, 进程退出前通过 defer 调用
+func Sync() {
+	_ = logger.Sync()
+}
+
+// logf 统一的格式化日志入口, 先判级别再执行 fmt.Sprintf 和 Trace 字段提取
+func logf(ctx context.Context, level zapcore.Level, format string, args ...interface{}) {
+	if !logger.Core().Enabled(level) {
+		return
+	}
+	writeLog(ctx, level, fmt.Sprintf(format, args...), getTraceIDFields(ctx))
+}
+
+// logWithFields 统一的结构化字段日志入口, 避免调用方手动 json.Marshal 或 fmt.Sprintf
+func logWithFields(ctx context.Context, level zapcore.Level, msg string, fields ...zap.Field) {
+	if !logger.Core().Enabled(level) {
+		return
+	}
+	traceFields := getTraceIDFields(ctx)
+	allFields := make([]zap.Field, 0, len(traceFields)+len(fields))
+	allFields = append(allFields, traceFields...)
+	allFields = append(allFields, fields...)
+	writeLog(ctx, level, msg, allFields)
+}
+
+func writeLog(ctx context.Context, level zapcore.Level, msg string, fields []zap.Field) {
+	switch level {
+	case zapcore.DebugLevel:
+		logger.DebugContext(ctx, msg, fields...)
+	case zapcore.InfoLevel:
+		logger.InfoContext(ctx, msg, fields...)
+	case zapcore.WarnLevel:
+		logger.WarnContext(ctx, msg, fields...)
+	case zapcore.ErrorLevel:
+		logger.ErrorContext(ctx, msg, fields...)
+	}
+}
+
+func Debug(ctx context.Context, msg string, fields ...zap.Field) {
+	logWithFields(ctx, zapcore.DebugLevel, msg, fields...)
+}
+
+func Info(ctx context.Context, msg string, fields ...zap.Field) {
+	logWithFields(ctx, zapcore.InfoLevel, msg, fields...)
+}
+
+func Warn(ctx context.Context, msg string, fields ...zap.Field) {
+	logWithFields(ctx, zapcore.WarnLevel, msg, fields...)
+}
+
+func Error(ctx context.Context, msg string, fields ...zap.Field) {
+	logWithFields(ctx, zapcore.ErrorLevel, msg, fields...)
 }
 
 func DebugF(ctx context.Context, format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
-	logger.Ctx(ctx).Debug(msg, getTraceIDFields(ctx)...)
+	logf(ctx, zapcore.DebugLevel, format, args...)
 }
 
 func InfoF(ctx context.Context, format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
-	logger.Ctx(ctx).Info(msg, getTraceIDFields(ctx)...)
+	logf(ctx, zapcore.InfoLevel, format, args...)
 }
 
 func WarnF(ctx context.Context, format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
-	logger.Ctx(ctx).Warn(msg, getTraceIDFields(ctx)...)
+	logf(ctx, zapcore.WarnLevel, format, args...)
 }
 
 func ErrorF(ctx context.Context, format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
-	logger.Ctx(ctx).Error(msg, getTraceIDFields(ctx)...)
+	logf(ctx, zapcore.ErrorLevel, format, args...)
 }

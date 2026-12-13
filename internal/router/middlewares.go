@@ -30,55 +30,48 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 func loggerMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// 初始化 Trace
-		ctx, span := otel_trace.Start(c.Request.Context(), "LoggerMiddleware")
-		defer span.End()
-
-		// 开始计时
 		start := time.Now()
-
-		// 记录请求路径和 Query
-		path := c.Request.URL.Path
-		raw := c.Request.URL.RawQuery
-		if raw != "" {
-			path = path + "?" + raw
-		}
+		rawPath := c.Request.URL.Path
 
 		// 执行请求
 		c.Next()
 
-		// 停止计时
-		end := time.Now()
-		latency := end.Sub(start)
+		ctx := c.Request.Context()
+		status := c.Writer.Status()
 
-		// 打印日志
-		if !isProbePath(c.Request.URL.Path) {
-			logger.InfoF(
+		// 打印结构化请求日志, 跳过探针路径和未启用的日志级别
+		if !isProbePath(rawPath) && logger.Enabled(zapcore.InfoLevel) {
+			end := time.Now()
+			path := rawPath
+			if raw := c.Request.URL.RawQuery; raw != "" {
+				path = rawPath + "?" + raw
+			}
+			logger.Info(
 				ctx,
-				"[LoggerMiddleware] %s %s\nStartTime: %s\nEndTime: %s\nLatency: %d\nClientIP: %s\nResponse: %d %d",
-				c.Request.Method,
-				path,
-				start.Format(time.RFC3339),
-				end.Format(time.RFC3339),
-				latency.Milliseconds(),
-				c.ClientIP(),
-				c.Writer.Status(),
-				c.Writer.Size(),
+				"[LoggerMiddleware]",
+				zap.String("method", c.Request.Method),
+				zap.String("path", path),
+				zap.Time("start_time", start),
+				zap.Time("end_time", end),
+				zap.Int64("latency_ms", end.Sub(start).Milliseconds()),
+				zap.String("client_ip", c.ClientIP()),
+				zap.Int("status", status),
+				zap.Int("size", c.Writer.Size()),
 			)
 		}
 
-		// 设置 Span 状态
-		if c.Writer.Status() >= 400 {
-			span := trace.SpanFromContext(ctx)
-			span.SetStatus(codes.Error, strconv.Itoa(c.Writer.Status()))
+		// 直接在 otelgin 建立的根 Span 上标记错误状态, 避免额外创建子 Span
+		if status >= 400 {
+			trace.SpanFromContext(ctx).SetStatus(codes.Error, strconv.Itoa(status))
 		}
 	}
 }

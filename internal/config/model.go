@@ -67,6 +67,7 @@ type databaseConfig struct {
 	MaxIdleConn               int           `mapstructure:"max_idle_conn"`
 	MaxOpenConn               int           `mapstructure:"max_open_conn"`
 	ConnMaxLifetime           int           `mapstructure:"conn_max_lifetime"`
+	ConnMaxIdleTime           int           `mapstructure:"conn_max_idle_time"`
 	LogLevel                  string        `mapstructure:"log_level"`
 	SlowThreshold             time.Duration `mapstructure:"slow_threshold"`
 	IgnoreRecordNotFoundError bool          `mapstructure:"ignore_record_not_found_error"`

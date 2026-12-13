@@ -39,6 +39,9 @@ import (
 // 但重试中和重试耗尽被归档的任务仍占用 taskID, 此时投递也直接返回 nil, 所以 taskID 需要区分每一次定时, 不要复用。
 // 到期的任务可能晚于预期执行, 也可能在状态已经推进后才执行, 处理函数需要先检查状态是否仍是设置定时器时的状态。
 func EnqueueOnce(ctx context.Context, t *asynq.Task, taskID string, opts ...asynq.Option) error {
+	if AsynqClient == nil {
+		return errors.New("schedule: asynq client is not initialized")
+	}
 	_, err := AsynqClient.EnqueueContext(ctx, t, append(slices.Clip(opts), asynq.TaskID(taskID))...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) {
 		return nil
@@ -50,6 +53,9 @@ func EnqueueOnce(ctx context.Context, t *asynq.Task, taskID string, opts ...asyn
 //
 // queue 为投递时的队列, 未指定队列时为 task.QueueDefault; 正在执行的任务无法删除, 返回错误。
 func Cancel(queue, taskID string) error {
+	if inspector == nil {
+		return errors.New("schedule: asynq inspector is not initialized")
+	}
 	err := inspector.DeleteTask(queue, taskID)
 	if errors.Is(err, asynq.ErrTaskNotFound) || errors.Is(err, asynq.ErrQueueNotFound) {
 		return nil

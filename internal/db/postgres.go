@@ -65,6 +65,7 @@ func init() {
 	db, err = gorm.Open(
 		postgres.Open(dsn),
 		&gorm.Config{
+			SkipDefaultTransaction:                   true,
 			DisableForeignKeyConstraintWhenMigrating: true,
 			Logger: &gormZapLogger{
 				logLevel:                  parseLogLevel(dbConfig.LogLevel),
@@ -81,6 +82,7 @@ func init() {
 	if err = db.Use(
 		tracing.NewPlugin(
 			tracing.WithoutMetrics(),
+			tracing.WithoutQueryVariables(),
 			tracing.WithAttributes(
 				attribute.String("db.instance", dbConfig.Database),
 				attribute.String("db.ip", dbConfig.Host),
@@ -102,6 +104,9 @@ func init() {
 	sqlDB.SetMaxIdleConns(dbConfig.MaxIdleConn)
 	sqlDB.SetMaxOpenConns(dbConfig.MaxOpenConn)
 	sqlDB.SetConnMaxLifetime(time.Duration(dbConfig.ConnMaxLifetime) * time.Second)
+	if dbConfig.ConnMaxIdleTime > 0 {
+		sqlDB.SetConnMaxIdleTime(time.Duration(dbConfig.ConnMaxIdleTime) * time.Second)
+	}
 }
 
 func DB(ctx context.Context) *gorm.DB {

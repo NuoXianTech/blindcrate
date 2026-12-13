@@ -26,12 +26,14 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/config"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/task"
 	"github.com/hibiken/asynq"
@@ -57,18 +59,27 @@ func init() {
 		log.Fatalf("[Scheduler] load location %q failed: %v\n", config.Config.Schedule.TimeZone, err)
 	}
 	Location = location
-	AsynqClient = asynq.NewClient(task.RedisOpt)
-	inspector = asynq.NewInspector(task.RedisOpt)
+
+	// 复用全局 db.Redis 连接池, 避免每个进程额外维护多套 PoolSize=100 的独立连接池
+	if db.Redis != nil {
+		AsynqClient = asynq.NewClientFromRedisClient(db.Redis)
+		inspector = asynq.NewInspectorFromRedisClient(db.Redis)
+	}
 }
 
 // StartScheduler 启动定时任务调度, 按 cron 把任务投递到队列, 阻塞到收到退出信号为止
 //
 // 只能运行一个实例, 多个实例会重复投递同一个定时任务。
 func StartScheduler() error {
+	defer logger.Sync()
+	if db.Redis == nil {
+		return errors.New("scheduler: redis is disabled")
+	}
+
 	var err error
 	schedulerOnce.Do(func() {
-		scheduler = asynq.NewScheduler(
-			task.RedisOpt,
+		scheduler = asynq.NewSchedulerFromRedisClient(
+			db.Redis,
 			&asynq.SchedulerOpts{
 				Location: Location,
 				// asynq 投递失败时不打日志, 这里补上, 避免定时任务漏跑没人发现
