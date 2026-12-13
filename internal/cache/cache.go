@@ -222,16 +222,16 @@ type keyedItem[V any] struct {
 
 // KeyedStore 面向按主键索引的轻量级进程内缓存(如鉴权用户缓存), 带容量上限、单键失效与版本号防旧值回填
 type KeyedStore[K comparable, V any] struct {
-	namespace  string
-	ttl        time.Duration
-	maxSize    int
-	formatKey  func(K) string
-	parseKey   func(string) (K, bool)
-	mu         sync.RWMutex
-	items      map[K]keyedItem[V]
-	keyGens    map[K]uint64
-	globalGen  uint64
-	group      singleflight.Group
+	namespace string
+	ttl       time.Duration
+	maxSize   int
+	formatKey func(K) string
+	parseKey  func(string) (K, bool)
+	mu        sync.RWMutex
+	items     map[K]keyedItem[V]
+	keyGens   map[K]uint64
+	globalGen uint64
+	group     singleflight.Group
 }
 
 // NewKeyed 创建一个按键索引的有界进程内缓存并注册整表与单键失效回调
@@ -329,6 +329,7 @@ func (s *KeyedStore[K, V]) DeleteLocal(key K) {
 	s.mu.Lock()
 	s.keyGens[key]++
 	delete(s.items, key)
+
 	// 限制 keyGens 映射长期累积, 超过容量上限两倍时随全局版本号重置
 	if len(s.keyGens) > s.maxSize*2 {
 		s.globalGen++
