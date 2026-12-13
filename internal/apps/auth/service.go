@@ -317,7 +317,7 @@ func RevokeUserSessions(ctx context.Context, userID uint64, keepSessionID string
 		if sessionID == keepSessionID {
 			continue
 		}
-		pipe.Del(ctx, sessionKeyPrefix+sessionID)
+		pipe.Del(ctx, SessionKeyPrefix+sessionID)
 		pipe.SRem(ctx, key, sessionID)
 	}
 	_, err = pipe.Exec(ctx)
@@ -328,7 +328,7 @@ func RevokeUserSessions(ctx context.Context, userID uint64, keepSessionID string
 func IsSessionActive(ctx context.Context, userID uint64, sessionID string) (bool, error) {
 	pipe := db.Redis.Pipeline()
 	tracked := pipe.SIsMember(ctx, userSessionsKey(userID), sessionID)
-	exists := pipe.Exists(ctx, sessionKeyPrefix+sessionID)
+	exists := pipe.Exists(ctx, SessionKeyPrefix+sessionID)
 	if _, err := pipe.Exec(ctx); err != nil {
 		return false, err
 	}
