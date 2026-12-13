@@ -203,6 +203,11 @@ type AdminView struct {
 
 // view 以 viewerID 的视角查看, 不是这局的真人玩家时返回 nil
 func (st *state) view(viewerID uint64, items []DepotItem, uses []Use) *AuctionView {
+	return st.playerView(viewerID, st.publicView(items, uses), uses)
+}
+
+// playerView 把预构建好的 PublicView 与 viewerID 的私有状态拼成玩家视角, 广播给多名真人时可复用同一份 PublicView
+func (st *state) playerView(viewerID uint64, pub PublicView, uses []Use) *AuctionView {
 	var self *Player
 	entry := []reward.Line{}
 	for i := range st.players {
@@ -220,7 +225,7 @@ func (st *state) view(viewerID uint64, items []DepotItem, uses []Use) *AuctionVi
 	submitted := st.submitted[self.Seat]
 	fee, _ := splitEntry(self.EntryCost, st.auction.Venue.BidCurrency)
 	view := &AuctionView{
-		PublicView: st.publicView(items, uses),
+		PublicView: pub,
 		Self: SelfView{
 			Seat:       self.Seat,
 			IsPractice: self.IsPractice,
@@ -453,20 +458,42 @@ func lotUses(uses []Use, lotNo int32) []Use {
 }
 
 // loadDetails 读出展示用的全部藏品、用掉的道具、出价记录、提示、热度变动和入场代价的名称
-func (st *state) loadDetails(tx *gorm.DB) ([]DepotItem, []Use, error) {
-	items, err := loadItems(tx, st.match.ID, 0)
-	if err != nil {
-		return nil, nil, err
+//
+// preloadedItems 非 nil 时直接复用(藏品开局后不可变); 禁用道具或无主持人时跳过无意义的空表查询,
+// 出价阶段同步从已加载的 st.bids 推导本轮已出价座位, 避免 loadState 重复查表。
+func (st *state) loadDetails(tx *gorm.DB, preloadedItems []DepotItem) ([]DepotItem, []Use, error) {
+	var (
+		items []DepotItem
+		uses  []Use
+		err   error
+	)
+	if preloadedItems != nil {
+		items = preloadedItems
+	} else {
+		if items, err = loadItems(tx, st.match.ID, 0); err != nil {
+			return nil, nil, err
+		}
 	}
-	uses, err := loadUses(tx, st.match.ID)
-	if err != nil {
-		return nil, nil, err
+	if st.auction.Venue.Consumables.MaxPerMatch(st.kind()) > 0 {
+		if uses, err = loadUses(tx, st.match.ID); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := tx.Where("match_id = ?", st.match.ID).Order("round, seat").Find(&st.bids).Error; err != nil {
 		return nil, nil, err
 	}
-	if st.hints, st.hypes, err = loadHost(tx, st.match.ID); err != nil {
-		return nil, nil, err
+	if st.match.Phase == PhaseBidding {
+		clear(st.submitted)
+		for _, b := range st.bids {
+			if b.Round == st.match.Round {
+				st.submitted[b.Seat] = true
+			}
+		}
+	}
+	if st.auction.Host != "" {
+		if st.hints, st.hypes, err = loadHost(tx, st.match.ID); err != nil {
+			return nil, nil, err
+		}
 	}
 	rests := make([]reward.Bundle, len(st.players))
 	for i, p := range st.players {
@@ -480,6 +507,11 @@ func (st *state) loadDetails(tx *gorm.DB) ([]DepotItem, []Use, error) {
 
 // queryState 读出一局暗拍的状态、藏品和用掉的道具, 对局不存在或不是暗拍时返回 match.MatchNotFound
 func queryState(ctx context.Context, matchID uint64) (*state, []DepotItem, []Use, error) {
+	return queryStateWithItems(ctx, matchID, nil)
+}
+
+// queryStateWithItems 同 queryState, preloadedItems 非 nil 时跳过对不可变表 auction_depot_items 的重复查询
+func queryStateWithItems(ctx context.Context, matchID uint64, preloadedItems []DepotItem) (*state, []DepotItem, []Use, error) {
 	tx := db.DB(ctx)
 	var m match.Match
 	if err := m.Exact(tx, matchID); err != nil {
@@ -488,14 +520,14 @@ func queryState(ctx context.Context, matchID uint64) (*state, []DepotItem, []Use
 		}
 		return nil, nil, nil, err
 	}
-	st, err := loadState(tx, &m)
+	st, err := loadStateCore(tx, &m, false)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, nil, fault.NotFound(match.MatchNotFound)
 	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	items, uses, err := st.loadDetails(tx)
+	items, uses, err := st.loadDetails(tx, preloadedItems)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -504,7 +536,12 @@ func queryState(ctx context.Context, matchID uint64) (*state, []DepotItem, []Use
 
 // QueryAuction 获取用户参与的一局暗拍, 对局不存在、不是暗拍或用户不是该局的真人玩家时返回 match.MatchNotFound
 func QueryAuction(ctx context.Context, userID, matchID uint64) (*AuctionView, error) {
-	st, items, uses, err := queryState(ctx, matchID)
+	return queryAuctionWithItems(ctx, userID, matchID, nil)
+}
+
+// queryAuctionWithItems 同 QueryAuction, 允许复用同一请求中已读取的不可变货仓藏品
+func queryAuctionWithItems(ctx context.Context, userID, matchID uint64, preloadedItems []DepotItem) (*AuctionView, error) {
+	st, items, uses, err := queryStateWithItems(ctx, matchID, preloadedItems)
 	if err != nil {
 		return nil, err
 	}
