@@ -219,12 +219,22 @@ func (d Drop) Bundle() reward.Bundle {
 
 // Draw 从可抽取的条目中按权重抽取一项, 数量在条目的范围内均匀随机; entries 不能为空, 见 QueryAvailable
 func Draw(entries []EntryDetail) Drop {
+	return drawWith(entries, entryWeights(entries), RandInt64N)
+}
+
+// entryWeights 提取条目的权重数组, 供多次连续抽取复用
+func entryWeights(entries []EntryDetail) []int64 {
 	weights := make([]int64, len(entries))
 	for i := range entries {
 		weights[i] = int64(entries[i].Weight)
 	}
-	entry := entries[PickIndex(weights)]
-	quantity := entry.MinQuantity + RandInt64N(entry.MaxQuantity-entry.MinQuantity+1)
+	return weights
+}
+
+// drawWith 使用预提取的权重和指定的随机源从条目中抽取一项
+func drawWith(entries []EntryDetail, weights []int64, randN func(int64) int64) Drop {
+	entry := entries[PickIndexWith(weights, randN)]
+	quantity := entry.MinQuantity + randN(entry.MaxQuantity-entry.MinQuantity+1)
 	return Drop{EntryID: entry.ID, ItemID: entry.ItemID, Currency: entry.Currency, Quantity: quantity}
 }
 
@@ -249,10 +259,12 @@ func Roll(tx *gorm.DB, code string, times int) (*RollResult, error) {
 		return nil, err
 	}
 
+	weights := entryWeights(entries)
+	randN := NewCryptoRand().Int64N
 	result := &RollResult{PoolID: pool.ID, Drops: make([]Drop, times)}
 	var bundle reward.Bundle
 	for i := range times {
-		result.Drops[i] = Draw(entries)
+		result.Drops[i] = drawWith(entries, weights, randN)
 		bundle.Add(result.Drops[i].Bundle())
 	}
 	if result.Bundle, err = bundle.Normalize(); err != nil {

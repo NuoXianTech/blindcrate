@@ -234,7 +234,7 @@ func (s *warehouse) closeRound() roundResult {
 		printsReady bool
 		cache       *roundAppraisalCache
 	)
-	if s.sim {
+	if s.lot.oddsModel != nil {
 		s.appraisalCache.count = 0
 		cache = &s.appraisalCache
 	}

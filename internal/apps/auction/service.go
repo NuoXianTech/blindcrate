@@ -478,7 +478,8 @@ func (vm *venueMode) newLots(tx *gorm.DB, matchID uint64) ([]Lot, []DepotItem, e
 	var rows []DepotItem
 	for i := range lots {
 		k := lineup.Pick()
-		depot, err := lineup.Tier(k).Generate(valueFactor)
+		tier := lineup.Tier(k)
+		depot, err := tier.Generate(valueFactor)
 		if err != nil {
 			return nil, nil, fmt.Errorf("auction: generate depot of venue %s failed: %w", v.Code, err)
 		}
@@ -499,18 +500,10 @@ func (vm *venueMode) newLots(tx *gorm.DB, matchID uint64) ([]Lot, []DepotItem, e
 			lots[i].FirstRound = 1
 		}
 
-		itemIDs := make([]uint64, len(depot.Pieces))
-		for j, piece := range depot.Pieces {
-			itemIDs[j] = piece.ItemID
-		}
-		items, err := item.Resolve(tx, itemIDs)
-		if err != nil {
-			return nil, nil, err
-		}
 		outlined := outlineRounds(len(depot.Pieces), &v.Auction, rand.Int64N)
 		scanOrder := scanOrders(depot.Pieces)
 		for j, piece := range depot.Pieces {
-			target := items[piece.ItemID]
+			target := tier.Item(piece.ItemID)
 			rows = append(rows, DepotItem{
 				MatchID:      matchID,
 				LotNo:        int32(i + 1),
@@ -707,16 +700,30 @@ func (st *state) warehouse() *warehouse {
 		if p.BidAt != nil {
 			s.Seats[i].BidAt = *p.BidAt
 		}
-		if p.UserID == 0 {
-			s.Seats[i].Decide = func(obs Observation, rng *rand.Rand) (Decision, error) {
-				return bot.Decide[Observation, Decision](&p.Persona, obs, rng)
-			}
-		}
 	}
 	return s
 }
 
-// lotSpec 当前拍品开拍时就确定的信息和已经公开的提示; 扫出的轮廓和提示只有人机决策时用, 没有人机时不读
+// prepareBots 为所有机器座位预编译一次强类型决策器, 避免逐轮推进时反复 JSON 编解码参数; 编译失败时保留为决策错误由调用方记日志降级
+func (st *state) prepareBots(s *warehouse) {
+	for i := range st.players {
+		p := &st.players[i]
+		if p.UserID != 0 || s.Seats[i].Decide != nil {
+			continue
+		}
+		decide, err := bot.Prepare[Observation, Decision](&p.Persona)
+		if err != nil {
+			prepErr := err
+			s.Seats[i].Decide = func(Observation, *rand.Rand) (Decision, error) {
+				return Decision{}, prepErr
+			}
+			continue
+		}
+		s.Seats[i].Decide = decide
+	}
+}
+
+// lotSpec 当前拍品开拍时就确定的信息和已经公开的提示; 扫出的轮廓、提示和估值模型只有人机决策时用, 没有人机时不读
 func (st *state) lotSpec(tx *gorm.DB) (lotSpec, error) {
 	lot := st.lot
 	spec := lotSpec{Rule: st.rule(), Grid: lot.Grid, Odds: lot.Odds, LotsLeft: st.auction.LotCount - lot.LotNo}
@@ -724,6 +731,7 @@ func (st *state) lotSpec(tx *gorm.DB) (lotSpec, error) {
 		spec.Future += expectedValue(l.Odds)
 	}
 	if slices.ContainsFunc(st.players, func(p Player) bool { return p.UserID == 0 }) {
+		spec.oddsModel = newOddsModel(lot.Odds)
 		items, err := loadItems(tx, st.match.ID, lot.LotNo)
 		if err != nil {
 			return lotSpec{}, err
@@ -762,6 +770,7 @@ func (st *state) resolveRound(tx *gorm.DB, waited bool) (*match.Phase, error) {
 // 玩家可以离开去排下一局。没有真人可以出价的轮次(只有人机并列的加轮、真人的剩余资金都不够起拍价)不等待超时, 直接结束下一轮。
 // waited 为本轮是否等待过真人出价: 是时人机的出价时间见 botBidAt; 否则没有真人可比, 为现在。
 func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, error) {
+	st.prepareBots(s)
 	a, lot := &st.auction, st.lot
 	rule := st.rule()
 	match.AfterCommit(tx, func(ctx context.Context) { pushViews(ctx, st.match.ID) })

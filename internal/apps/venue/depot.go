@@ -147,47 +147,83 @@ type Generator struct {
 	plan     *depotPlan
 }
 
-// NewGenerator 读取货仓规则引用的掉落池和物品, 使用 crypto/rand 抽取
+// NewGenerator 读取货仓规则引用的掉落池和物品, 使用 crypto/rand 播种的 ChaCha8 CSPRNG 抽取
 //
 // 掉落池不存在、已停用、没有可抽取的条目, 有货币条目或不是藏品的物品时返回 *InvalidError。
 func NewGenerator(tx *gorm.DB, rule DepotRule, bidCurrency string) (*Generator, error) {
-	g := &Generator{rule: rule, currency: bidCurrency, slots: make([]slotPool, len(rule.Slots)), randN: loot.RandInt64N}
-	var itemIDs []uint64
-	for i, slot := range rule.Slots {
-		_, entries, err := loot.QueryAvailable(tx, slot.Pool)
-		if err != nil {
-			switch err.Error() {
-			case loot.PoolNotFound, loot.PoolDisabled, loot.PoolEmpty:
-				return nil, invalid(SlotPoolInvalid, i+1, err.Error())
-			}
-			return nil, err
-		}
-		weights := make([]int64, len(entries))
-		for j, entry := range entries {
-			if entry.ItemID == 0 {
-				return nil, invalid(SlotPoolInvalid, i+1, SlotPoolHasMoney)
-			}
-			weights[j] = int64(entry.Weight)
-			itemIDs = append(itemIDs, entry.ItemID)
-		}
-		g.slots[i] = slotPool{slot: slot, entries: entries, weights: weights}
-	}
-	items, err := item.Resolve(tx, itemIDs)
+	gens, _, err := newGenerators(tx, []DepotRule{rule}, bidCurrency, loot.NewCryptoRand().Int64N)
 	if err != nil {
 		return nil, err
 	}
+	return gens[0], nil
+}
+
+// newGenerators 批量加载多套货仓规则引用的掉落池和物品: 相同掉落池代码去重只查一次, 全部物品合并做一次 item.Resolve
+func newGenerators(tx *gorm.DB, rules []DepotRule, bidCurrency string, randN func(int64) int64) ([]*Generator, map[uint64]*item.Item, error) {
+	type cachedPool struct {
+		entries []loot.EntryDetail
+		weights []int64
+	}
+	poolCache := make(map[string]cachedPool)
+	gens := make([]*Generator, len(rules))
+	itemSet := make(map[uint64]struct{})
+	var itemIDs []uint64
+
+	for r, rule := range rules {
+		g := &Generator{rule: rule, currency: bidCurrency, slots: make([]slotPool, len(rule.Slots)), randN: randN}
+		for i, slot := range rule.Slots {
+			cp, ok := poolCache[slot.Pool]
+			if !ok {
+				_, entries, err := loot.QueryAvailable(tx, slot.Pool)
+				if err != nil {
+					switch err.Error() {
+					case loot.PoolNotFound, loot.PoolDisabled, loot.PoolEmpty:
+						return nil, nil, invalid(SlotPoolInvalid, i+1, err.Error())
+					}
+					return nil, nil, err
+				}
+				weights := make([]int64, len(entries))
+				for j, entry := range entries {
+					if entry.ItemID == 0 {
+						return nil, nil, invalid(SlotPoolInvalid, i+1, SlotPoolHasMoney)
+					}
+					weights[j] = int64(entry.Weight)
+					if _, seen := itemSet[entry.ItemID]; !seen {
+						itemSet[entry.ItemID] = struct{}{}
+						itemIDs = append(itemIDs, entry.ItemID)
+					}
+				}
+				cp = cachedPool{entries: entries, weights: weights}
+				poolCache[slot.Pool] = cp
+			}
+			g.slots[i] = slotPool{slot: slot, entries: cp.entries, weights: cp.weights}
+		}
+		gens[r] = g
+	}
+
+	items, err := item.Resolve(tx, itemIDs)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// 货仓只抽藏品, 道具等其他类别只能通过奖励和商城获得
-	for i, sp := range g.slots {
-		for _, entry := range sp.entries {
-			if target := items[entry.ItemID]; target.Category != item.CategoryCollectible {
-				return nil, invalid(SlotNotCollectible, i+1, target.Name)
+	for _, g := range gens {
+		for i, sp := range g.slots {
+			for _, entry := range sp.entries {
+				if target := items[entry.ItemID]; target.Category != item.CategoryCollectible {
+					return nil, nil, invalid(SlotNotCollectible, i+1, target.Name)
+				}
 			}
 		}
+		g.items = items
+		g.plan = g.compile()
 	}
-	g.items = items
-	g.plan = g.compile()
-	return g, nil
+	return gens, items, nil
+}
+
+// Item 返回生成器已预加载的物品元数据, 供开局组装拍品时复用, 避免重复调用 item.Resolve
+func (g *Generator) Item(id uint64) *item.Item {
+	return g.items[id]
 }
 
 // compile 把当前规则、档位和物品预编译成只读计划, 不修改 g
@@ -935,26 +971,49 @@ type Lineup struct {
 	min, max int32
 	tiers    []*Generator
 	weights  []int64
+	items    map[uint64]*item.Item
 	picker   weightedPicker
 	randN    func(n int64) int64
 }
 
-// NewLineup 读取各档次引用的掉落池和物品, 使用 crypto/rand 抽取; 错误同 NewGenerator
+// NewLineup 读取各档次引用的掉落池和物品, 使用 crypto/rand 播种的 ChaCha8 CSPRNG 抽取; 错误同 NewGenerator
 func NewLineup(tx *gorm.DB, v *Venue) (*Lineup, error) {
-	l := &Lineup{randN: loot.RandInt64N}
-	l.min, l.max = v.Lots.Min, v.Lots.Max
-	for _, t := range v.Lots.Tiers {
-		g, err := NewGenerator(tx, t.Depot, v.BidCurrency)
-		if err != nil {
-			return nil, err
-		}
-		l.tiers = append(l.tiers, g)
-		l.weights = append(l.weights, int64(t.Weight))
+	randN := loot.NewCryptoRand().Int64N
+	rules := make([]DepotRule, len(v.Lots.Tiers))
+	weights := make([]int64, len(v.Lots.Tiers))
+	for i, t := range v.Lots.Tiers {
+		rules[i] = t.Depot
+		weights[i] = int64(t.Weight)
+	}
+	gens, items, err := newGenerators(tx, rules, v.BidCurrency, randN)
+	if err != nil {
+		return nil, err
+	}
+	l := &Lineup{
+		min:     v.Lots.Min,
+		max:     v.Lots.Max,
+		tiers:   gens,
+		weights: weights,
+		items:   items,
+		randN:   randN,
 	}
 	if len(l.weights) > 0 {
 		l.picker = newWeightedPicker(l.weights)
 	}
 	return l, nil
+}
+
+// Item 返回已预加载的物品元数据, 优先查汇总表, 手动构造时回退查各档次生成器
+func (l *Lineup) Item(id uint64) *item.Item {
+	if l.items != nil {
+		return l.items[id]
+	}
+	for _, g := range l.tiers {
+		if target := g.items[id]; target != nil {
+			return target
+		}
+	}
+	return nil
 }
 
 // compile 把各档次和档次权重预编译成只读模拟计划
