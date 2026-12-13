@@ -62,6 +62,8 @@ const (
 const (
 	// maxPlayers 每局最多的玩家数
 	maxPlayers = 16
+	// popScanLimit 单次组局 Lua 脚本最多扫描的队首候选人数, 防止高并发堆积时在单线程 Redis 内全表扫描
+	popScanLimit = 128
 	// timeoutGrace 阶段到期超过这个时间仍在进行中时, 巡检重新投递超时任务
 	timeoutGrace = 10 * time.Second
 	// sweepBatch 每次巡检最多重新投递的超时任务数

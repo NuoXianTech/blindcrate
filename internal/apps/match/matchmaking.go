@@ -106,77 +106,130 @@ return 0
 // 放宽后能凑满时取凑满的一批, 否则取不放宽、放宽时挑出的人中人多的一批。没有来源的人不受限制, 来源见 queueOrigin。
 //
 // KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃玩法集合;
-// ARGV[1] 每局最多的真人数, ARGV[2] 开局至少需要的真人数, ARGV[3] 加入时间不晚于它的人可以补位(为空表示不补位), ARGV[4] 玩法。
+// ARGV[1] 每局最多的真人数, ARGV[2] 开局至少需要的真人数, ARGV[3] 加入时间不晚于它的人可以补位(为空表示不补位),
+// ARGV[4] 玩法, ARGV[5] 候选扫描窗口上限(默认 128, 单人玩法固定只扫队首 1 人)。
 // 返回 {用户 ID, 加入时间, 入队时的上一局 ID, 来源快照, ...}。回队使用取出时的来源, 不依赖处理期间可能被清理的全局哈希。
-var popScript = redis.NewScript(`
+const popScriptSource = `
 local count = tonumber(ARGV[1])
 local least = tonumber(ARGV[2])
-local members = redis.call('ZRANGE', KEYS[1], 0, -1, 'WITHSCORES')
+local scanLimit = tonumber(ARGV[5]) or 128
+if count <= 1 then
+	scanLimit = 1
+elseif scanLimit < count then
+	scanLimit = count
+end
+local members = redis.call('ZRANGE', KEYS[1], 0, scanLimit - 1, 'WITHSCORES')
 if #members == 0 then
 	redis.call('SREM', KEYS[4], ARGV[4])
 	return {}
 end
 
 local origins = {}
+local rawOrigins = {}
 local function origin(member)
-	if origins[member] == nil then
+	local o = origins[member]
+	if o == nil then
 		local raw = redis.call('HGET', KEYS[3], member)
-		origins[member] = raw and cjson.decode(raw) or {}
-	end
-	return origins[member]
-end
-local function same(a, b)
-	return type(a) == 'string' and a ~= '' and a == b
-end
-local function contains(list, value)
-	if type(list) ~= 'table' then
-		return false
-	end
-	for _, v in ipairs(list) do
-		if v == value then
-			return true
+		if raw and raw ~= '' then
+			rawOrigins[member] = raw
+			local decoded = cjson.decode(raw)
+			if type(decoded) == 'table' then
+				o = decoded
+			else
+				o = {}
+			end
+			if type(o.recent) == 'table' and #o.recent > 0 then
+				local set = {}
+				for _, r in ipairs(o.recent) do
+					set[r] = true
+				end
+				o._recent = set
+			end
+		else
+			rawOrigins[member] = '{}'
+			o = {}
 		end
+		origins[member] = o
 	end
-	return false
+	return o
 end
-local function conflicts(a, b, strict)
-	local oa, ob = origin(a), origin(b)
-	if same(oa.ip, ob.ip) or same(oa.device, ob.device) then
-		return true
-	end
-	return strict and (contains(oa.recent, b) or contains(ob.recent, a))
-end
--- 按加入顺序挑人, 和已挑中的人都不冲突时挑中, 返回在 members 中的下标; 最早加入的人总会被挑中
+
+-- 按加入顺序挑人, 用哈希集合做 O(1) 冲突判定; 最早加入的人总会被挑中
 local function pick(strict)
 	local picked = {}
+	local pickedIDs = {}
+	local usedIP = {}
+	local usedDevice = {}
+	local blockedRecent = nil
+	if strict then
+		blockedRecent = {}
+	end
 	for i = 1, #members, 2 do
-		local ok = true
-		for _, j in ipairs(picked) do
-			if conflicts(members[i], members[j], strict) then
-				ok = false
-				break
+		local m = members[i]
+		local o = origin(m)
+		local conflict = false
+		if type(o.ip) == 'string' and o.ip ~= '' and usedIP[o.ip] then
+			conflict = true
+		elseif type(o.device) == 'string' and o.device ~= '' and usedDevice[o.device] then
+			conflict = true
+		elseif strict then
+			if blockedRecent[m] then
+				conflict = true
+			elseif o._recent then
+				for k = 1, #pickedIDs do
+					if o._recent[pickedIDs[k]] then
+						conflict = true
+						break
+					end
+				end
 			end
 		end
-		if ok then
+		if not conflict then
 			picked[#picked + 1] = i
 			if #picked == count then
 				break
+			end
+			pickedIDs[#pickedIDs + 1] = m
+			if type(o.ip) == 'string' and o.ip ~= '' then
+				usedIP[o.ip] = true
+			end
+			if type(o.device) == 'string' and o.device ~= '' then
+				usedDevice[o.device] = true
+			end
+			if strict and type(o.recent) == 'table' then
+				for _, r in ipairs(o.recent) do
+					blockedRecent[r] = true
+				end
 			end
 		end
 	end
 	return picked
 end
+
 local function take(picked)
 	local popped = {}
+	local zremArgs = {}
 	for _, i in ipairs(picked) do
-		redis.call('ZREM', KEYS[1], members[i])
-		if redis.call('HGET', KEYS[2], members[i]) == ARGV[4] then
-			redis.call('HDEL', KEYS[2], members[i])
-		end
-		popped[#popped + 1] = members[i]
+		local m = members[i]
+		zremArgs[#zremArgs + 1] = m
+		local o = origin(m)
+		popped[#popped + 1] = m
 		popped[#popped + 1] = members[i + 1]
-		popped[#popped + 1] = origin(members[i]).match_id or '0'
-		popped[#popped + 1] = cjson.encode(origin(members[i]))
+		popped[#popped + 1] = o.match_id or '0'
+		popped[#popped + 1] = rawOrigins[m]
+	end
+	if #zremArgs > 0 then
+		redis.call('ZREM', KEYS[1], unpack(zremArgs))
+		local modes = redis.call('HMGET', KEYS[2], unpack(zremArgs))
+		local hdelArgs = {}
+		for idx = 1, #zremArgs do
+			if modes[idx] == ARGV[4] then
+				hdelArgs[#hdelArgs + 1] = zremArgs[idx]
+			end
+		end
+		if #hdelArgs > 0 then
+			redis.call('HDEL', KEYS[2], unpack(hdelArgs))
+		end
 	end
 	if redis.call('ZCARD', KEYS[1]) == 0 then
 		redis.call('SREM', KEYS[4], ARGV[4])
@@ -207,7 +260,9 @@ if #best >= least then
 	return take(best)
 end
 return {}
-`)
+`
+
+var popScript = redis.NewScript(popScriptSource)
 
 // forgetScript 删除已不在任何队列中的用户的来源, 处理完取出的一批人后调用; 放回队列和已重新加入的人保留
 //
@@ -382,6 +437,16 @@ func Leave(ctx context.Context, userID uint64) error {
 	return leaveQueue(ctx, userID, nil)
 }
 
+// leaveModeQueue 在已知用户所在队列 modeCode 时执行原子退队脚本, 返回是否实际移出队列
+func leaveModeQueue(ctx context.Context, userID uint64, modeCode string, previous *uint64) (bool, error) {
+	args := []interface{}{userID, modeCode}
+	if previous != nil {
+		args = append(args, strconv.FormatUint(*previous, 10))
+	}
+	left, err := leaveScript.Run(ctx, db.Redis, queueKeys(modeCode), args...).Int()
+	return left == 1, err
+}
+
 // previous 非空时仅清理同一次匹配版本的队列, 不撤销玩家后来主动发起的新匹配。
 func leaveQueue(ctx context.Context, userID uint64, previous *uint64) error {
 	modeCode, err := db.Redis.HGet(ctx, queueUsersKey, strconv.FormatUint(userID, 10)).Result()
@@ -391,18 +456,71 @@ func leaveQueue(ctx context.Context, userID uint64, previous *uint64) error {
 	if err != nil {
 		return err
 	}
-	args := []interface{}{userID, modeCode}
-	if previous != nil {
-		args = append(args, strconv.FormatUint(*previous, 10))
-	}
-	left, err := leaveScript.Run(ctx, db.Redis, queueKeys(modeCode), args...).Int()
+	left, err := leaveModeQueue(ctx, userID, modeCode, previous)
 	if err != nil {
 		return err
 	}
-	if left == 1 {
+	if left {
 		pushQueueCount(ctx, modeCode)
 	}
 	return nil
+}
+
+// staleQueueEntry 成功开局后仍残留在队列中的同版本入队记录
+type staleQueueEntry struct {
+	UserID   uint64
+	ModeCode string
+	MatchID  uint64
+}
+
+// collectStaleQueues 从 HMGET 返回值中筛选出仍挂在任意队列上的已入座玩家
+func collectStaleQueues(admitted []queuedUser, modes []interface{}) []staleQueueEntry {
+	var stale []staleQueueEntry
+	for i, user := range admitted {
+		if i >= len(modes) {
+			break
+		}
+		modeCode, ok := modes[i].(string)
+		if ok && modeCode != "" {
+			stale = append(stale, staleQueueEntry{UserID: user.UserID, ModeCode: modeCode, MatchID: user.MatchID})
+		}
+	}
+	return stale
+}
+
+// clearMatchedQueues 在建局事务提交后批量检查并清理同版本的残留队列, 避免持 Postgres 咨询锁跨多次 Redis 网络调用
+func clearMatchedQueues(ctx context.Context, admitted []queuedUser) {
+	if len(admitted) == 0 {
+		return
+	}
+	fields := make([]string, len(admitted))
+	for i, user := range admitted {
+		fields[i] = strconv.FormatUint(user.UserID, 10)
+	}
+	modes, err := db.Redis.HMGet(ctx, queueUsersKey, fields...).Result()
+	if err != nil {
+		logger.ErrorF(ctx, "[Match] inspect stale queues for matched users failed: %v", err)
+		return
+	}
+	stale := collectStaleQueues(admitted, modes)
+	if len(stale) == 0 {
+		return
+	}
+	var affected []string
+	for _, entry := range stale {
+		prev := entry.MatchID
+		left, err := leaveModeQueue(ctx, entry.UserID, entry.ModeCode, &prev)
+		if err != nil {
+			logger.ErrorF(ctx, "[Match] clear stale queue %s of user %d failed: %v", entry.ModeCode, entry.UserID, err)
+			continue
+		}
+		if left && !slices.Contains(affected, entry.ModeCode) {
+			affected = append(affected, entry.ModeCode)
+		}
+	}
+	for _, modeCode := range affected {
+		pushQueueCount(ctx, modeCode)
+	}
 }
 
 // QueryMatchmakingStatus 获取用户的匹配状态
@@ -415,15 +533,25 @@ func QueryMatchmakingStatus(ctx context.Context, userID uint64) (*MatchmakingSta
 	case err != nil:
 		return nil, err
 	default:
-		score, err := db.Redis.ZScore(ctx, queueKeyPrefix+modeCode, member).Result()
+		queueKey := queueKeyPrefix + modeCode
+		pipe := db.Redis.Pipeline()
+		scoreCmd := pipe.ZScore(ctx, queueKey, member)
+		cardCmd := pipe.ZCard(ctx, queueKey)
+		_, err := pipe.Exec(ctx)
 		if err != nil && !errors.Is(err, redis.Nil) {
 			return nil, err
 		}
-		if err == nil {
-			status.Queue = &QueueStatus{Mode: modeCode, JoinedAt: time.UnixMilli(int64(score))}
-			if status.Queue.Count, err = db.Redis.ZCard(ctx, queueKeyPrefix+modeCode).Result(); err != nil {
-				return nil, err
+		score, scoreErr := scoreCmd.Result()
+		if scoreErr != nil && !errors.Is(scoreErr, redis.Nil) {
+			return nil, scoreErr
+		}
+		if scoreErr == nil {
+			count, cardErr := cardCmd.Result()
+			if cardErr != nil {
+				return nil, cardErr
 			}
+			status.Queue = &QueueStatus{Mode: modeCode, JoinedAt: time.UnixMilli(int64(score)), Count: count}
+
 			// 玩法已不存在时队列会在巡检时清空, 这里只是少了开局人数
 			if mode, err := lookupMode(ctx, modeCode); err == nil {
 				status.Queue.Capacity = mode.MaxHumans()
@@ -467,7 +595,7 @@ func form(ctx context.Context, modeCode string) (bool, error) {
 		if fillsWithBots(mode) {
 			cutoff = strconv.FormatInt(time.Now().Add(-mode.BotFillAfter()).UnixMilli(), 10)
 		}
-		popped, err := popScript.Run(ctx, db.Redis, keys, count, mode.MinHumans(), cutoff, modeCode).StringSlice()
+		popped, err := popScript.Run(ctx, db.Redis, keys, count, mode.MinHumans(), cutoff, modeCode, popScanLimit).StringSlice()
 		if err != nil {
 			return changed, err
 		}
@@ -787,12 +915,6 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 		if err := tx.Where("match_id = ?", m.ID).Order("seat").Find(&players).Error; err != nil {
 			return err
 		}
-		// pop 到取得用户锁之间可能有重复请求重新入队; 成功开局后清理同版本的残留队列。
-		for _, user := range admitted {
-			if err := leaveQueue(ctx, user.UserID, &user.MatchID); err != nil {
-				return err
-			}
-		}
 		result.Match, result.Players, result.Hooks = m, players, hooks
 		return nil
 	})
@@ -802,6 +924,9 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 	if err != nil {
 		return nil, err
 	}
+
+	// pop 到取得用户锁之间可能有重复请求重新入队; 事务提交释放锁后再批量清理同版本残留队列, 不跨锁执行 Redis 网络调用。
+	clearMatchedQueues(ctx, admitted)
 	return result, nil
 }
 
