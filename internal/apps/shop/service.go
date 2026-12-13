@@ -462,11 +462,21 @@ func checkLimits(tx *gorm.DB, userID uint64, it *Item, quantity int64, at time.T
 			return &RejectedError{Reason: SeasonRequired}
 		}
 	}
-	for _, lp := range limitPeriods(it, at, current) {
-		bought, err := stats.Get(tx, userID, stats.ScopeAll, lp.Period, Metric(it.Code))
-		if err != nil {
-			return err
-		}
+	periods := limitPeriods(it, at, current)
+	if len(periods) == 0 {
+		return nil
+	}
+	metric := Metric(it.Code)
+	keys := make([]stats.StatKey, len(periods))
+	for i, lp := range periods {
+		keys[i] = stats.StatKey{Scope: stats.ScopeAll, Period: lp.Period, Metric: metric}
+	}
+	boughtMap, err := stats.GetBatch(tx, userID, keys)
+	if err != nil {
+		return err
+	}
+	for i, lp := range periods {
+		bought := boughtMap[keys[i]]
 		if bought+quantity > lp.Limit {
 			return &RejectedError{Reason: fmt.Sprintf(LimitReached, lp.Label, lp.Limit, bought)}
 		}
@@ -600,8 +610,10 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 	}
 
 	bundles := make([]reward.Bundle, 0, len(items)*3)
-	for _, it := range items {
+	reqGroups := make([][]condition.Condition, len(items))
+	for i, it := range items {
 		bundles = append(bundles, it.Goods, it.Price, it.OriginalPrice)
+		reqGroups[i] = it.Requirements
 	}
 	lines, err := reward.Lines(tx, bundles...)
 	if err != nil {
@@ -619,10 +631,14 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 	if err != nil {
 		return nil, err
 	}
+	evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+	if err != nil {
+		return nil, err
+	}
 
 	for i := range items {
 		it := &items[i]
-		progress, err := condition.Evaluate(tx, userID, it.Requirements)
+		progress, err := condition.Evaluate(evalTx, userID, it.Requirements)
 		if err != nil {
 			return nil, err
 		}

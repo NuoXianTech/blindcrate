@@ -603,26 +603,57 @@ func (c ProfitCap) Reached() bool {
 
 // PveProfitCaps 用户在 at 当天的人机每日收益上限: 全局的上限和这张地图的上限, 按地图的出价货币计算; 为 0 的上限不限制, 不返回
 func PveProfitCaps(tx *gorm.DB, userID uint64, v *Venue, at time.Time) ([]ProfitCap, error) {
-	economySettings, err := settings.Economy.Get(tx.Statement.Context)
+	batch, err := pveProfitCapsBatch(tx, userID, []Venue{*v}, at)
 	if err != nil {
 		return nil, err
 	}
-	limits := []ProfitCap{
-		{Scope: stats.ScopeMode(ModePve), Limit: int64(economySettings.PveDailyProfitCap)},
-		{Scope: stats.ScopeVenueMode(v.Code, ModePve), Limit: v.Pve.DailyProfitCap},
+	return batch[0], nil
+}
+
+// pveProfitCapsBatch 一次批量查询多张地图在 at 当天的人机每日收益上限, 避免列表接口按地图逐条查统计
+func pveProfitCapsBatch(tx *gorm.DB, userID uint64, venues []Venue, at time.Time) ([][]ProfitCap, error) {
+	result := make([][]ProfitCap, len(venues))
+	if len(venues) == 0 {
+		return result, nil
 	}
-	day, metric := stats.PeriodDay(at), stats.MetricProfit(v.BidCurrency)
-	caps := make([]ProfitCap, 0, len(limits))
-	for _, c := range limits {
-		if c.Limit == 0 {
-			continue
-		}
-		if c.Profit, err = stats.Get(tx, userID, c.Scope, day, metric); err != nil {
-			return nil, err
-		}
-		caps = append(caps, c)
+	economySettings, err := settings.Economy.Get(db.TxContext(tx))
+	if err != nil {
+		return nil, err
 	}
-	return caps, nil
+	globalLimit := int64(economySettings.PveDailyProfitCap)
+	globalScope := stats.ScopeMode(ModePve)
+	day := stats.PeriodDay(at)
+
+	keys := make([]stats.StatKey, 0, len(venues)*2)
+	for i := range venues {
+		v := &venues[i]
+		metric := stats.MetricProfit(v.BidCurrency)
+		caps := make([]ProfitCap, 0, 2)
+		if globalLimit != 0 {
+			caps = append(caps, ProfitCap{Scope: globalScope, Limit: globalLimit})
+			keys = append(keys, stats.StatKey{Scope: globalScope, Period: day, Metric: metric})
+		}
+		if v.Pve.DailyProfitCap != 0 {
+			scope := stats.ScopeVenueMode(v.Code, ModePve)
+			caps = append(caps, ProfitCap{Scope: scope, Limit: v.Pve.DailyProfitCap})
+			keys = append(keys, stats.StatKey{Scope: scope, Period: day, Metric: metric})
+		}
+		result[i] = caps
+	}
+	if len(keys) == 0 {
+		return result, nil
+	}
+	profits, err := stats.GetBatch(tx, userID, keys)
+	if err != nil {
+		return nil, err
+	}
+	for i := range venues {
+		metric := stats.MetricProfit(venues[i].BidCurrency)
+		for j := range result[i] {
+			result[i][j].Profit = profits[stats.StatKey{Scope: result[i][j].Scope, Period: day, Metric: metric}]
+		}
+	}
+	return result, nil
 }
 
 // VenueView 玩家看到的地图
@@ -709,13 +740,28 @@ func QueryVenues(ctx context.Context, userID uint64) ([]VenueView, error) {
 	if err != nil {
 		return nil, err
 	}
+	views := make([]VenueView, len(venues))
+	if len(venues) == 0 {
+		return views, nil
+	}
 	costs, err := resolveCosts(tx, venues)
 	if err != nil {
 		return nil, err
 	}
-	views := make([]VenueView, len(venues))
+	reqGroups := make([][]condition.Condition, len(venues))
 	for i := range venues {
-		view, err := newView(tx, userID, &venues[i], costs)
+		reqGroups[i] = venues[i].Requirements
+	}
+	evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+	if err != nil {
+		return nil, err
+	}
+	capsBatch, err := pveProfitCapsBatch(tx, userID, venues, condition.Now(evalTx))
+	if err != nil {
+		return nil, err
+	}
+	for i := range venues {
+		view, err := newView(evalTx, userID, &venues[i], costs, capsBatch[i])
 		if err != nil {
 			return nil, err
 		}
@@ -738,7 +784,11 @@ func QueryVenue(ctx context.Context, userID uint64, code string) (*VenueDetail, 
 	if err != nil {
 		return nil, err
 	}
-	view, err := newView(tx, userID, v, costs)
+	caps, err := PveProfitCaps(tx, userID, v, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	view, err := newView(tx, userID, v, costs, caps)
 	if err != nil {
 		return nil, err
 	}
@@ -823,12 +873,8 @@ func resolveCosts(tx *gorm.DB, venues []Venue) (*costNames, error) {
 }
 
 // newView 生成玩家看到的地图
-func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames) (*VenueView, error) {
+func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []ProfitCap) (*VenueView, error) {
 	progress, err := condition.Evaluate(tx, userID, v.Requirements)
-	if err != nil {
-		return nil, err
-	}
-	caps, err := PveProfitCaps(tx, userID, v, time.Now())
 	if err != nil {
 		return nil, err
 	}

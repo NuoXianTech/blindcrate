@@ -93,9 +93,18 @@ func cloneUser(u User) *User {
 
 // loadUserByID 通过短 TTL 进程内缓存按主键加载用户, 返回独立副本避免调用方修改缓存状态
 func loadUserByID(ctx context.Context, userID uint64) (*User, error) {
+	return loadUser(ctx, nil, userID)
+}
+
+// CachedUser 通过短 TTL 进程内缓存加载用户副本, 处于 Bypass 上下文时沿用调用方事务 tx
+func CachedUser(tx *gorm.DB, userID uint64) (*User, error) {
+	return loadUser(db.TxContext(tx), tx, userID)
+}
+
+func loadUser(ctx context.Context, tx *gorm.DB, userID uint64) (*User, error) {
 	u, err := authUsersCache.Get(ctx, userID, func(loadCtx context.Context) (User, error) {
 		var row User
-		if err := db.DB(loadCtx).Where("id = ?", userID).First(&row).Error; err != nil {
+		if err := cache.LoaderDB(tx, loadCtx).Where("id = ?", userID).First(&row).Error; err != nil {
 			return User{}, err
 		}
 		return row, nil

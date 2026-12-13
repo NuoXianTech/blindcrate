@@ -360,9 +360,18 @@ func Expand(ctx context.Context, user *auth.User) error {
 		return nil
 	}
 
+	reqGroups := make([][]condition.Condition, len(pending))
+	for i, b := range pending {
+		reqGroups[i] = b.Requirements
+	}
+	evalTx, err := condition.Prepare(db.DB(ctx), user.ID, reqGroups...)
+	if err != nil {
+		return err
+	}
+
 	ready := make([]Broadcast, 0, len(pending))
 	for _, b := range pending {
-		unmet, err := condition.FirstUnmet(db.DB(ctx), user.ID, b.Requirements)
+		unmet, err := condition.FirstUnmet(evalTx, user.ID, b.Requirements)
 		if err != nil {
 			return err
 		}

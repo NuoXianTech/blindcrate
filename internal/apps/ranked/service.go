@@ -121,32 +121,54 @@ type View struct {
 	NextTier *Tier        `json:"next_tier"` // 下一个段位, 已是最高段位时为空
 }
 
-// Query 查询用户在 now 时所在赛季的段位分, 还没打过排位时为初始分
-func Query(tx *gorm.DB, userID uint64, now time.Time) (*View, error) {
-	cfg, err := settings.Ranked.Get(tx.Statement.Context)
+// ratingSnapshot 用户在某个时间点所在赛季的段位分原始数据
+type ratingSnapshot struct {
+	current *season.Season
+	rating  int32
+	peak    int32
+	matches int32
+}
+
+// loadRating 查询用户在 now 时所在赛季的段位分, 不加载段位列表
+func loadRating(tx *gorm.DB, userID uint64, now time.Time) (ratingSnapshot, error) {
+	cfg, err := settings.Ranked.Get(db.TxContext(tx))
 	if err != nil {
-		return nil, err
+		return ratingSnapshot{}, err
 	}
 	current, err := season.Current(tx, now)
 	if err != nil {
-		return nil, err
+		return ratingSnapshot{}, err
 	}
-	view := &View{}
-	if current != nil {
-		seasonView := season.NewView(current, now)
-		view.Season = &seasonView
-	}
+	snap := ratingSnapshot{current: current}
 	rating, err := find(tx, userID, seasonIDOf(current))
+	if err != nil {
+		return ratingSnapshot{}, err
+	}
+	if rating != nil {
+		snap.rating, snap.peak, snap.matches = rating.Rating, rating.Peak, rating.Matches
+		return snap, nil
+	}
+	if snap.rating, err = initialRating(tx, userID, current, int32(cfg.BaseRating)); err != nil {
+		return ratingSnapshot{}, err
+	}
+	snap.peak = snap.rating
+	return snap, nil
+}
+
+// Query 查询用户在 now 时所在赛季的段位分, 还没打过排位时为初始分
+func Query(tx *gorm.DB, userID uint64, now time.Time) (*View, error) {
+	snap, err := loadRating(tx, userID, now)
 	if err != nil {
 		return nil, err
 	}
-	if rating != nil {
-		view.Rating, view.Peak, view.Matches = rating.Rating, rating.Peak, rating.Matches
-	} else {
-		if view.Rating, err = initialRating(tx, userID, current, int32(cfg.BaseRating)); err != nil {
-			return nil, err
-		}
-		view.Peak = view.Rating
+	view := &View{
+		Rating:  snap.rating,
+		Peak:    snap.peak,
+		Matches: snap.matches,
+	}
+	if snap.current != nil {
+		seasonView := season.NewView(snap.current, now)
+		view.Season = &seasonView
 	}
 	tiers, err := QueryTiers(tx)
 	if err != nil {
@@ -276,17 +298,32 @@ func apply(rating, delta int32) int32 {
 	return max(0, rating+delta)
 }
 
+type (
+	ratingMemoKey struct{}
+	afkBanMemoKey struct{}
+)
+
+// currentRating 读取用户在当前条件求值上下文中的段位分, 同请求同用户只查询一次
+func currentRating(tx *gorm.DB, userID uint64) (int64, error) {
+	return condition.Memo(tx, userID, ratingMemoKey{}, func() (int64, error) {
+		snap, err := loadRating(tx, userID, condition.Now(tx))
+		if err != nil {
+			return 0, err
+		}
+		return int64(snap.rating), nil
+	})
+}
+
 // minRatingParams 段位分的参数
 type minRatingParams struct {
 	Rating int64 `json:"rating" label:"段位分" binding:"min=1,max=1000000"`
 }
 
 func checkMinRating(tx *gorm.DB, userID uint64, p *minRatingParams) (*condition.Progress, error) {
-	view, err := Query(tx, userID, time.Now())
+	current, err := currentRating(tx, userID)
 	if err != nil {
 		return nil, err
 	}
-	current := int64(view.Rating)
 	return &condition.Progress{
 		Met:     current >= p.Rating,
 		Current: current,
@@ -301,11 +338,10 @@ type maxRatingParams struct {
 }
 
 func checkMaxRating(tx *gorm.DB, userID uint64, p *maxRatingParams) (*condition.Progress, error) {
-	view, err := Query(tx, userID, time.Now())
+	current, err := currentRating(tx, userID)
 	if err != nil {
 		return nil, err
 	}
-	current := int64(view.Rating)
 	return &condition.Progress{
 		Met:     current <= p.Rating,
 		Current: current,
@@ -318,7 +354,9 @@ func checkMaxRating(tx *gorm.DB, userID uint64, p *maxRatingParams) (*condition.
 type noAfkBanParams struct{}
 
 func checkNoAfkBan(tx *gorm.DB, userID uint64, _ *noAfkBanParams) (*condition.Progress, error) {
-	remaining, err := afkBanRemaining(tx.Statement.Context, userID)
+	remaining, err := condition.Memo(tx, userID, afkBanMemoKey{}, func() (time.Duration, error) {
+		return afkBanRemaining(db.TxContext(tx), userID)
+	})
 	if err != nil {
 		return nil, err
 	}

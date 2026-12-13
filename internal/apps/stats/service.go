@@ -360,6 +360,13 @@ func Add(tx *gorm.DB, userID uint64, scopes []string, at time.Time, values Value
 	}).Create(&rows).Error
 }
 
+// StatKey 定位一条用户统计记录的三元组
+type StatKey struct {
+	Scope  string
+	Period string
+	Metric string
+}
+
 // Get 获取用户在某个统计范围和周期的一个指标, 没有记录时返回 0
 func Get(tx *gorm.DB, userID uint64, scope, period, metric string) (int64, error) {
 	var values []int64
@@ -372,6 +379,33 @@ func Get(tx *gorm.DB, userID uint64, scope, period, metric string) (int64, error
 		return 0, nil
 	}
 	return values[0], nil
+}
+
+// GetBatch 一次批量查询用户在多个 (scope, period, metric) 下的统计值, 自动去重, 没有记录的键在返回映射中为 0
+func GetBatch(tx *gorm.DB, userID uint64, keys []StatKey) (map[StatKey]int64, error) {
+	result := make(map[StatKey]int64, len(keys))
+	if len(keys) == 0 {
+		return result, nil
+	}
+	seen := make(map[StatKey]struct{}, len(keys))
+	tuples := make([][]any, 0, len(keys))
+	for _, k := range keys {
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		tuples = append(tuples, []any{k.Scope, k.Period, k.Metric})
+	}
+	var rows []Stat
+	if err := tx.Select("scope, period, metric, value").
+		Where("user_id = ? AND (scope, period, metric) IN ?", userID, tuples).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[StatKey{Scope: row.Scope, Period: row.Period, Metric: row.Metric}] = row.Value
+	}
+	return result, nil
 }
 
 // DayValues 一天的全部指标

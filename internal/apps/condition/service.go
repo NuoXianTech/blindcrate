@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
@@ -61,6 +62,7 @@ type definition struct {
 	schema      *params.Schema
 	group       bool // 参数中有一组条件, 即条件组; 条件组里不能再放条件组
 	check       func(tx *gorm.DB, userID uint64, decoded any) (*Progress, error)
+	prefetch    func(tx *gorm.DB, plan *PrefetchPlan, decoded any) error
 }
 
 var (
@@ -158,8 +160,27 @@ func validateOne(tx *gorm.DB, c *Condition) (string, error) {
 	return problem.Reason, nil
 }
 
+// needsAutoPrepare 单次 Evaluate 包含多个条件或条件组时自动批量预取, 避免单对象多条件 N+1 查询
+func needsAutoPrepare(conditions []Condition) bool {
+	if len(conditions) > 1 {
+		return true
+	}
+	if len(conditions) == 1 {
+		if def, ok := definitions[conditions[0].Type]; ok && def.group {
+			return true
+		}
+	}
+	return false
+}
+
 // Evaluate 检查用户对每个条件的达成情况, 按条件的顺序返回, 用于展示进度
 func Evaluate(tx *gorm.DB, userID uint64, conditions []Condition) ([]Progress, error) {
+	if tx != nil && evalContextFor(tx, userID) == nil && needsAutoPrepare(conditions) {
+		var err error
+		if tx, err = Prepare(tx, userID, conditions); err != nil {
+			return nil, err
+		}
+	}
 	result := make([]Progress, 0, len(conditions))
 	for i := range conditions {
 		progress, err := evaluateOne(tx, userID, &conditions[i])
@@ -173,6 +194,10 @@ func Evaluate(tx *gorm.DB, userID uint64, conditions []Condition) ([]Progress, e
 
 // FirstUnmet 返回第一个未满足的条件, 全部满足时返回 nil, 用于入场等需要拦截的地方
 func FirstUnmet(tx *gorm.DB, userID uint64, conditions []Condition) (*Progress, error) {
+	// 尚未绑定 EvalContext 时附加惰性上下文用于去重同请求记忆项, 保留短路特性不提前查后续未触发条件
+	if tx != nil && evalContextFor(tx, userID) == nil && len(conditions) > 1 {
+		tx = attachEvalContext(tx, newEvalContext(userID, time.Now()))
+	}
 	for i := range conditions {
 		progress, err := evaluateOne(tx, userID, &conditions[i])
 		if err != nil {
