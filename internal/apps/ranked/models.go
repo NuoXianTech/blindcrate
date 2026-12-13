@@ -32,13 +32,13 @@ import (
 
 // Rating 用户在一个赛季中的段位分, 第一次结算排位时创建
 type Rating struct {
-	UserID    uint64    `gorm:"primaryKey;autoIncrement:false" json:"user_id"`
-	SeasonID  uint64    `gorm:"primaryKey;autoIncrement:false;index:idx_ranked_ratings_board,priority:1" json:"season_id"` // 赛季之外为 0
-	Rating    int32     `gorm:"not null;index:idx_ranked_ratings_board,priority:2,sort:desc" json:"rating"`
+	UserID    uint64    `gorm:"primaryKey;autoIncrement:false;index:idx_ranked_ratings_board_rank,priority:4" json:"user_id"`
+	SeasonID  uint64    `gorm:"primaryKey;autoIncrement:false;index:idx_ranked_ratings_board_rank,priority:1" json:"season_id"` // 赛季之外为 0
+	Rating    int32     `gorm:"not null;index:idx_ranked_ratings_board_rank,priority:2,sort:desc" json:"rating"`
 	Peak      int32     `gorm:"not null" json:"peak"`              // 本赛季的最高分
 	Matches   int32     `gorm:"not null;default:0" json:"matches"` // 本赛季计分的排位局数
 	CreatedAt time.Time `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
-	UpdatedAt time.Time `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
+	UpdatedAt time.Time `gorm:"not null;default:now();autoUpdateTime;index:idx_ranked_ratings_board_rank,priority:3" json:"updated_at"`
 }
 
 // TableName 自定义表名

@@ -45,9 +45,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// joinScript 用户不在任何队列中时加入队列, 同时记录匹配版本和来源
+// queueKeys 返回操作某个玩法队列时传给 Lua 脚本的固定键组:
+// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃队列玩法集合。
+func queueKeys(modeCode string) []string {
+	return []string{queueKeyPrefix + modeCode, queueUsersKey, queueOriginsKey, queueModesKey}
+}
+
+// joinScript 用户不在任何队列中时加入队列, 同时记录匹配版本、来源与活跃玩法集合
 //
-// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源; ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 当前毫秒时间戳, ARGV[4] 来源。
+// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃玩法集合;
+// ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 当前毫秒时间戳, ARGV[4] 来源。
 // 返回 {0, 加入时间}: 新加入; {1, 加入时间}: 已在同一个队列中; {2, 玩法}: 已在其他队列中。
 var joinScript = redis.NewScript(`
 local current = redis.call('HGET', KEYS[2], ARGV[1])
@@ -55,10 +62,12 @@ if current then
 	if current ~= ARGV[2] then
 		return {2, current}
 	end
+	redis.call('SADD', KEYS[4], ARGV[2])
 	return {1, redis.call('ZSCORE', KEYS[1], ARGV[1])}
 end
 redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
 redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
+redis.call('SADD', KEYS[4], ARGV[2])
 if ARGV[4] == '' then
 	redis.call('HDEL', KEYS[3], ARGV[1])
 else
@@ -67,9 +76,10 @@ end
 return {0, ARGV[3]}
 `)
 
-// leaveScript 用户仍在这个队列中时移出
+// leaveScript 用户仍在这个队列中时移出, 队列清空时同步移出活跃玩法集合
 //
-// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源; ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 可选的匹配版本。
+// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃玩法集合;
+// ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 可选的匹配版本。
 var leaveScript = redis.NewScript(`
 if redis.call('HGET', KEYS[2], ARGV[1]) == ARGV[2] then
 	if ARGV[3] then
@@ -82,6 +92,9 @@ if redis.call('HGET', KEYS[2], ARGV[1]) == ARGV[2] then
 	redis.call('HDEL', KEYS[2], ARGV[1])
 	redis.call('HDEL', KEYS[3], ARGV[1])
 	redis.call('ZREM', KEYS[1], ARGV[1])
+	if redis.call('ZCARD', KEYS[1]) == 0 then
+		redis.call('SREM', KEYS[4], ARGV[2])
+	end
 	return 1
 end
 return 0
@@ -92,14 +105,15 @@ return 0
 // 同一 IP 或同一设备的人不同局; 最近一起打过的人优先不同局, 最早加入的人等到补位时间(不补位的玩法为立即)后放宽:
 // 放宽后能凑满时取凑满的一批, 否则取不放宽、放宽时挑出的人中人多的一批。没有来源的人不受限制, 来源见 queueOrigin。
 //
-// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源; ARGV[1] 每局最多的真人数, ARGV[2] 开局至少需要的真人数,
-// ARGV[3] 加入时间不晚于它的人可以补位, 为空表示不补位, ARGV[4] 玩法。
+// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃玩法集合;
+// ARGV[1] 每局最多的真人数, ARGV[2] 开局至少需要的真人数, ARGV[3] 加入时间不晚于它的人可以补位(为空表示不补位), ARGV[4] 玩法。
 // 返回 {用户 ID, 加入时间, 入队时的上一局 ID, 来源快照, ...}。回队使用取出时的来源, 不依赖处理期间可能被清理的全局哈希。
 var popScript = redis.NewScript(`
 local count = tonumber(ARGV[1])
 local least = tonumber(ARGV[2])
 local members = redis.call('ZRANGE', KEYS[1], 0, -1, 'WITHSCORES')
 if #members == 0 then
+	redis.call('SREM', KEYS[4], ARGV[4])
 	return {}
 end
 
@@ -164,6 +178,9 @@ local function take(picked)
 		popped[#popped + 1] = origin(members[i]).match_id or '0'
 		popped[#popped + 1] = cjson.encode(origin(members[i]))
 	end
+	if redis.call('ZCARD', KEYS[1]) == 0 then
+		redis.call('SREM', KEYS[4], ARGV[4])
+	end
 	return popped
 end
 
@@ -206,20 +223,26 @@ return 0
 
 // requeueScript 把取出后没能开局的用户按原来的加入时间放回队列, 已在其他队列中的用户跳过
 //
-// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源; ARGV[1] 玩法, 之后为 {用户 ID, 加入时间, 来源快照, ...}。
+// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃玩法集合;
+// ARGV[1] 玩法, 之后为 {用户 ID, 加入时间, 来源快照, ...}。
 var requeueScript = redis.NewScript(`
+local added = false
 for i = 2, #ARGV, 3 do
 	if redis.call('HSETNX', KEYS[2], ARGV[i], ARGV[1]) == 1 then
 		redis.call('ZADD', KEYS[1], ARGV[i + 1], ARGV[i])
 		redis.call('HSET', KEYS[3], ARGV[i], ARGV[i + 2])
+		added = true
 	end
+end
+if added then
+	redis.call('SADD', KEYS[4], ARGV[1])
 end
 return 0
 `)
 
-// dropScript 取出队列中的所有用户, 用于玩法已不存在的队列
+// dropScript 取出队列中的所有用户并移出活跃玩法集合, 用于玩法已不存在的队列
 //
-// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源; ARGV[1] 玩法。返回取出的用户 ID。
+// KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃玩法集合; ARGV[1] 玩法。返回取出的用户 ID。
 var dropScript = redis.NewScript(`
 local popped = redis.call('ZRANGE', KEYS[1], 0, -1)
 for _, member in ipairs(popped) do
@@ -229,6 +252,7 @@ for _, member in ipairs(popped) do
 		redis.call('HDEL', KEYS[3], member)
 	end
 end
+redis.call('SREM', KEYS[4], ARGV[1])
 return popped
 `)
 
@@ -294,17 +318,14 @@ func Join(ctx context.Context, userID uint64, modeCode string, from Origin) (*Ma
 	if err != nil {
 		return nil, err
 	}
-	previousMatchID, err := latestMatchID(db.DB(ctx), userID)
+	state, err := queryUserMatchState(db.DB(ctx), userID)
 	if err != nil {
 		return nil, err
 	}
-	matchID, err := activeMatchID(db.DB(ctx), userID)
-	if err != nil {
-		return nil, err
-	}
-	if matchID != 0 {
+	if state.Active != 0 {
 		return nil, fault.Conflict(InMatch)
 	}
+	previousMatchID := state.Latest
 	if checker, ok := mode.(JoinChecker); ok {
 		if err := checker.CheckJoin(ctx, userID); err != nil {
 			return nil, err
@@ -322,21 +343,17 @@ func Join(ctx context.Context, userID uint64, modeCode string, from Origin) (*Ma
 		if err := lockMatchUsers(tx, []uint64{userID}); err != nil {
 			return err
 		}
-		matchID, err := activeMatchID(tx, userID)
+		state, err := queryUserMatchState(tx, userID)
 		if err != nil {
 			return err
 		}
-		if matchID != 0 {
+		if state.Active != 0 {
 			return fault.Conflict(InMatch)
 		}
-		latest, err := latestMatchID(tx, userID)
-		if err != nil {
-			return err
-		}
-		if latest != previousMatchID {
+		if state.Latest != previousMatchID {
 			return fault.Conflict(MatchmakingFailed)
 		}
-		result, err = joinScript.Run(ctx, db.Redis, []string{queueKeyPrefix + modeCode, queueUsersKey, queueOriginsKey}, userID, modeCode, now, origin).Slice()
+		result, err = joinScript.Run(ctx, db.Redis, queueKeys(modeCode), userID, modeCode, now, origin).Slice()
 		return err
 	})
 	if err != nil {
@@ -378,7 +395,7 @@ func leaveQueue(ctx context.Context, userID uint64, previous *uint64) error {
 	if previous != nil {
 		args = append(args, strconv.FormatUint(*previous, 10))
 	}
-	left, err := leaveScript.Run(ctx, db.Redis, []string{queueKeyPrefix + modeCode, queueUsersKey, queueOriginsKey}, args...).Int()
+	left, err := leaveScript.Run(ctx, db.Redis, queueKeys(modeCode), args...).Int()
 	if err != nil {
 		return err
 	}
@@ -443,7 +460,7 @@ func form(ctx context.Context, modeCode string) (bool, error) {
 		return false, err
 	}
 	count := mode.MaxHumans()
-	keys := []string{queueKeyPrefix + modeCode, queueUsersKey, queueOriginsKey}
+	keys := queueKeys(modeCode)
 	changed := false
 	for {
 		cutoff := ""
@@ -518,7 +535,7 @@ func decodeQueuedUsers(values []string) ([]queuedUser, error) {
 
 // dropQueue 玩法已不存在(如地图被删除)时清空它的队列, 推送 MessageMatchmakingFailed 让这些用户重新匹配
 func dropQueue(ctx context.Context, modeCode string) error {
-	popped, err := dropScript.Run(ctx, db.Redis, []string{queueKeyPrefix + modeCode, queueUsersKey, queueOriginsKey}, modeCode).Int64Slice()
+	popped, err := dropScript.Run(ctx, db.Redis, queueKeys(modeCode), modeCode).Int64Slice()
 	if err != nil || len(popped) == 0 {
 		return err
 	}
@@ -535,38 +552,41 @@ func fillsWithBots(mode Mode) bool {
 	return mode.MinHumans() < mode.PlayerCount()
 }
 
+// queuedUserIDs 提取排队用户列表中的用户 ID
+func queuedUserIDs(users []queuedUser) []uint64 {
+	ids := make([]uint64, len(users))
+	for i, user := range users {
+		ids[i] = user.UserID
+	}
+	return ids
+}
+
 // requeue 把用户按原来的加入时间放回队列
 //
 // 用户在取出后到放回前离开队列时, 离开不会生效, 仍会被放回队列。
 func requeue(ctx context.Context, modeCode string, users []queuedUser) error {
 	return db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		ids := make([]uint64, len(users))
-		for i, user := range users {
-			ids[i] = user.UserID
-		}
+		ids := queuedUserIDs(users)
 		if err := lockMatchUsers(tx, ids); err != nil {
+			return err
+		}
+		states, err := queryUserMatchStates(tx, ids)
+		if err != nil {
 			return err
 		}
 		args := make([]interface{}, 0, 1+len(users)*3)
 		args = append(args, modeCode)
 		for _, user := range users {
 			// 人数不足的组局事务结束后, 该账号可能已由另一请求进入对局。
-			matchID, err := activeMatchID(tx, user.UserID)
-			if err != nil {
-				return err
-			}
-			latest, err := latestMatchID(tx, user.UserID)
-			if err != nil {
-				return err
-			}
-			if matchID == 0 && latest == user.MatchID {
+			state := states[user.UserID]
+			if state.Active == 0 && state.Latest == user.MatchID {
 				args = append(args, user.UserID, user.JoinedAt, user.Origin)
 			}
 		}
 		if len(args) == 1 {
 			return nil
 		}
-		return requeueScript.Run(ctx, db.Redis, []string{queueKeyPrefix + modeCode, queueUsersKey, queueOriginsKey}, args...).Err()
+		return requeueScript.Run(ctx, db.Redis, queueKeys(modeCode), args...).Err()
 	})
 }
 
@@ -651,10 +671,7 @@ func pushQueueCount(ctx context.Context, modeCode string) {
 
 // pushMatchmakingFailed 通知被移出队列的用户重新匹配
 func pushMatchmakingFailed(ctx context.Context, modeCode string, users []queuedUser) {
-	userIDs := make([]uint64, len(users))
-	for i, user := range users {
-		userIDs[i] = user.UserID
-	}
+	userIDs := queuedUserIDs(users)
 	if err := ws.SendToUsers(ctx, userIDs, MessageMatchmakingFailed, MatchmakingFailedMessage{Mode: modeCode}); err != nil {
 		logger.ErrorF(ctx, "[Match] push matchmaking failed to %v failed: %v", userIDs, err)
 	}
@@ -678,13 +695,6 @@ type formResult struct {
 // errNotEnough 准入后真人不够 MinHumans, 回滚已创建的对局和准入时的写入
 var errNotEnough = errors.New("match: not enough humans")
 
-// latestMatchID 作为账号的匹配版本, 已结束或释放的对局也会使旧排队请求失效。
-func latestMatchID(tx *gorm.DB, userID uint64) (uint64, error) {
-	var id uint64
-	err := tx.Model(&Player{}).Where("user_id = ?", userID).Select("COALESCE(MAX(match_id), 0)").Scan(&id).Error
-	return id, err
-}
-
 // lockMatchUsers 入队、建局和回队共用用户锁, 按固定顺序取得直到事务结束。
 func lockMatchUsers(tx *gorm.DB, userIDs []uint64) error {
 	ids := slices.Clone(userIDs)
@@ -705,30 +715,21 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 	var admitted []queuedUser
 	txCtx, hooks := withCommitHooks(ctx)
 	err := db.DB(txCtx).Transaction(func(tx *gorm.DB) error {
-		userIDs := make([]uint64, len(queued))
-		for i, user := range queued {
-			userIDs[i] = user.UserID
-		}
+		userIDs := queuedUserIDs(queued)
 		if err := lockMatchUsers(tx, userIDs); err != nil {
 			return err
 		}
-		var busy []uint64
-		if err := tx.Model(&Player{}).
-			Joins("JOIN matches ON matches.id = match_players.match_id").
-			Where("match_players.user_id IN ? AND matches.status = ? AND matches.released_at IS NULL", userIDs, StatusPlaying).
-			Pluck("match_players.user_id", &busy).Error; err != nil {
+		states, err := queryUserMatchStates(tx, userIDs)
+		if err != nil {
 			return err
 		}
 		candidates := make([]queuedUser, 0, len(queued))
 		for _, user := range queued {
-			latest, err := latestMatchID(tx, user.UserID)
-			if err != nil {
-				return err
-			}
-			if slices.Contains(busy, user.UserID) {
+			state := states[user.UserID]
+			if state.Active != 0 {
 				continue
 			}
-			if latest == user.MatchID {
+			if state.Latest == user.MatchID {
 				candidates = append(candidates, user)
 			} else {
 				result.Rejected = append(result.Rejected, rejectedUser{UserID: user.UserID, Reason: MatchmakingFailed})
@@ -764,10 +765,7 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 			return errNotEnough
 		}
 
-		humans := make([]uint64, len(admitted))
-		for i, user := range admitted {
-			humans[i] = user.UserID
-		}
+		humans := queuedUserIDs(admitted)
 		players, err := seatPlayers(tx, m.ID, humans, mode)
 		if err != nil {
 			return err

@@ -260,7 +260,7 @@ func userRoutes(r *gin.RouterGroup) {
 	leaderboardRouter := r.Group("/leaderboards")
 	{
 		leaderboardRouter.GET("", leaderboard.ListBoards)
-		leaderboardRouter.GET("/:code", leaderboard.GetBoard)
+		leaderboardRouter.GET("/:code", ratelimit.ByUser("leaderboard:get", ratelimit.PerMinute(60)), leaderboard.GetBoard)
 	}
 
 	// Stats

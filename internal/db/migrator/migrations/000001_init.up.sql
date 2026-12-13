@@ -22,6 +22,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_email_lower ON users (LOWER(email))
 CREATE INDEX IF NOT EXISTS idx_users_banned_until ON users (banned_until);
 CREATE INDEX IF NOT EXISTS idx_users_last_login_at ON users (last_login_at);
 CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at);
+CREATE INDEX IF NOT EXISTS idx_users_avatar_url_rev ON users (REVERSE(avatar_url) COLLATE "C") WHERE avatar_url <> '';
+CREATE INDEX IF NOT EXISTS idx_users_username_lower_pattern ON users (LOWER(username) text_pattern_ops);
+CREATE INDEX IF NOT EXISTS idx_users_email_lower_pattern ON users (LOWER(email) text_pattern_ops) WHERE email <> '';
 
 -- 玩家自己的游戏设置, 未保存过的账号使用默认值; version 用于避免多设备覆盖
 CREATE TABLE IF NOT EXISTS player_game_settings
@@ -66,6 +69,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id_created_at ON audit_logs (act
 CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs (target_type, target_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_action_created_at ON audit_logs (action, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs (created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id_desc ON audit_logs (actor_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action_id_desc ON audit_logs (action, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_target_id_desc ON audit_logs (target_type, target_id, id DESC);
 
 -- 货币定义, 没有内置数据, 由管理员在货币管理中新建或从配置包导入; 基础货币在系统设置中选择
 CREATE TABLE IF NOT EXISTS currencies
@@ -113,6 +119,7 @@ CREATE TABLE IF NOT EXISTS wallet_transactions
 );
 
 CREATE INDEX IF NOT EXISTS idx_wallet_transactions_user_currency ON wallet_transactions (user_id, currency, id);
+CREATE INDEX IF NOT EXISTS idx_wallet_transactions_user_id_desc ON wallet_transactions (user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_wallet_transactions_biz ON wallet_transactions (biz_type, biz_id);
 CREATE INDEX IF NOT EXISTS idx_wallet_transactions_operator_id ON wallet_transactions (operator_id) WHERE operator_id <> 0;
 CREATE INDEX IF NOT EXISTS idx_wallet_transactions_created_at ON wallet_transactions (created_at);
@@ -171,6 +178,7 @@ CREATE TABLE IF NOT EXISTS items
 
 CREATE INDEX IF NOT EXISTS idx_items_deleted_at ON items (deleted_at);
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_items_name ON items (name) WHERE deleted_at IS NULL; -- 已删除的物品不占用名称
+CREATE INDEX IF NOT EXISTS idx_items_image_url_rev ON items (REVERSE(image_url) COLLATE "C") WHERE image_url <> '';
 
 -- 用户背包, 每个用户每种物品一行, 首次获得时创建, 数量扣到 0 也保留
 CREATE TABLE IF NOT EXISTS inventory_items
@@ -206,6 +214,8 @@ CREATE TABLE IF NOT EXISTS inventory_transactions
 );
 
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_user_item ON inventory_transactions (user_id, item_id, id);
+CREATE INDEX IF NOT EXISTS idx_inventory_transactions_user_root ON inventory_transactions (user_id, id DESC) WHERE batch_id = 0;
+CREATE INDEX IF NOT EXISTS idx_inventory_transactions_user_batch ON inventory_transactions (user_id, (CASE WHEN batch_id = 0 THEN id ELSE batch_id END) DESC, id ASC);
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_biz ON inventory_transactions (biz_type, biz_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_operator_id ON inventory_transactions (operator_id) WHERE operator_id <> 0;
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_created_at ON inventory_transactions (created_at);
@@ -291,8 +301,10 @@ CREATE TABLE IF NOT EXISTS matches
     finished_at   TIMESTAMPTZ
 );
 
--- 巡检到期仍未推进的对局
+-- 巡检到期仍未推进的对局、异常排位时间窗查询及活跃对局点查
 CREATE INDEX IF NOT EXISTS idx_matches_status_phase_ends_at ON matches (status, phase_ends_at);
+CREATE INDEX IF NOT EXISTS idx_matches_status_created_at ON matches (status, created_at DESC) INCLUDE (mode);
+CREATE INDEX IF NOT EXISTS idx_matches_active ON matches (id) WHERE status = 'playing' AND released_at IS NULL;
 
 -- 对局中的座位, 坐的是真人或人机
 CREATE TABLE IF NOT EXISTS match_players
@@ -323,8 +335,12 @@ CREATE TABLE IF NOT EXISTS stats
     PRIMARY KEY (user_id, scope, period, metric)
 );
 
--- 排行榜按范围、周期和指标取数值最大的若干行
-CREATE INDEX IF NOT EXISTS idx_stats_board ON stats (scope, period, metric, value DESC);
+-- 排行榜按范围、周期和指标覆盖排序及同分决胜列; 过期周期清理只索引按天和按周的行
+CREATE INDEX IF NOT EXISTS idx_stats_board_rank ON stats (scope, period, metric, value DESC, updated_at ASC, user_id ASC);
+CREATE INDEX IF NOT EXISTS idx_stats_cleanup_period
+    ON stats (period COLLATE "C")
+    WHERE (period COLLATE "C" >= 'day:' AND period COLLATE "C" < 'day;')
+       OR (period COLLATE "C" >= 'week:' AND period COLLATE "C" < 'week;');
 
 -- 排行榜, 没有内置数据, 由管理员在榜单管理中新建或从配置包导入; 按 stats 中的某个指标或赛季的段位分排名
 CREATE TABLE IF NOT EXISTS leaderboards
@@ -379,8 +395,9 @@ CREATE TABLE IF NOT EXISTS ranked_ratings
     PRIMARY KEY (user_id, season_id)
 );
 
--- 段位分排行榜按赛季取分数最高的若干行
-CREATE INDEX IF NOT EXISTS idx_ranked_ratings_board ON ranked_ratings (season_id, rating DESC);
+-- 段位分排行榜覆盖排序及同分决胜列; 赛季结算按用户 ID 顺序分批扫描
+CREATE INDEX IF NOT EXISTS idx_ranked_ratings_board_rank ON ranked_ratings (season_id, rating DESC, updated_at ASC, user_id ASC) INCLUDE (matches);
+CREATE INDEX IF NOT EXISTS idx_ranked_ratings_season_user ON ranked_ratings (season_id, user_id) WHERE matches > 0;
 
 -- 段位, 没有内置数据, 由管理员在段位管理中新建或从配置包导入; 段位分不低于分数线时属于分数线最高的那个段位; 低于最低的分数线时没有段位
 CREATE TABLE IF NOT EXISTS ranked_tiers
@@ -425,6 +442,7 @@ CREATE TABLE IF NOT EXISTS venues
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_venues_code ON venues (code);
 CREATE INDEX IF NOT EXISTS idx_venues_deleted_at ON venues (deleted_at);
+CREATE INDEX IF NOT EXISTS idx_venues_image_url_rev ON venues (REVERSE(image_url) COLLATE "C") WHERE image_url <> '';
 
 -- 暗拍(仓库)的对局级数据, 与 matches 一一对应, 开局时创建; 模式取 matches.mode 中冒号之前的部分
 CREATE TABLE IF NOT EXISTS auction_matches
@@ -632,6 +650,7 @@ CREATE TABLE IF NOT EXISTS shop_items
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_shop_items_code ON shop_items (code);
 CREATE INDEX IF NOT EXISTS idx_shop_items_deleted_at ON shop_items (deleted_at);
+CREATE INDEX IF NOT EXISTS idx_shop_items_image_url_rev ON shop_items (REVERSE(image_url) COLLATE "C") WHERE image_url <> '';
 
 -- 订单, 记录下单时的商品名称、总价和全部商品
 CREATE TABLE IF NOT EXISTS shop_orders
@@ -676,6 +695,7 @@ CREATE INDEX IF NOT EXISTS idx_uploads_user_id ON uploads (user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_uploads_key ON uploads (key) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_uploads_created_at ON uploads (created_at);
 CREATE INDEX IF NOT EXISTS idx_uploads_deleted_at ON uploads (deleted_at);
+CREATE INDEX IF NOT EXISTS idx_uploads_active_id ON uploads (id) INCLUDE (created_at, key) WHERE deleted_at IS NULL;
 
 -- 导入配置包的记录, 只增不改
 CREATE TABLE IF NOT EXISTS imports
@@ -719,6 +739,7 @@ CREATE INDEX IF NOT EXISTS idx_mails_user_id ON mails (user_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_mails_source ON mails (source, source_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_mails_expires_at ON mails (expires_at);
 CREATE INDEX IF NOT EXISTS idx_mails_deleted_at ON mails (deleted_at);
+CREATE INDEX IF NOT EXISTS idx_mails_user_active ON mails (user_id, id DESC) INCLUDE (expires_at, read_at, claimed_at) WHERE deleted_at IS NULL;
 
 -- 全服邮件, 玩家打开信箱时按收件条件展开成 mails 中的一行
 CREATE TABLE IF NOT EXISTS mail_broadcasts
@@ -775,6 +796,11 @@ CREATE TABLE IF NOT EXISTS mission_claims
     PRIMARY KEY (mission_id, user_id, period)
 );
 
+CREATE INDEX IF NOT EXISTS idx_mission_claims_cleanup_period
+    ON mission_claims (period COLLATE "C")
+    WHERE (period COLLATE "C" >= 'day:' AND period COLLATE "C" < 'day;')
+       OR (period COLLATE "C" >= 'week:' AND period COLLATE "C" < 'week;');
+
 -- 签到周期中每一天的奖励, 天数从 1 开始连续; 连续签到超过周期时从第 1 天重新开始
 CREATE TABLE IF NOT EXISTS checkin_days
 (
@@ -795,6 +821,11 @@ CREATE TABLE IF NOT EXISTS checkins
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (user_id, period)
 );
+
+CREATE INDEX IF NOT EXISTS idx_checkins_cleanup_period
+    ON checkins (period COLLATE "C")
+    WHERE (period COLLATE "C" >= 'day:' AND period COLLATE "C" < 'day;')
+       OR (period COLLATE "C" >= 'week:' AND period COLLATE "C" < 'week;');
 
 -- 图鉴的收集组, 集齐 item_ids 中全部启用的藏品后可以领取奖励; 玩家收集过的藏品直接读 inventory_items
 CREATE TABLE IF NOT EXISTS codex_sets

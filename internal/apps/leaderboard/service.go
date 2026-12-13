@@ -29,7 +29,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -41,6 +44,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 )
 
@@ -188,7 +192,7 @@ func QueryBoards(ctx context.Context) ([]BoardView, error) {
 
 // QueryBoard 获取启用的榜单的前 N 名和用户自己的名次
 //
-// 前 N 名缓存 CacheTTL, 自己的名次每次查询, 所以两者可能短暂不一致。
+// 前 N 名、名次快照及快照外个人名次均缓存 CacheTTL; 自己已在前 N 名时直接复用前 N 名结果。
 func QueryBoard(ctx context.Context, userID uint64, code string) (*BoardDetail, error) {
 	tx := db.DB(ctx)
 	var board Board
@@ -235,7 +239,11 @@ func QueryBoard(ctx context.Context, userID uint64, code string) (*BoardDetail, 
 			IsSelf:    row.UserID == userID,
 		}
 	}
-	if detail.Mine, err = queryMine(tx, &board, w, userID); err != nil {
+	if mine, ok := resolveMineFromTop(top, userID); ok {
+		detail.Mine = mine
+		return detail, nil
+	}
+	if detail.Mine, err = loadMine(ctx, &board, w, userID); err != nil {
 		return nil, err
 	}
 	return detail, nil
@@ -287,29 +295,298 @@ type window struct {
 	season *season.Season // 赛季榜单对应的赛季, 段位分榜单按它查询; 其他榜单为空
 }
 
-// loadTop 获取前 N 名, 优先读缓存; 缓存读写失败时直接查库, 不影响结果
-func loadTop(ctx context.Context, b *Board, w window) ([]rankedRow, error) {
-	key := fmt.Sprintf("%s%s:%d:%s", cacheKeyPrefix, b.Code, b.UpdatedAt.UnixMicro(), w.period)
-	raw, err := db.Redis.Get(ctx, key).Bytes()
-	if err == nil {
-		var rows []rankedRow
-		if err := json.Unmarshal(raw, &rows); err == nil {
-			return rows, nil
+// cacheFlight 合并同一进程内的并发缓存回源, 避免缓存过期瞬间击穿数据库
+var cacheFlight singleflight.Group
+
+// doSingleflight 合并相同 key 的并发回源; 回源使用脱离调用方取消信号的超时上下文, 避免首个请求中断拖累其他等待者
+func doSingleflight[T any](ctx context.Context, key string, fn func(context.Context) (T, error)) (T, error) {
+	ch := cacheFlight.DoChan(key, func() (any, error) {
+		sfCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), singleflightTimeout)
+		defer cancel()
+		return fn(sfCtx)
+	})
+	select {
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			var zero T
+			return zero, res.Err
 		}
-	} else if !errors.Is(err, redis.Nil) {
-		logger.WarnF(ctx, "[Leaderboard] read cache %s failed: %v", key, err)
+		return res.Val.(T), nil
+	}
+}
+
+// boardCacheTag 生成榜单缓存的版本标识, 榜单修改或周期切换时自然失效
+func boardCacheTag(b *Board, period string) string {
+	return fmt.Sprintf("%s:%d:%s", b.Code, b.UpdatedAt.UnixMicro(), period)
+}
+
+// mineCacheKey 生成单个用户的个人名次缓存键
+func mineCacheKey(tag string, userID uint64) string {
+	return fmt.Sprintf("%s%s:%d", mineCacheKeyPrefix, tag, userID)
+}
+
+// resolveMineFromTop 若用户已出现在前 N 名结果中, 直接返回对应名次与数值
+func resolveMineFromTop(top []rankedRow, userID uint64) (Mine, bool) {
+	for i, row := range top {
+		if row.UserID == userID {
+			return Mine{Rank: int64(i + 1), Value: row.Value}, true
+		}
+	}
+	return Mine{}, false
+}
+
+// rankSnapshotRow 构建名次快照时从数据库读取的精简行
+type rankSnapshotRow struct {
+	UserID    uint64
+	Value     int64
+	UpdatedAt time.Time
+}
+
+// rankCutoff 名次快照截断时最后一名的排序边界, 用于快照外用户的区间计数回退
+type rankCutoff struct {
+	Value     int64  `json:"value"`
+	UpdatedNS int64  `json:"updated_ns"` // 达成时间(UTC 纳秒)
+	UserID    uint64 `json:"user_id"`
+}
+
+// rankSnapshotMeta 名次快照哈希中的元信息
+type rankSnapshotMeta struct {
+	Complete bool        `json:"complete"`         // 是否覆盖了全部上榜玩家
+	Count    int64       `json:"count"`            // 快照覆盖的人数
+	Cutoff   *rankCutoff `json:"cutoff,omitempty"` // Complete 为 false 时记录第 Count 名的排序边界
+}
+
+// rankSnapshot 内存中的名次快照, 供并发回源的所有等待者直接读取
+type rankSnapshot struct {
+	meta    rankSnapshotMeta
+	entries map[uint64]Mine
+}
+
+// newRankSnapshot 根据按名次排序的最多 limit+1 条行构造名次快照与截断点元信息
+func newRankSnapshot(rows []rankSnapshotRow, limit int) *rankSnapshot {
+	complete := len(rows) <= limit
+	if !complete {
+		rows = rows[:limit]
+	}
+	meta := rankSnapshotMeta{Complete: complete, Count: int64(len(rows))}
+	if !complete && len(rows) > 0 {
+		last := rows[len(rows)-1]
+		meta.Cutoff = &rankCutoff{
+			Value:     last.Value,
+			UpdatedNS: last.UpdatedAt.UTC().UnixNano(),
+			UserID:    last.UserID,
+		}
+	}
+	entries := make(map[uint64]Mine, len(rows))
+	for i, row := range rows {
+		entries[row.UserID] = Mine{Rank: int64(i + 1), Value: row.Value}
+	}
+	return &rankSnapshot{meta: meta, entries: entries}
+}
+
+// encodeMine 将 Mine 编码为紧凑字符串 "<rank>:<value>", 减少 Redis 哈希与单键缓存的内存占用
+func encodeMine(mine Mine) string {
+	return strconv.FormatInt(mine.Rank, 10) + ":" + strconv.FormatInt(mine.Value, 10)
+}
+
+// decodeMine 解析 "<rank>:<value>" 格式的个人名次条目
+func decodeMine(raw string) (Mine, bool) {
+	rankStr, valStr, ok := strings.Cut(raw, ":")
+	if !ok {
+		return Mine{}, false
+	}
+	rank, err := strconv.ParseInt(rankStr, 10, 64)
+	if err != nil || rank < 0 {
+		return Mine{}, false
+	}
+	val, err := strconv.ParseInt(valStr, 10, 64)
+	if err != nil {
+		return Mine{}, false
+	}
+	return Mine{Rank: rank, Value: val}, true
+}
+
+// isAfterCutoff 判断指定行在榜单排序(value DESC, updated_at ASC, user_id ASC)上是否严格排在截断点之后
+func isAfterCutoff(value int64, updatedAt time.Time, userID uint64, cutoff rankCutoff) bool {
+	if value != cutoff.Value {
+		return value < cutoff.Value
+	}
+	updatedNS := updatedAt.UTC().UnixNano()
+	if updatedNS != cutoff.UpdatedNS {
+		return updatedNS > cutoff.UpdatedNS
+	}
+	return userID > cutoff.UserID
+}
+
+// loadTop 获取前 N 名, 优先读缓存并用 singleflight 合并并发回源; 缓存读写失败时直接查库, 不影响结果
+func loadTop(ctx context.Context, b *Board, w window) ([]rankedRow, error) {
+	tag := boardCacheTag(b, w.period)
+	key := topCacheKeyPrefix + tag
+	if db.Redis != nil {
+		raw, err := db.Redis.Get(ctx, key).Bytes()
+		if err == nil {
+			var rows []rankedRow
+			if err := json.Unmarshal(raw, &rows); err == nil {
+				return rows, nil
+			}
+		} else if !errors.Is(err, redis.Nil) {
+			logger.WarnF(ctx, "[Leaderboard] read cache %s failed: %v", key, err)
+		}
 	}
 
-	rows, err := queryTop(db.DB(ctx), b, w)
-	if err != nil {
-		return nil, err
+	return doSingleflight(ctx, "top:"+tag, func(sfCtx context.Context) ([]rankedRow, error) {
+		rows, err := queryTop(db.DB(sfCtx), b, w)
+		if err != nil {
+			return nil, err
+		}
+		if db.Redis != nil {
+			if raw, err := json.Marshal(rows); err == nil {
+				if err := db.Redis.Set(sfCtx, key, raw, CacheTTL).Err(); err != nil {
+					logger.WarnF(sfCtx, "[Leaderboard] write cache %s failed: %v", key, err)
+				}
+			}
+		}
+		return rows, nil
+	})
+}
+
+// loadMine 获取用户个人名次: 优先单 RTT 读名次快照哈希, 未命中时按快照完整度走未上榜缓存或截断区间回退
+func loadMine(ctx context.Context, b *Board, w window, userID uint64) (Mine, error) {
+	if db.Redis == nil {
+		return queryMine(db.DB(ctx), b, w, userID, nil)
 	}
-	if raw, err := json.Marshal(rows); err == nil {
-		if err := db.Redis.Set(ctx, key, raw, CacheTTL).Err(); err != nil {
-			logger.WarnF(ctx, "[Leaderboard] write cache %s failed: %v", key, err)
+
+	tag := boardCacheTag(b, w.period)
+	ranksKey := ranksCacheKeyPrefix + tag
+	userField := strconv.FormatUint(userID, 10)
+
+	vals, err := db.Redis.HMGet(ctx, ranksKey, rankSnapshotMetaField, userField).Result()
+	if err != nil {
+		logger.WarnF(ctx, "[Leaderboard] read rank snapshot %s failed: %v", ranksKey, err)
+		return queryMine(db.DB(ctx), b, w, userID, nil)
+	}
+	if len(vals) == 2 {
+		if metaStr, ok := vals[0].(string); ok {
+			var meta rankSnapshotMeta
+			if err := json.Unmarshal([]byte(metaStr), &meta); err == nil {
+				if entryStr, ok := vals[1].(string); ok {
+					if mine, ok := decodeMine(entryStr); ok {
+						return mine, nil
+					}
+				}
+				return loadMineOutsideSnapshot(ctx, b, w, tag, userID, meta)
+			}
 		}
 	}
+
+	snap, err := loadRankSnapshot(ctx, b, w, tag, ranksKey)
+	if err != nil {
+		return Mine{}, err
+	}
+	if mine, ok := snap.entries[userID]; ok {
+		return mine, nil
+	}
+	return loadMineOutsideSnapshot(ctx, b, w, tag, userID, snap.meta)
+}
+
+// loadRankSnapshot 在 singleflight 保护下构建并原子替换榜单名次快照哈希
+func loadRankSnapshot(ctx context.Context, b *Board, w window, tag, ranksKey string) (*rankSnapshot, error) {
+	return doSingleflight(ctx, "ranks:"+tag, func(sfCtx context.Context) (*rankSnapshot, error) {
+		rows, err := queryRankSnapshotRows(db.DB(sfCtx), b, w, rankSnapshotLimit)
+		if err != nil {
+			return nil, err
+		}
+		snap := newRankSnapshot(rows, rankSnapshotLimit)
+		writeRankSnapshot(sfCtx, ranksKey, snap)
+		return snap, nil
+	})
+}
+
+// queryRankSnapshotRows 按名次顺序拉取最多 limit+1 条合格记录的精简字段, 覆盖排序索引
+func queryRankSnapshotRows(tx *gorm.DB, b *Board, w window, limit int) ([]rankSnapshotRow, error) {
+	var rows []rankSnapshotRow
+	if err := rankedQuery(tx, b, w).
+		Select("r.user_id, r.value, r.updated_at").
+		Order("r.value DESC, r.updated_at, r.user_id").
+		Limit(limit + 1).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
 	return rows, nil
+}
+
+// writeRankSnapshot 用临时哈希分批 HSET + EXPIRE + RENAME 原子发布名次快照, 失败只记日志
+func writeRankSnapshot(ctx context.Context, ranksKey string, snap *rankSnapshot) {
+	if db.Redis == nil {
+		return
+	}
+	metaJSON, err := json.Marshal(snap.meta)
+	if err != nil {
+		return
+	}
+	tmpKey := fmt.Sprintf("%s:tmp:%x", ranksKey, rand.Uint64())
+	pipe := db.Redis.Pipeline()
+	pipe.HSet(ctx, tmpKey, rankSnapshotMetaField, metaJSON)
+
+	batch := make([]any, 0, rankSnapshotBatch*2)
+	for userID, mine := range snap.entries {
+		batch = append(batch, strconv.FormatUint(userID, 10), encodeMine(mine))
+		if len(batch) >= rankSnapshotBatch*2 {
+			pipe.HSet(ctx, tmpKey, batch...)
+			batch = make([]any, 0, rankSnapshotBatch*2)
+		}
+	}
+	if len(batch) > 0 {
+		pipe.HSet(ctx, tmpKey, batch...)
+	}
+	pipe.Expire(ctx, tmpKey, CacheTTL)
+	pipe.Rename(ctx, tmpKey, ranksKey)
+
+	if _, err := pipe.Exec(ctx); err != nil {
+		logger.WarnF(ctx, "[Leaderboard] write rank snapshot %s failed: %v", ranksKey, err)
+		_ = db.Redis.Del(ctx, tmpKey).Err()
+	}
+}
+
+// loadMineOutsideSnapshot 获取未出现在名次快照中的用户个人名次: 快照完整时直接点查原始值(Rank=0), 否则按截断点范围回退并缓存
+func loadMineOutsideSnapshot(ctx context.Context, b *Board, w window, tag string, userID uint64, meta rankSnapshotMeta) (Mine, error) {
+	key := mineCacheKey(tag, userID)
+	if db.Redis != nil {
+		raw, err := db.Redis.Get(ctx, key).Result()
+		if err == nil {
+			if mine, ok := decodeMine(raw); ok {
+				return mine, nil
+			}
+		} else if !errors.Is(err, redis.Nil) {
+			logger.WarnF(ctx, "[Leaderboard] read mine cache %s failed: %v", key, err)
+		}
+	}
+
+	return doSingleflight(ctx, fmt.Sprintf("mine:%s:%d", tag, userID), func(sfCtx context.Context) (Mine, error) {
+		var mine Mine
+		if meta.Complete {
+			val, err := queryUserValue(db.DB(sfCtx), b, w, userID)
+			if err != nil {
+				return Mine{}, err
+			}
+			mine = Mine{Value: val}
+		} else {
+			var err error
+			mine, err = queryMine(db.DB(sfCtx), b, w, userID, &meta)
+			if err != nil {
+				return Mine{}, err
+			}
+		}
+		if db.Redis != nil {
+			if err := db.Redis.Set(sfCtx, key, encodeMine(mine), CacheTTL).Err(); err != nil {
+				logger.WarnF(sfCtx, "[Leaderboard] write mine cache %s failed: %v", key, err)
+			}
+		}
+		return mine, nil
+	})
 }
 
 // source 榜单的数据, 每个用户一行(user_id、value、updated_at); qualified 为 true 时只保留完成了足够局数的
@@ -329,11 +606,15 @@ func source(tx *gorm.DB, b *Board, w window, qualified bool) *gorm.DB {
 		Select("user_id, value, updated_at").
 		Where("scope = ? AND period = ? AND metric = ?", b.Scope, w.period, b.Metric)
 	if qualified && b.MinMatches > 0 {
-		query = query.Where(
-			"EXISTS (SELECT 1 FROM stats AS played WHERE played.user_id = stats.user_id AND played.scope = stats.scope "+
-				"AND played.period = stats.period AND played.metric = ? AND played.value >= ?)",
-			stats.MetricMatches, b.MinMatches,
-		)
+		if b.Metric == stats.MetricMatches {
+			query = query.Where("value >= ?", b.MinMatches)
+		} else {
+			query = query.Where(
+				"EXISTS (SELECT 1 FROM stats AS played WHERE played.user_id = stats.user_id AND played.scope = stats.scope "+
+					"AND played.period = stats.period AND played.metric = ? AND played.value >= ?)",
+				stats.MetricMatches, b.MinMatches,
+			)
+		}
 	}
 	return query
 }
@@ -371,8 +652,24 @@ func queryTop(tx *gorm.DB, b *Board, w window) ([]rankedRow, error) {
 	return result, nil
 }
 
+// queryUserValue 按主键点查用户在榜单数据源中的原始数值, 无记录时返回 0
+func queryUserValue(tx *gorm.DB, b *Board, w window, userID uint64) (int64, error) {
+	var rows []struct {
+		Value int64
+	}
+	if err := source(tx, b, w, false).Where("user_id = ?", userID).Limit(1).Scan(&rows).Error; err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	return rows[0].Value, nil
+}
+
 // queryMine 查询用户自己的数值和名次, 名次为排在自己前面的人数 + 1, 与 queryTop 的排序一致
-func queryMine(tx *gorm.DB, b *Board, w window, userID uint64) (Mine, error) {
+//
+// 当 snapshotMeta 含有截断点且用户排在截断点之后时, 只统计截断点与用户之间的区间人数并加上截断点基数, 跳过前 rankSnapshotLimit 名。
+func queryMine(tx *gorm.DB, b *Board, w window, userID uint64, snapshotMeta *rankSnapshotMeta) (Mine, error) {
 	var rows []struct {
 		Value     int64
 		UpdatedAt time.Time
@@ -385,20 +682,34 @@ func queryMine(tx *gorm.DB, b *Board, w window, userID uint64) (Mine, error) {
 	}
 	if len(rows) == 0 {
 		// 没有上榜时仍返回自己的数值
-		err := source(tx, b, w, false).Where("user_id = ?", userID).Limit(1).Scan(&rows).Error
-		if err != nil || len(rows) == 0 {
+		val, err := queryUserValue(tx, b, w, userID)
+		if err != nil {
 			return Mine{}, err
 		}
-		return Mine{Value: rows[0].Value}, nil
+		return Mine{Value: val}, nil
 	}
 
 	mine := rows[0]
-	var ahead int64
-	if err := rankedQuery(tx, b, w).
+	query := rankedQuery(tx, b, w).
+		Where("r.value >= ?", mine.Value).
 		Where("(r.value > ? OR (r.value = ? AND (r.updated_at < ? OR (r.updated_at = ? AND r.user_id < ?))))",
-			mine.Value, mine.Value, mine.UpdatedAt, mine.UpdatedAt, userID).
-		Count(&ahead).Error; err != nil {
+			mine.Value, mine.Value, mine.UpdatedAt, mine.UpdatedAt, userID)
+
+	var base int64
+	if snapshotMeta != nil && !snapshotMeta.Complete && snapshotMeta.Count > 0 && snapshotMeta.Cutoff != nil &&
+		isAfterCutoff(mine.Value, mine.UpdatedAt, userID, *snapshotMeta.Cutoff) {
+		cutoff := snapshotMeta.Cutoff
+		cutoffTime := time.Unix(0, cutoff.UpdatedNS).UTC()
+		query = query.
+			Where("r.value <= ?", cutoff.Value).
+			Where("(r.value < ? OR (r.value = ? AND (r.updated_at > ? OR (r.updated_at = ? AND r.user_id > ?))))",
+				cutoff.Value, cutoff.Value, cutoffTime, cutoffTime, cutoff.UserID)
+		base = snapshotMeta.Count
+	}
+
+	var ahead int64
+	if err := query.Count(&ahead).Error; err != nil {
 		return Mine{}, err
 	}
-	return Mine{Rank: ahead + 1, Value: mine.Value}, nil
+	return Mine{Rank: base + ahead + 1, Value: mine.Value}, nil
 }

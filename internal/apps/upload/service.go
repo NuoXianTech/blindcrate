@@ -61,12 +61,12 @@ func RegisterPurpose(code string, adminOnly, square bool, maxSide int) {
 
 // RegisterReference 登记一个保存图片地址的字段, 地址以存储 key 结尾的上传不会被清理; 需要在启动前调用
 func RegisterReference(table, column string) {
-	references = append(references, urlReference(checkName(table), checkName(column)))
+	references = append(references, reference{table: checkName(table), column: checkName(column)})
 }
 
 // RegisterJSONReference 登记一个 JSON 字段, 内容中出现存储 key 的上传不会被清理, 用于图片地址保存在配置中的情况; 需要在启动前调用
 func RegisterJSONReference(table, column string) {
-	references = append(references, jsonReference(checkName(table), checkName(column)))
+	references = append(references, reference{table: checkName(table), column: checkName(column), isJSON: true})
 }
 
 // checkName 校验表名或字段名, 不符合时 panic
