@@ -30,6 +30,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -365,8 +366,8 @@ func TestSolveEntryFee(t *testing.T) {
 	sq := &squad{code: venue.SquadRanked, humans: 2}
 	rule := venue.AuctionRule{StartPrice: 10, EntryFee: 999}
 	matches := []matchSim{
-		{lots: []lotSim{{value: 1000, sold: true, top: 900, second: 800, winner: 1}}, carry: make([]int64, 4), planner: make([]bool, 4)},
-		{lots: []lotSim{{value: 500, sold: false}}, carry: make([]int64, 4), planner: make([]bool, 4)},
+		{lots: []lotSim{{value: 1000, sold: true, top: 900, second: 800, winner: 1}}},
+		{lots: []lotSim{{value: 500, sold: false}}},
 	}
 	// 不收入场费时成交者赚 980 - 900 = 80, 平均到 2 局 × 2 个真人为 20; 只有一半的局收入场费,
 	// 要平均每人亏 10 需要 (20 + 10) ÷ 50% = 60
@@ -425,14 +426,10 @@ func TestSniperBid(t *testing.T) {
 // TestSeatEV 一个座位每局的平均盈亏与 summarize 的口径相同: 拍下的货仓按扣掉出售手续费后的回收价减成交价, 至少成交一个拍品的仓库扣入场费
 func TestSeatEV(t *testing.T) {
 	rule := venue.AuctionRule{StartPrice: 10, EntryFee: 60}
-	seats := func() ([]int64, []bool) { return make([]int64, playerCount), make([]bool, playerCount) }
 	matches := []matchSim{
 		{lots: []lotSim{{value: 1000, sold: true, top: 900, second: 800, winner: 1}, {value: 2000, sold: true, top: 500, second: 400, winner: 2}}},
 		{lots: []lotSim{{value: 500}}},
 		{lots: []lotSim{{value: 800, sold: true, top: 700, winner: 3}}},
-	}
-	for i := range matches {
-		matches[i].carry, matches[i].planner = seats()
 	}
 	// 1 号拍下一个赚 980 - 900 = 80, 三局里两局有成交, 各扣 60
 	if got := seatEV(matches, 1, &rule, 200); got != -13 {
@@ -503,5 +500,176 @@ func TestHumanModelBid(t *testing.T) {
 	// 规划预算: 剩余资金 1000, 后面拍品的期望是这个拍品的 9 倍左右, 偏高的估值不超过 1.42 倍, 最多花 1000 × 1.42 ÷ 10.42 × 预算系数
 	if got := model.bid(rule, 2, 10000, 1, humanView{carry: 1000, future: 90000}, rng); got > 1000*142/1042*model.BudgetPace/venue.BasisPoints {
 		t.Errorf("planner budget: got %d, want at most %d", got, 1000*142/1042*model.BudgetPace/venue.BasisPoints)
+	}
+}
+
+// multiLotLineup 多拍品多档次基准用的拍品来源, 2-4 个拍品、3 种档次
+type multiLotLineup struct {
+	*standardDepots
+	tiers int
+}
+
+func newMultiLotLineup(seed uint64) lineup {
+	return multiLotLineup{standardDepots: newStandardDepots(seed), tiers: 3}
+}
+
+func (m multiLotLineup) Count() int { return 2 + int(m.rng.Int64N(3)) }
+func (m multiLotLineup) Pick() int  { return int(m.rng.Int64N(int64(m.tiers))) }
+func (m multiLotLineup) Tiers() int { return m.tiers }
+func (m multiLotLineup) Generate(_ int, valueFactor int32) (*venue.Depot, error) {
+	return m.standardDepots.Generate(valueFactor)
+}
+func (m multiLotLineup) PieceOdds(_ int, valueFactor int32) []venue.PieceOdds {
+	return m.standardDepots.PieceOdds(valueFactor)
+}
+
+func benchmarkDeciders(b *testing.B, codes ...string) []bot.Decider[Observation, Decision] {
+	b.Helper()
+	snapshots := map[string]*bot.Snapshot{}
+	for _, p := range referencePersonas() {
+		snapshot := p.Snapshot()
+		snapshots[p.Code] = &snapshot
+	}
+	deciders := make([]bot.Decider[Observation, Decision], len(codes))
+	for i, code := range codes {
+		decider, err := bot.Prepare[Observation, Decision](snapshots[code])
+		if err != nil {
+			b.Fatal(err)
+		}
+		deciders[i] = decider
+	}
+	return deciders
+}
+
+func benchmarkSquads(b *testing.B) []squad {
+	deciders := benchmarkDeciders(b, "steady", "aggressive", "novice")
+	picks := []int64{1, 1, 1}
+	human := newHumanModel(settings.Balance.Default())
+	return []squad{
+		{code: venue.SquadHumans, human: human, humans: 4, valueFactor: venue.BasisPoints},
+		{code: venue.SquadRanked, human: human, humans: 2, valueFactor: venue.BasisPoints, bots: deciders, picks: picks},
+		{code: venue.SquadPve, human: human, humans: 1, valueFactor: venue.BasisPoints, bots: deciders, picks: picks},
+	}
+}
+
+func BenchmarkSimulateStandardMap(b *testing.B) {
+	base := standardVenue()
+	squads := benchmarkSquads(b)
+	seatEV := scale(base.Simulation.Ranked.Mean, int64(settings.Balance.Default().TargetSeatEV))
+	cfg := simConfig{sellFee: 200, maxDiscount: maxDiscount, seatEV: seatEV, carryFloor: venue.BasisPoints}
+	b.ResetTimer()
+	for range b.N {
+		v := *base
+		if _, err := simulate(&v, newStandardLineup, squads, cfg); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSimulateMultiLotHosted(b *testing.B) {
+	base := standardVenue()
+	base.Lots = venue.LotRule{
+		Min: 2, Max: 4,
+		Tiers: []venue.Tier{
+			{Code: "small", Name: "小", Weight: 1, Depot: venue.DepotRule{Grid: venue.Grid{Width: 6, Height: 6}}},
+			{Code: "medium", Name: "中", Weight: 1, Depot: venue.DepotRule{Grid: venue.Grid{Width: 6, Height: 6}}},
+			{Code: "large", Name: "大", Weight: 1, Depot: venue.DepotRule{Grid: venue.Grid{Width: 6, Height: 6}}},
+		},
+	}
+	base.Simulation.Tiers = []venue.TierStats{
+		{Code: "small", Ranked: base.Simulation.Ranked},
+		{Code: "medium", Ranked: base.Simulation.Ranked},
+		{Code: "large", Ranked: base.Simulation.Ranked},
+	}
+	base.Host = venue.HostRule{Enabled: true, LieRate: 1800, HighQuality: 5}
+	base.Calibrate(settings.Balance.Default())
+	squads := benchmarkSquads(b)
+	seatEV := scale(base.WarehouseMean(), int64(settings.Balance.Default().TargetSeatEV))
+	cfg := simConfig{sellFee: 200, maxDiscount: maxDiscount, seatEV: seatEV, carryFloor: 7000, hypeDecay: 5000}
+	b.ResetTimer()
+	for range b.N {
+		v := *base
+		if _, err := simulate(&v, newMultiLotLineup, squads, cfg); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// TestPCGInt64NParity 栈上 pcgInt64N 与标准库 rand.New(rand.NewPCG(...)).Int64N 返回值逐位一致
+func TestPCGInt64NParity(t *testing.T) {
+	ns := []int64{1, 2, 3, 4, 7, 8, 16, 100, 1001, 2001, 10001, 1 << 30, (1 << 62) + 3}
+	for s1 := uint64(0); s1 < 64; s1++ {
+		seed1 := s1*0x9e3779b97f4a7c15 + 1
+		seed2 := s1 ^ 0x517cc1b727220a95
+		for _, n := range ns {
+			got := pcgInt64N(seed1, seed2, n)
+			want := rand.New(rand.NewPCG(seed1, seed2)).Int64N(n)
+			if got != want {
+				t.Fatalf("seed=(%d,%d) n=%d: got %d, want %d", seed1, seed2, n, got, want)
+			}
+		}
+	}
+}
+
+// TestSimulateDeterministicAcrossGOMAXPROCS 标准图与多拍品主持人图在不同 CPU 核数下验算结果完全一致
+func TestSimulateDeterministicAcrossGOMAXPROCS(t *testing.T) {
+	prev := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(prev)
+
+	// 标准图
+	vStd1 := standardVenue()
+	seatEVStd := scale(vStd1.Simulation.Ranked.Mean, int64(settings.Balance.Default().TargetSeatEV))
+	cfgStd := simConfig{sellFee: 200, maxDiscount: maxDiscount, seatEV: seatEVStd, carryFloor: venue.BasisPoints}
+	squads := standardSquads(t)
+	resStd1, err := simulate(vStd1, newStandardLineup, squads, cfgStd)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 多拍品主持人图
+	makeMulti := func() (*venue.Venue, simConfig) {
+		v := standardVenue()
+		v.Lots = venue.LotRule{
+			Min: 2, Max: 4,
+			Tiers: []venue.Tier{
+				{Code: "small", Name: "小", Weight: 1, Depot: venue.DepotRule{Grid: venue.Grid{Width: 6, Height: 6}}},
+				{Code: "medium", Name: "中", Weight: 1, Depot: venue.DepotRule{Grid: venue.Grid{Width: 6, Height: 6}}},
+				{Code: "large", Name: "大", Weight: 1, Depot: venue.DepotRule{Grid: venue.Grid{Width: 6, Height: 6}}},
+			},
+		}
+		v.Simulation.Tiers = []venue.TierStats{
+			{Code: "small", Ranked: v.Simulation.Ranked},
+			{Code: "medium", Ranked: v.Simulation.Ranked},
+			{Code: "large", Ranked: v.Simulation.Ranked},
+		}
+		v.Host = venue.HostRule{Enabled: true, LieRate: 1800, HighQuality: 5}
+		v.Calibrate(settings.Balance.Default())
+		seatEV := scale(v.WarehouseMean(), int64(settings.Balance.Default().TargetSeatEV))
+		return v, simConfig{sellFee: 200, maxDiscount: maxDiscount, seatEV: seatEV, carryFloor: 7000, hypeDecay: 5000}
+	}
+	vMulti1, cfgMulti := makeMulti()
+	resMulti1, err := simulate(vMulti1, newMultiLotLineup, squads, cfgMulti)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runtime.GOMAXPROCS(4)
+
+	vStd4 := standardVenue()
+	resStd4, err := simulate(vStd4, newStandardLineup, squads, cfgStd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(resStd1, resStd4) || !reflect.DeepEqual(vStd1.Auction, vStd4.Auction) {
+		t.Fatalf("standard simulate differs across GOMAXPROCS:\n1=%+v (%+v)\n4=%+v (%+v)", resStd1, vStd1.Auction, resStd4, vStd4.Auction)
+	}
+
+	vMulti4, _ := makeMulti()
+	resMulti4, err := simulate(vMulti4, newMultiLotLineup, squads, cfgMulti)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(resMulti1, resMulti4) || !reflect.DeepEqual(vMulti1.Auction, vMulti4.Auction) {
+		t.Fatalf("multi-lot simulate differs across GOMAXPROCS:\n1=%+v (%+v)\n4=%+v (%+v)", resMulti1, vMulti1.Auction, resMulti4, vMulti4.Auction)
 	}
 }

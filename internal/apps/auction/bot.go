@@ -25,8 +25,8 @@
 package auction
 
 import (
+	"math/bits"
 	"math/rand/v2"
-	"slices"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
@@ -60,6 +60,25 @@ type Observation struct {
 	Future     int64             `json:"future"`     // 之后的拍品按格子大小推断的期望价值之和, 最后一个拍品为 0
 	LotsLeft   int32             `json:"lots_left"`  // 之后还有几个拍品
 	Seed       int64             `json:"seed"`       // 这个人机在这一局的随机种子, 用于整局不变的个性, 如估值偏高还是偏低
+
+	oddsModel      *oddsModel           // 模拟时复用预计算的估值模型, 不参与序列化
+	appraisalCache *roundAppraisalCache // 模拟时同轮同参数人机复用公开信息估值, 不参与序列化
+}
+
+// appraisalKey 决定公开信息估值的策略参数组合
+type appraisalKey struct {
+	perception     string
+	countInference int32
+	hintTrust      int32
+}
+
+// roundAppraisalCache 单轮内按策略参数缓存公开信息估值, 避免同轮多个人机重复计算相同 belief
+type roundAppraisalCache struct {
+	entries [playerCount]struct {
+		key   appraisalKey
+		value float64
+	}
+	count int
 }
 
 // Decision 人机一轮的决策
@@ -133,9 +152,37 @@ func registerStrategies() {
 //   - 加轮: 在当前出价和上限之间加 30%-70%
 func decideBasic(obs Observation, p *basicParams, rng *rand.Rand) Decision {
 	rules := &obs.Rules
-	personal := rand.New(rand.NewPCG(uint64(obs.Seed), 0))
-	appraisal := appraise(obs.Odds, obs.Footprints, obs.Hints, hiddenShare(rules, obs.Round), p)
-	estimate := int64(appraisal * float64(venue.BasisPoints+spread(personal, p.Bias)) / venue.BasisPoints)
+	var appraisal float64
+	if obs.oddsModel != nil {
+		if c := obs.appraisalCache; c != nil {
+			key := appraisalKey{p.Perception, p.CountInference, p.HintTrust}
+			hit := false
+			for i := range c.count {
+				if c.entries[i].key == key {
+					appraisal = c.entries[i].value
+					hit = true
+					break
+				}
+			}
+			if !hit {
+				appraisal = appraiseWithModel(obs.oddsModel, obs.Footprints, obs.Hints, hiddenShare(rules, obs.Round), p)
+				if c.count < len(c.entries) {
+					c.entries[c.count].key = key
+					c.entries[c.count].value = appraisal
+					c.count++
+				}
+			}
+		} else {
+			appraisal = appraiseWithModel(obs.oddsModel, obs.Footprints, obs.Hints, hiddenShare(rules, obs.Round), p)
+		}
+	} else {
+		appraisal = appraise(obs.Odds, obs.Footprints, obs.Hints, hiddenShare(rules, obs.Round), p)
+	}
+	var bias int64
+	if p.Bias > 0 {
+		bias = pcgInt64N(uint64(obs.Seed), 0, 2*int64(p.Bias)+1) - int64(p.Bias)
+	}
+	estimate := int64(appraisal * float64(venue.BasisPoints+bias) / venue.BasisPoints)
 	decision := Decision{Estimate: estimate}
 	carry := obs.Carry
 	limit := min(scale(estimate, int64(p.MaxFactor)), carry)
@@ -145,7 +192,12 @@ func decideBasic(obs Observation, p *basicParams, rng *rand.Rand) Decision {
 	if limit < rules.StartPrice || limit <= obs.Bid {
 		return decision
 	}
-	best := slices.Max(append([]int64{0}, obs.Others...))
+	var best int64
+	for _, b := range obs.Others {
+		if b > best {
+			best = b
+		}
+	}
 	if best > scale(estimate, venue.BasisPoints+int64(p.FoldMargin)) || best >= limit {
 		return decision
 	}
@@ -212,4 +264,25 @@ func between(rng *rand.Rand, low, high int64) int64 {
 // ceilDiv a ÷ b 向上取整, a、b 都是正数
 func ceilDiv(a, b int64) int64 {
 	return (a + b - 1) / b
+}
+
+// pcgInt64N 与 rand.New(rand.NewPCG(seed1, seed2)).Int64N(n) 返回相同的 [0, n) 随机数, 在栈上完成不逃逸到堆
+func pcgInt64N(seed1, seed2 uint64, n int64) int64 {
+	if n <= 1 {
+		return 0
+	}
+	var pcg rand.PCG
+	pcg.Seed(seed1, seed2)
+	un := uint64(n)
+	if un&(un-1) == 0 {
+		return int64(pcg.Uint64() & (un - 1))
+	}
+	hi, lo := bits.Mul64(pcg.Uint64(), un)
+	if lo < un {
+		thresh := -un % un
+		for lo < thresh {
+			hi, lo = bits.Mul64(pcg.Uint64(), un)
+		}
+	}
+	return int64(hi)
 }

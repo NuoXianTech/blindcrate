@@ -46,12 +46,15 @@ func QueryVenues(ctx context.Context, req *ListVenuesRequest) (int64, []venue.Ve
 	return db.Paginate[venue.Venue](query, req.Current, req.Size, "sort_order, id")
 }
 
-// doCreateVenue 校验并新建地图
+// doCreateVenue 校验并新建地图; 先在事务外完成蒙特卡洛验算, 再在短事务内加共享锁复核引用并写入
 func doCreateVenue(ctx context.Context, req *VenueRequest) (*venue.Venue, error) {
 	target := &venue.Venue{}
 	ApplyVenue(target, req)
+	if err := venue.Validate(db.DB(ctx), target); err != nil {
+		return nil, err
+	}
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := venue.Validate(tx, target); err != nil {
+		if err := venue.ValidateConfig(tx, target); err != nil {
 			return err
 		}
 		return tx.Create(target).Error
@@ -66,24 +69,39 @@ func doCreateVenue(ctx context.Context, req *VenueRequest) (*venue.Venue, error)
 }
 
 // doUpdateVenue 校验并修改地图, 返回修改后的地图和本次修改的字段; 没有任何字段变化时只更新模拟结果
+//
+// 蒙特卡洛验算在写事务外执行, 避免长时间持有地图行锁和外键共享锁; 落库短事务内加行锁并复核引用。
 func doUpdateVenue(ctx context.Context, venueID uint64, req *VenueRequest) (*venue.Venue, map[string]interface{}, error) {
-	var (
-		target  venue.Venue
-		changes map[string]interface{}
-	)
+	var current venue.Venue
+	if err := db.DB(ctx).First(&current, venueID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, fault.NotFound(venue.VenueNotFound)
+		}
+		return nil, nil, err
+	}
+	if req.Code != current.Code {
+		return nil, nil, fault.Invalid(venue.CodeImmutable)
+	}
+	target := current
+	ApplyVenue(&target, req)
+	if err := venue.Validate(db.DB(ctx), &target); err != nil {
+		return nil, nil, err
+	}
+
+	var changes map[string]interface{}
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := LockVenue(tx, &target, venueID); err != nil {
+		var locked venue.Venue
+		if err := LockVenue(tx, &locked, venueID); err != nil {
 			return err
 		}
-		if req.Code != target.Code {
+		if req.Code != locked.Code {
 			return fault.Invalid(venue.CodeImmutable)
 		}
-		old := target
-		ApplyVenue(&target, req)
-		if err := venue.Validate(tx, &target); err != nil {
+		if err := venue.ValidateConfig(tx, &target); err != nil {
 			return err
 		}
-		changes = audit.Changes(venueFields(&old), venueFields(&target))
+		target.ID, target.CreatedAt = locked.ID, locked.CreatedAt
+		changes = audit.Changes(venueFields(&locked), venueFields(&target))
 		return tx.Save(&target).Error
 	})
 	if err != nil {
@@ -111,25 +129,37 @@ func doSimulateVenue(ctx context.Context, req *VenueRequest) (*SimulateResponseD
 
 // doRecalibrateVenues 按当前的玩法平衡设置逐个重新推导并验算全部地图, 每个地图单独提交
 //
-// 启用的地图验算未通过时不保存, 保留原来的参数, 需要调整后再保存或先停用; 返回每个地图的结果。
+// 启用的地图验算未通过时不保存, 保留原来的参数, 需要调整后再保存或先停用; 验算在写事务外进行, 提交时检查是否被并发修改。
 func doRecalibrateVenues(ctx context.Context) (*RecalibrateResponseData, error) {
-	var ids []uint64
-	if err := db.DB(ctx).Model(&venue.Venue{}).Order("sort_order, id").Pluck("id", &ids).Error; err != nil {
+	var venues []venue.Venue
+	if err := db.DB(ctx).Order("sort_order, id").Find(&venues).Error; err != nil {
 		return nil, err
 	}
-	data := &RecalibrateResponseData{Results: make([]RecalibrateResult, 0, len(ids))}
-	for _, id := range ids {
-		var target venue.Venue
-		err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := LockVenue(tx, &target, id); err != nil {
-				return err
-			}
-			if err := venue.Validate(tx, &target); err != nil {
-				return err
-			}
-			return tx.Save(&target).Error
-		})
-		result := RecalibrateResult{ID: id, Code: target.Code, Name: target.Name, Updated: err == nil}
+	data := &RecalibrateResponseData{Results: make([]RecalibrateResult, 0, len(venues))}
+	for i := range venues {
+		candidate := venues[i]
+		err := venue.Validate(db.DB(ctx), &candidate)
+		if err == nil {
+			err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+				var locked venue.Venue
+				if err := LockVenue(tx, &locked, venues[i].ID); err != nil {
+					return err
+				}
+				if !locked.UpdatedAt.Equal(venues[i].UpdatedAt) {
+					// 模拟期间地图被并发修改, 基于最新记录在事务内重算
+					if err := venue.Validate(tx, &locked); err != nil {
+						return err
+					}
+					candidate = locked
+					return tx.Save(&candidate).Error
+				}
+				if err := venue.ValidateConfig(tx, &candidate); err != nil {
+					return err
+				}
+				return tx.Save(&candidate).Error
+			})
+		}
+		result := RecalibrateResult{ID: candidate.ID, Code: candidate.Code, Name: candidate.Name, Updated: err == nil}
 		var invalid *venue.InvalidError
 		switch {
 		case err == nil:

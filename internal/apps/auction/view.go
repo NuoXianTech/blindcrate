@@ -386,13 +386,18 @@ func outlines(items []DepotItem) []Footprint {
 
 // visibleOutlines 拍品的第 round 轮已经扫出轮廓的藏品占的格子, 与 list 的顺序相同
 func visibleOutlines(list []Footprint, round int32) []Footprint {
-	prints := []Footprint{}
+	return visibleOutlinesInto([]Footprint{}, list, round)
+}
+
+// visibleOutlinesInto 同 visibleOutlines, 复用 dst 切片避免反复分配
+func visibleOutlinesInto(dst, list []Footprint, round int32) []Footprint {
+	dst = dst[:0]
 	for _, f := range list {
 		if f.Round <= round {
-			prints = append(prints, f)
+			dst = append(dst, f)
 		}
 	}
-	return prints
+	return dst
 }
 
 // useCounts 座位 seat 用过的各种道具的个数, 按第一次使用的顺序

@@ -52,16 +52,32 @@ type verdict struct {
 // sortBidders 按出价从高到低, 出价相同时先出价的在前, 再按座位号
 func sortBidders(bidders []bidder) []bidder {
 	sorted := slices.Clone(bidders)
-	slices.SortFunc(sorted, func(a, b bidder) int {
-		if c := cmp.Compare(b.Bid, a.Bid); c != 0 {
-			return c
-		}
-		if c := a.BidAt.Compare(b.BidAt); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Seat, b.Seat)
-	})
+	sortBiddersInPlace(sorted)
 	return sorted
+}
+
+// sortBiddersInPlace 原地按出价从高到低排序, 座位数少时插入排序避免闭包和切片克隆开销
+func sortBiddersInPlace(bidders []bidder) {
+	for i := 1; i < len(bidders); i++ {
+		cur := bidders[i]
+		j := i - 1
+		for j >= 0 && bidderBefore(cur, bidders[j]) {
+			bidders[j+1] = bidders[j]
+			j--
+		}
+		bidders[j+1] = cur
+	}
+}
+
+// bidderBefore a 是否应排在 b 前面: 出价高者在前, 出价相同时先出价者在前, 再按座位号
+func bidderBefore(a, b bidder) bool {
+	if a.Bid != b.Bid {
+		return a.Bid > b.Bid
+	}
+	if c := a.BidAt.Compare(b.BidAt); c != 0 {
+		return c < 0
+	}
+	return a.Seat < b.Seat
 }
 
 // judge 判定第 round 轮, extraRounds 为之前已加的轮数
@@ -71,7 +87,11 @@ func sortBidders(bidders []bidder) []bidder {
 //
 // 成交价见 settlePrice。
 func judge(rule *venue.AuctionRule, round, extraRounds int32, bidders []bidder) verdict {
-	sorted := sortBidders(bidders)
+	return judgeSorted(rule, round, extraRounds, sortBidders(bidders))
+}
+
+// judgeSorted 对已按 sortBiddersInPlace 排好序的出价者判定本轮结果
+func judgeSorted(rule *venue.AuctionRule, round, extraRounds int32, sorted []bidder) verdict {
 	var top, second bidder
 	if len(sorted) > 0 {
 		top = sorted[0]
@@ -91,13 +111,13 @@ func judge(rule *venue.AuctionRule, round, extraRounds int32, bidders []bidder) 
 	if top.Bid == 0 {
 		return verdict{Outcome: OutcomeUnsold}
 	}
-	var tied []int16
-	for _, b := range sorted {
-		if b.Bid == top.Bid {
-			tied = append(tied, b.Seat)
+	if second.Bid == top.Bid && extraRounds < rule.MaxExtraRounds {
+		tied := make([]int16, 0, len(sorted))
+		for _, b := range sorted {
+			if b.Bid == top.Bid {
+				tied = append(tied, b.Seat)
+			}
 		}
-	}
-	if len(tied) > 1 && extraRounds < rule.MaxExtraRounds {
 		slices.Sort(tied)
 		return verdict{Contenders: tied}
 	}
@@ -140,20 +160,37 @@ func previewPieces(n int, rate int32, randN func(n int64) int64) []bool {
 // 第 1 轮见 previewPieces; 之后每隔 rule.RescanEvery 轮再扫描一次, 直到最后一个加轮, 还没扫出的每件按 rule.RescanRate 的概率扫出,
 // 可以一件也扫不出, 否则从"这次没有新轮廓"能推出已经全部扫出。
 func outlineRounds(n int, rule *venue.AuctionRule, randN func(n int64) int64) []int32 {
-	rounds := make([]int32, n)
-	for i, picked := range previewPieces(n, rule.PreviewRate, randN) {
-		if picked {
-			rounds[i] = 1
+	return outlineRoundsInto(nil, n, rule, randN)
+}
+
+// outlineRoundsInto 同 outlineRounds, 复用 dst 切片避免堆分配
+func outlineRoundsInto(dst []int32, n int, rule *venue.AuctionRule, randN func(n int64) int64) []int32 {
+	if cap(dst) < n {
+		dst = make([]int32, n)
+	} else {
+		dst = dst[:n]
+		clear(dst)
+	}
+	if n > 0 && rule.PreviewRate > 0 {
+		some := false
+		for i := range dst {
+			if randN(venue.BasisPoints) < int64(rule.PreviewRate) {
+				dst[i], some = 1, true
+			}
+		}
+		if !some {
+			dst[randN(int64(n))] = 1
 		}
 	}
 	for k := int32(1); k <= rule.Rescans(rule.Rounds+rule.MaxExtraRounds); k++ {
-		for i := range rounds {
-			if rounds[i] == 0 && randN(venue.BasisPoints) < int64(rule.RescanRate) {
-				rounds[i] = 1 + k*rule.RescanEvery
+		round := 1 + k*rule.RescanEvery
+		for i := range dst {
+			if dst[i] == 0 && randN(venue.BasisPoints) < int64(rule.RescanRate) {
+				dst[i] = round
 			}
 		}
 	}
-	return rounds
+	return dst
 }
 
 // hiddenShare 拍品的第 round 轮每件藏品还没扫出轮廓的概率, 0-1; 忽略第 1 轮至少扫出一件的保底

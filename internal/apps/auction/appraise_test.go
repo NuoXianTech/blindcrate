@@ -422,3 +422,75 @@ func TestAppraiseRobust(t *testing.T) {
 		}
 	}
 }
+
+// TestAppraiseWithModelParity 预计算的 oddsModel(含重复条目合并、排序与分段 bestSorted、无提示快路径)与原始 appraise 估值一致
+func TestAppraiseWithModelParity(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 9))
+	kinds := []string{HostHintCount, HostHintBest, HostHintPiece, HostHintValue}
+	perceptions := []string{PerceptionSize, PerceptionArea, PerceptionQuality}
+	trusts := []int32{0, 1, 5000, 8000, 10000}
+	hiddens := []float64{0, 0.25, 0.7, 1}
+
+	for trial := range 20000 {
+		nBase := 1 + rng.IntN(6)
+		odds := make([]venue.PieceOdds, 0, nBase*2)
+		for range nBase {
+			o := venue.PieceOdds{
+				Quality: int16(1 + rng.IntN(6)),
+				Width:   int16(1 + rng.IntN(3)),
+				Height:  int16(1 + rng.IntN(3)),
+				Count:   math.Pow(10, 3*rng.Float64()-2),
+				Price:   math.Pow(10, 5*rng.Float64()),
+			}
+			odds = append(odds, o)
+
+			// 模拟多档次混合公示概率中出现重复的 (Quality, Width, Height, Price) 条目
+			if rng.IntN(2) == 0 {
+				dup := o
+				dup.Count = math.Pow(10, 3*rng.Float64()-2)
+				odds = append(odds, dup)
+			}
+		}
+		if rng.IntN(5) == 0 {
+			odds = append(odds, venue.PieceOdds{Quality: 2, Width: 1, Height: 1, Count: 0, Price: 100})
+		}
+
+		prints := make([]Footprint, rng.IntN(8))
+		for i := range prints {
+			prints[i] = Footprint{X: int16(i), Y: int16(i % 2), Width: int16(1 + rng.IntN(3)), Height: int16(1 + rng.IntN(3))}
+		}
+		hints := make([]HintView, rng.IntN(7))
+		for i := range hints {
+			hints[i] = HintView{
+				Kind:    kinds[rng.IntN(len(kinds))],
+				Quality: int16(rng.IntN(8)),
+				Count:   int32(rng.IntN(12)),
+				X:       int16(rng.IntN(8)),
+				Y:       int16(rng.IntN(2)),
+				Above:   rng.IntN(2) == 0,
+			}
+		}
+		p := &basicParams{
+			Perception:     perceptions[rng.IntN(len(perceptions))],
+			CountInference: int32(rng.IntN(3) * 5000),
+			HintTrust:      trusts[rng.IntN(len(trusts))],
+		}
+		hidden := hiddens[rng.IntN(len(hiddens))]
+
+		want := appraise(odds, prints, hints, hidden, p)
+		model := newOddsModel(odds)
+		got := appraiseWithModel(model, prints, hints, hidden, p)
+		if math.Abs(got-want) > 1e-8*max(1, math.Abs(want)) {
+			t.Fatalf("trial %d: appraiseWithModel=%v, appraise=%v (diff=%g) for odds=%+v prints=%+v hints=%+v hidden=%v params=%+v",
+				trial, got, want, math.Abs(got-want), odds, prints, hints, hidden, p)
+		}
+
+		// 规范化后的 model.kinds 直接传入 appraise 也必须严格等价
+		if model != nil {
+			gotNorm := appraise(model.kinds, prints, hints, hidden, p)
+			if math.Abs(gotNorm-want) > 1e-8*max(1, math.Abs(want)) {
+				t.Fatalf("trial %d: appraise(normalized)=%v, appraise=%v", trial, gotNorm, want)
+			}
+		}
+	}
+}
