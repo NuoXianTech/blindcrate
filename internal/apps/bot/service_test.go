@@ -25,12 +25,14 @@
 package bot
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"gorm.io/gorm"
 )
 
 func TestValidateName(t *testing.T) {
@@ -138,5 +140,48 @@ func TestSampleNames(t *testing.T) {
 	}
 	if fallbackCount != 3 {
 		t.Errorf("fallback count = %d, want 3 (%v)", fallbackCount, padded)
+	}
+}
+
+func TestCheckPersonaUnused(t *testing.T) {
+	saved := personaUsageCheckers
+	t.Cleanup(func() { personaUsageCheckers = saved })
+
+	personaUsageCheckers = nil
+	if err := CheckPersonaUnused(nil, "steady"); err != nil {
+		t.Fatalf("empty checkers: got %v", err)
+	}
+
+	// nil 检查器应直接 panic
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("RegisterPersonaUsage(nil): want panic")
+			}
+		}()
+		RegisterPersonaUsage(nil)
+	}()
+
+	RegisterPersonaUsage(func(_ *gorm.DB, code string) (string, error) {
+		if code == "used" {
+			return "被测试地图引用", nil
+		}
+		return "", nil
+	})
+	RegisterPersonaUsage(func(_ *gorm.DB, code string) (string, error) {
+		if code == "err" {
+			return "", errors.New("db down")
+		}
+		return "", nil
+	})
+
+	if err := CheckPersonaUnused(nil, "free"); err != nil {
+		t.Errorf("free: got %v, want nil", err)
+	}
+	if err := CheckPersonaUnused(nil, "used"); fault.KindOf(err) != fault.KindConflict || err.Error() != "被测试地图引用" {
+		t.Errorf("used: got %v, want conflict", err)
+	}
+	if err := CheckPersonaUnused(nil, "err"); err == nil || fault.KindOf(err) != fault.KindInternal {
+		t.Errorf("err: got %v, want internal error", err)
 	}
 }

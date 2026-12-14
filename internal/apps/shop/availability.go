@@ -43,17 +43,17 @@ type purchaseResources struct {
 	grantable  map[uint64]bool
 }
 
-// queryPurchaseResources 批量读取商品用到的资源, 不为每件商品单独查询。
+// queryPurchaseResources 批量读取商品用到的资源, 不为每件商品单独查询; 货币和物品定义复用进程内缓存。
 func queryPurchaseResources(tx *gorm.DB, userID uint64, items []Item) (*purchaseResources, error) {
 	r := &purchaseResources{currencies: map[string]purchaseCurrency{}, quantities: map[uint64]int64{}, grantable: map[uint64]bool{}}
-	var codes []string
+	var priceCodes, goodsCodes []string
 	var priceIDs, goodsIDs []uint64
 	for _, it := range items {
 		for _, line := range it.Price.Currencies {
-			codes = append(codes, line.Currency)
+			priceCodes = append(priceCodes, line.Currency)
 		}
 		for _, line := range it.Goods.Currencies {
-			codes = append(codes, line.Currency)
+			goodsCodes = append(goodsCodes, line.Currency)
 		}
 		for _, line := range it.Price.Items {
 			priceIDs = append(priceIDs, line.ItemID)
@@ -62,16 +62,34 @@ func queryPurchaseResources(tx *gorm.DB, userID uint64, items []Item) (*purchase
 			goodsIDs = append(goodsIDs, line.ItemID)
 		}
 	}
-	if len(codes) > 0 {
-		var rows []purchaseCurrency
-		if err := tx.Model(&wallet.Currency{}).
-			Select("currencies.code, currencies.is_enabled, COALESCE(wallet_balances.balance, 0) AS balance").
-			Joins("LEFT JOIN wallet_balances ON wallet_balances.currency = currencies.code AND wallet_balances.user_id = ?", userID).
-			Where("currencies.code IN ?", codes).Scan(&rows).Error; err != nil {
+	if len(priceCodes) > 0 || len(goodsCodes) > 0 {
+		currencyMap, err := wallet.CachedCurrencyMap(tx)
+		if err != nil {
+			return nil, err
+		}
+		for _, code := range priceCodes {
+			if c, ok := currencyMap[code]; ok {
+				r.currencies[code] = purchaseCurrency{Code: code, IsEnabled: c.IsEnabled}
+			}
+		}
+		for _, code := range goodsCodes {
+			if _, exists := r.currencies[code]; !exists {
+				if c, ok := currencyMap[code]; ok {
+					r.currencies[code] = purchaseCurrency{Code: code, IsEnabled: c.IsEnabled}
+				}
+			}
+		}
+	}
+	if len(priceCodes) > 0 {
+		var rows []wallet.Balance
+		if err := tx.Select("currency, balance").Where("user_id = ? AND currency IN ?", userID, priceCodes).Find(&rows).Error; err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
-			r.currencies[row.Code] = row
+			if cur, ok := r.currencies[row.Currency]; ok {
+				cur.Balance = row.Balance
+				r.currencies[row.Currency] = cur
+			}
 		}
 	}
 	if len(priceIDs) > 0 {
@@ -84,12 +102,14 @@ func queryPurchaseResources(tx *gorm.DB, userID uint64, items []Item) (*purchase
 		}
 	}
 	if len(goodsIDs) > 0 {
-		var ids []uint64
-		if err := tx.Model(&item.Item{}).Where("id IN ? AND is_enabled", goodsIDs).Pluck("id", &ids).Error; err != nil {
+		resolved, err := item.Resolve(tx, goodsIDs)
+		if err != nil {
 			return nil, err
 		}
-		for _, id := range ids {
-			r.grantable[id] = true
+		for _, id := range goodsIDs {
+			if it := resolved[id]; it != nil && !it.IsPlaceholder && it.IsEnabled {
+				r.grantable[id] = true
+			}
 		}
 	}
 	return r, nil

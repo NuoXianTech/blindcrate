@@ -1,28 +1,17 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
-import {LoaderCircle, Plus, Search, Undo2} from 'lucide-react';
+import {useState} from 'react';
+import {Plus, Search, Undo2} from 'lucide-react';
 import {toast} from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {bundleText} from '@/components/common/admin/editors';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
-import {useSubmit} from '@/hooks/use-submit';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
-import {toErrorMessage} from '@/lib/services/core';
-import type {ListMailBroadcastsData, MailBroadcast} from '@/lib/services/mailbox';
+import type {MailBroadcast} from '@/lib/services/mailbox';
 import {formatDateTime} from '@/lib/utils';
 import {BroadcastDialog, type BroadcastOptions} from './BroadcastDialog';
 import {PAGE_SIZE} from './constants';
@@ -31,47 +20,25 @@ import {PAGE_SIZE} from './constants';
  * 全服邮件: 列表带放进信箱和已领取的人数, 发送新的和撤回
  */
 export function BroadcastsPanel({options}: { options: BroadcastOptions }) {
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListMailBroadcastsData | null>(null);
   // 列表加载的时间, 用于判断是否已过期
   const [loadedAt, setLoadedAt] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<MailBroadcast | null>(null);
-  const {pending, submit} = useSubmit();
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setData(await services.mailboxAdmin.listBroadcasts({current, size: PAGE_SIZE, keyword: keyword || undefined}));
-      setLoadedAt(Date.now());
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword]);
+  const {data, loading, current, setCurrent, keywordInput, setKeywordInput, handleSearch, reload} = useAdminList(
+      async ({current, keyword}) => {
+        const res = await services.mailboxAdmin.listBroadcasts({current, size: PAGE_SIZE, keyword: keyword || undefined});
+        setLoadedAt(Date.now());
+        return res;
+      },
+  );
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
-
-  const handleRevoke = submit(async () => {
+  const handleRevoke = async () => {
     if (!revoking) return;
     const {removed} = await services.mailboxAdmin.revokeBroadcast(revoking.id);
     toast.success(removed ? `已撤回, ${removed} 封未领取的邮件移出了信箱` : '已撤回');
-    setRevoking(null);
-    await load();
-  });
+    await reload();
+  };
 
   const {items, currencies} = options;
 
@@ -170,25 +137,16 @@ export function BroadcastsPanel({options}: { options: BroadcastOptions }) {
 
       <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
-      <BroadcastDialog open={creating} options={options} onClose={() => setCreating(false)} onSaved={() => void load()} />
+      <BroadcastDialog open={creating} options={options} onClose={() => setCreating(false)} onSaved={() => void reload()} />
 
-      <AlertDialog open={!!revoking} onOpenChange={(open) => !open && !pending && setRevoking(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>撤回 {revoking?.title}</AlertDialogTitle>
-            <AlertDialogDescription>
-              撤回后不再放进信箱; 已放进信箱但附件未领取的邮件移出信箱, 已领取的附件不收回。撤回后不能恢复。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={pending} onClick={handleRevoke}>
-              {pending && <LoaderCircle className="animate-spin" />}
-              撤回
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!revoking}
+        onClose={() => setRevoking(null)}
+        title={`撤回 ${revoking?.title ?? ''}`}
+        description="撤回后不再放进信箱; 已放进信箱但附件未领取的邮件移出信箱, 已领取的附件不收回。撤回后不能恢复。"
+        confirmLabel="撤回"
+        onConfirm={handleRevoke}
+      />
     </div>
   );
 }

@@ -1,8 +1,7 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Undo2} from 'lucide-react';
-import {toast} from 'sonner';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
@@ -11,12 +10,11 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {bundleText} from '@/components/common/admin/editors';
 import {Actor, IDFilterForm} from '@/components/common/admin/transactions/TransactionFilters';
 import type {IDFilters} from '@/components/common/admin/transactions/constants';
-import {useAuth} from '@/components/common/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
-import {toErrorMessage} from '@/lib/services/core';
-import {SHOP_ORDER_STATUS, type AdminShopItem, type AdminShopOrder, type ListAdminShopOrdersData} from '@/lib/services/shop';
+import {SHOP_ORDER_STATUS, type AdminShopItem, type AdminShopOrder} from '@/lib/services/shop';
 import {formatDateTime} from '@/lib/utils';
 import {RefundOrderDialog} from './RefundOrderDialog';
 import {ALL, PAGE_SIZE, SHOP_ITEM_LIMIT, STATUS_LABELS, dayStart} from './constants';
@@ -25,18 +23,28 @@ import {ALL, PAGE_SIZE, SHOP_ITEM_LIMIT, STATUS_LABELS, dayStart} from './consta
  * 商城订单: 按用户、商品、状态和日期筛选, 给已支付的订单退款
  */
 export function ShopOrdersMain() {
-  const isAdmin = !!useAuth().user?.is_admin;
   const [ids, setIDs] = useState<IDFilters>({});
   const [shopItem, setShopItem] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListAdminShopOrdersData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [shopItems, setShopItems] = useState<AdminShopItem[]>([]);
   const [refunding, setRefunding] = useState<AdminShopOrder | null>(null);
   const catalog = useAdminCatalog();
+
+  const {isAdmin, data, loading, current, setCurrent, reload} = useAdminList(
+      ({current}) => services.shopAdmin.listShopOrders({
+        current,
+        size: PAGE_SIZE,
+        user_id: ids.user_id,
+        shop_item_id: shopItem === ALL ? undefined : Number(shopItem),
+        status: status === ALL ? undefined : (status as AdminShopOrder['status']),
+        start_time: dayStart(startDate),
+        // 结束日期包含当天
+        end_time: dayStart(endDate, 1),
+      }),
+      [ids, shopItem, status, startDate, endDate],
+  );
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -46,33 +54,6 @@ export function ShopOrdersMain() {
           // 只影响商品筛选的选项
         });
   }, [isAdmin]);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(await services.shopAdmin.listShopOrders({
-        current,
-        size: PAGE_SIZE,
-        user_id: ids.user_id,
-        shop_item_id: shopItem === ALL ? undefined : Number(shopItem),
-        status: status === ALL ? undefined : (status as AdminShopOrder['status']),
-        start_time: dayStart(startDate),
-        // 结束日期包含当天
-        end_time: dayStart(endDate, 1),
-      }));
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, ids, shopItem, status, startDate, endDate, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 翻页和筛选时重新拉取
-    void load();
-  }, [load]);
 
   const changeFilter = (set: (value: string) => void) => (value: string) => {
     set(value);
@@ -223,7 +204,7 @@ export function ShopOrdersMain() {
         price={refunding ? textOf(refunding.price) : ''}
         goods={refunding ? textOf(refunding.goods) : ''}
         onClose={() => setRefunding(null)}
-        onSaved={load}
+        onSaved={reload}
       />
     </div>
   );

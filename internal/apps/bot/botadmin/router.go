@@ -25,12 +25,9 @@
 package botadmin
 
 import (
-	"fmt"
-
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
-	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -250,16 +247,6 @@ type PersonaRequest struct {
 	Strategy    string         `json:"strategy" binding:"required,max=32"` // 决策策略的代码, 见 GET /admin/bot/strategies
 	Params      map[string]any `json:"params" binding:"-"`                 // 策略参数, 缺少的参数取默认值
 }
-
-// InUseError 风格正在被地图使用, 不能删除
-type InUseError struct {
-	Venue string // 引用风格的一张地图的代码
-}
-
-func (e *InUseError) Error() string { return fmt.Sprintf(bot.PersonaInUse, e.Venue) }
-
-// Kind 错误的类别, 见 fault
-func (e *InUseError) Kind() fault.Kind { return fault.KindConflict }
 
 // CreateBotPersona
 // @Tags admin

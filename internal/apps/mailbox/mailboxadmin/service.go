@@ -27,7 +27,6 @@ package mailboxadmin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,7 +79,7 @@ func sameSendRequest(existing []mailbox.Mail, userIDs []uint64, letter *mailbox.
 func doSendMails(ctx context.Context, req *SendMailsRequest) (int64, *mailbox.Letter, error) {
 	userIDs := slices.Compact(slices.Sorted(slices.Values(req.UserIDs)))
 	if len(userIDs) == 0 || len(userIDs) > mailbox.MaxRecipients {
-		return 0, nil, &mailbox.InvalidError{Reason: mailbox.RecipientsInvalid}
+		return 0, nil, fault.Invalid(mailbox.RecipientsInvalid)
 	}
 	expiresAt, err := mailbox.Expiry(ctx, req.ExpireDays)
 	if err != nil {
@@ -122,7 +121,7 @@ func doSendMails(ctx context.Context, req *SendMailsRequest) (int64, *mailbox.Le
 					missing = append(missing, strconv.FormatUint(id, 10))
 				}
 			}
-			return &mailbox.InvalidError{Reason: fmt.Sprintf(mailbox.UsersNotFound, strings.Join(missing, ", "))}
+			return fault.Invalid(mailbox.UsersNotFound, strings.Join(missing, ", "))
 		}
 		mails := make([]mailbox.Mail, len(userIDs))
 		for i, id := range userIDs {
@@ -256,7 +255,7 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 		if err := condition.Validate(tx, target.Requirements); err != nil {
 			var invalid *condition.InvalidError
 			if errors.As(err, &invalid) {
-				return &mailbox.InvalidError{Reason: fmt.Sprintf(mailbox.RequirementInvalid, invalid.Error())}
+				return fault.Invalid(mailbox.RequirementInvalid, invalid.Error())
 			}
 			return err
 		}

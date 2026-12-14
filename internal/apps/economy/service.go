@@ -28,6 +28,7 @@ import (
 	"strconv"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/ledger"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
@@ -38,7 +39,8 @@ import (
 
 func init() {
 	auth.OnRegister(grantSignup)
-	mailbox.RegisterSource(SourceWelcome, "新手欢迎", wallet.BizSignupGrant)
+	ledger.RegisterBizType(ledger.KindWallet, BizSignupGrant, "新手资金")
+	mailbox.RegisterSource(SourceWelcome, "新手欢迎", BizSignupGrant)
 	wallet.RegisterCurrencyUsage("settings.economy", checkEconomyCurrency)
 }
 

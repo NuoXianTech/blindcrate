@@ -34,6 +34,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
+	"github.com/NuoXianTech/blindcrate/internal/apps/ledger"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
@@ -43,6 +44,9 @@ import (
 func init() {
 	item.RegisterCategory(CategoryConsumable, "道具")
 	stats.RegisterMetric(MetricItemUsed, "使用道具次数")
+	ledger.RegisterBizType(ledger.KindInventory, BizUse, "使用道具")
+	ledger.RegisterBizType(ledger.KindInventory, BizUseRefund, "退还道具")
+	ledger.RegisterBizType(ledger.KindWallet, BizUseRefund, "道具折现退还")
 	reward.RegisterBizType(BizUseReward, "使用物品获得")
 }
 
@@ -51,16 +55,6 @@ var sceneNames = map[string]string{
 	SceneMatch:     "对局中",
 	SceneInventory: "背包中",
 }
-
-// InvalidError 效果配置不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
 
 // definition 一种效果, 由 Register 生成
 type definition struct {
@@ -159,20 +153,20 @@ func SceneOf(code string) string {
 
 // Validate 保存物品前校验类别、效果和参数, 返回规范化后的参数: 按参数结构体重新编码, 没有效果时为空对象
 //
-// 配置不合法时返回 *InvalidError, 提示可以直接展示; 其他错误为查库失败等内部错误。
+// 配置不合法时返回 fault.KindInvalid 错误, 提示可以直接展示; 其他错误为查库失败等内部错误。
 func Validate(tx *gorm.DB, category, code string, values map[string]any) (map[string]any, error) {
 	if code == "" {
 		if len(values) > 0 {
-			return nil, &InvalidError{Reason: ParamsWithoutEffect}
+			return nil, fault.Invalid(ParamsWithoutEffect)
 		}
 		return map[string]any{}, nil
 	}
 	if category == item.CategoryCollectible {
-		return nil, &InvalidError{Reason: EffectNotAllowed}
+		return nil, fault.Invalid(EffectNotAllowed)
 	}
 	def, ok := definitions[code]
 	if !ok {
-		return nil, &InvalidError{Reason: EffectNotFound}
+		return nil, fault.Invalid(EffectNotFound)
 	}
 	decoded, problem, err := def.schema.ValidateMap(tx, values)
 	switch {
@@ -181,9 +175,9 @@ func Validate(tx *gorm.DB, category, code string, values map[string]any) (map[st
 	case problem == nil:
 		return params.Normalize(decoded)
 	case problem.Malformed:
-		return nil, &InvalidError{Reason: ParamsInvalid}
+		return nil, fault.Invalid(ParamsInvalid)
 	}
-	return nil, &InvalidError{Reason: fmt.Sprintf(ParamsRuleInvalid, problem.Reason)}
+	return nil, fault.Invalid(ParamsRuleInvalid, problem.Reason)
 }
 
 // Apply 按效果代码执行, 返回使用的结果; 效果不存在或不属于 scene 时返回错误
@@ -222,7 +216,7 @@ func Consume(tx *gorm.DB, req *UseRequest) (*reward.Result, bool, error) {
 	result, replayed, err := reward.Apply(tx, &reward.ApplyRequest{
 		UserID:         req.UserID,
 		Bundle:         reward.Bundle{Items: []reward.ItemLine{{ItemID: req.ItemID, Quantity: -1}}},
-		BizType:        inventory.BizItemUse,
+		BizType:        BizUse,
 		BizID:          req.BizID,
 		IdempotencyKey: req.IdempotencyKey,
 		Remark:         req.Remark,
@@ -252,7 +246,7 @@ func Refund(tx *gorm.DB, req *RefundRequest) (*reward.Result, bool, error) {
 	return reward.Apply(tx, &reward.ApplyRequest{
 		UserID:         req.UserID,
 		Bundle:         bundle,
-		BizType:        inventory.BizItemUseRefund,
+		BizType:        BizUseRefund,
 		BizID:          req.BizID,
 		IdempotencyKey: req.IdempotencyKey,
 		Remark:         req.Remark,

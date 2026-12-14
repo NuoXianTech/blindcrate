@@ -4,19 +4,9 @@ import {useCallback, useEffect, useState} from 'react';
 import {CheckCheck, Gift, LoaderCircle} from 'lucide-react';
 import {toast} from 'sonner';
 import {cn} from 'cn';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import {Button} from '@/components/ui/button';
 import {useAuth} from '@/components/common/auth';
-import {Pagination} from '@/components/common/layout';
+import {ConfirmDialog, Pagination} from '@/components/common/layout';
 import {RewardResultDialog} from '@/components/common/reward';
 import {afterJitter, refreshMailCounts, useMailCounts} from '@/hooks/use-mail-counts';
 import {useSubmit} from '@/hooks/use-submit';
@@ -42,7 +32,6 @@ export function MailMain() {
   const [result, setResult] = useState<ClaimMailsResult | null>(null);
   const claimSubmit = useSubmit();
   const bulkSubmit = useSubmit();
-  const deleteSubmit = useSubmit();
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -108,16 +97,15 @@ export function MailMain() {
     await Promise.all([load(), refreshMailCounts()]);
   });
 
-  const handleDelete = deleteSubmit.submit(async () => {
+  const handleDelete = async () => {
     if (!deleting) return;
     await services.mailbox.remove(deleting.id);
     if (deleting.id === selectedId) setSelectedId(null);
-    setDeleting(null);
     toast.success('已删除');
     // 删掉了这一页的最后一封时回到上一页, 由翻页触发拉取
     if (data?.mails.length === 1 && current > 1) setCurrent(current - 1);
     else await load();
-  });
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -160,21 +148,14 @@ export function MailMain() {
         </div>
       </div>
 
-      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && !deleteSubmit.pending && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除邮件</AlertDialogTitle>
-            <AlertDialogDescription>删除后不能恢复。确定删除「{deleting?.title}」吗?</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteSubmit.pending}>取消</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={deleteSubmit.pending} onClick={handleDelete}>
-              {deleteSubmit.pending && <LoaderCircle className="animate-spin" />}
-              删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title="删除邮件"
+        description={`删除后不能恢复。确定删除「${deleting?.title ?? ''}」吗?`}
+        confirmLabel="删除"
+        onConfirm={handleDelete}
+      />
 
       {/* 一键领取时说明领取和跳过的封数 */}
       <RewardResultDialog

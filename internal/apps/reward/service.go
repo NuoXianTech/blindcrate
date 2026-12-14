@@ -85,7 +85,7 @@ func bundleUsageSQL(table, column string) string {
 type ApplyRequest struct {
 	UserID         uint64
 	Bundle         Bundle
-	BizType        string // 业务类型, 需要用 RegisterBizType 登记(早期的在 wallet 和 inventory 的 constants.go 中), 最长 32
+	BizType        string // 业务类型, 需要用 RegisterBizType 或 ledger.RegisterBizType 登记, 最长 32
 	BizID          string // 业务单号, 最长 64
 	IdempotencyKey string // 非空时同一个 key 只生效一次, 需带业务前缀保证全局唯一, 最长 MaxIdempotencyKeyLength
 	OperatorID     uint64 // 操作人, 0 表示系统

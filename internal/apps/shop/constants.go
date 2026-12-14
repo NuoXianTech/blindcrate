@@ -50,8 +50,16 @@ const ImagePurpose = "shop"
 const (
 	// SourceRefund 邮件来源: 管理员订单退款通知, 来源单号为订单 ID
 	SourceRefund = "shop_refund"
+
 	// refundMailTitle 退款通知邮件的标题
 	refundMailTitle = "商城订单已退款"
+)
+
+// 流水业务类型
+const (
+	BizBuy    = "shop_buy"    // 商城购买时扣除的价格, biz_id 为订单 ID
+	BizGrant  = "shop_grant"  // 商城购买得到的商品, biz_id 为订单 ID
+	BizRefund = "shop_refund" // 管理员退款: 退还价格并收回商品, biz_id 为订单 ID
 )
 
 // metricPrefix 限购计数指标的前缀, 见 Metric

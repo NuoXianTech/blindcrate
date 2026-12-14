@@ -10,6 +10,7 @@ import {Input} from '@/components/ui/input';
 import {SubmitButton} from '@/components/common/form';
 import {RewardResultDialog} from '@/components/common/reward';
 import {useSubmit} from '@/hooks/use-submit';
+import {ROUTES} from '@/lib/access';
 import services from '@/lib/services';
 import type {RedeemResult} from '@/lib/services/redeem';
 
@@ -20,9 +21,6 @@ interface RedeemValues {
 /** 输入框中的兑换码最多的字符数, 含分隔用的空格和连字符, 与后端一致 */
 const MAX_CODE_INPUT = 64;
 
-/**
- * 兑换码入口: 点击后输入兑换码, 兑换成功后展示得到的奖励
- */
 /**
  * 兑换码入口: 兑换成功后奖励以邮件发放, 在信箱中领取
  */
@@ -57,6 +55,7 @@ export function RedeemButton() {
         lines={result?.reward ?? null}
         title="兑换成功"
         description={result && `${result.name} 的奖励已发送到信箱, 请在邮件中领取`}
+        action={{label: '前往信箱', href: ROUTES.mail}}
         onClose={() => setResult(null)}
       />
     </>

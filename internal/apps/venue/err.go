@@ -52,6 +52,7 @@ const (
 	BalanceFailed      = "验算未通过, 不能启用: %s"
 	BotsEmpty          = "%s模式至少配置一种人机风格"
 	BotsInvalid        = "%s模式: %s"
+	PersonaInUse       = "风格正在被地图 %s 使用, 请先在地图中移除"
 	ConsumableNotFound = "可用道具中的物品 %d 不存在"
 	ConsumableUnusable = "可用道具中的 %s 不能在对局中使用"
 	HostQualityInvalid = "主持人: 高品质 %d 不存在"

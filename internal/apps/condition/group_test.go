@@ -134,6 +134,17 @@ func TestGroupEvaluate(t *testing.T) {
 	if unmet, err := FirstUnmet(nil, 1, list[:1]); err != nil || unmet != nil {
 		t.Errorf("all met: %+v, %v", unmet, err)
 	}
+
+	// EvaluateAll 返回全部进度以及是否全部满足
+	if progress, met, err := EvaluateAll(nil, 1, nil); err != nil || !met || len(progress) != 0 {
+		t.Errorf("EvaluateAll(empty) = (%v, %v, %v), want ([], true, nil)", progress, met, err)
+	}
+	if progress, met, err := EvaluateAll(nil, 1, list[:1]); err != nil || !met || len(progress) != 1 {
+		t.Errorf("EvaluateAll(met) = (%v, %v, %v), want (len 1, true, nil)", progress, met, err)
+	}
+	if progress, met, err := EvaluateAll(nil, 1, list); err != nil || met || len(progress) != 2 {
+		t.Errorf("EvaluateAll(unmet) = (%v, %v, %v), want (len 2, false, nil)", progress, met, err)
+	}
 }
 
 func TestRewrite(t *testing.T) {

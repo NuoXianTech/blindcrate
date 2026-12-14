@@ -65,6 +65,28 @@ func TestFailureOf(t *testing.T) {
 	}
 }
 
+func TestMapFailure(t *testing.T) {
+	unavailable := errors.New("reward unavailable")
+	tooLarge := errors.New("reward too large")
+	dbErr := errors.New("db timeout")
+
+	if got := MapFailure(nil, unavailable, tooLarge); got != nil {
+		t.Errorf("nil: got %v, want nil", got)
+	}
+	if got := MapFailure(errors.New(item.ItemNotFound), unavailable, tooLarge); got != unavailable {
+		t.Errorf("unavailable: got %v, want %v", got, unavailable)
+	}
+	if got := MapFailure(errors.New(wallet.AmountInvalid), unavailable, tooLarge); got != tooLarge {
+		t.Errorf("tooLarge: got %v, want %v", got, tooLarge)
+	}
+	if got := MapFailure(dbErr, unavailable, tooLarge); got != dbErr {
+		t.Errorf("other: got %v, want %v", got, dbErr)
+	}
+	if got := Delivered.Map(unavailable, tooLarge); got != nil {
+		t.Errorf("Delivered.Map: got %v, want nil", got)
+	}
+}
+
 func TestMergeLines(t *testing.T) {
 	if got := MergeLines(nil); got == nil || len(got) != 0 {
 		t.Fatalf("empty: got %#v, want non-nil empty slice", got)

@@ -70,6 +70,26 @@ func FailureOf(err error) Failure {
 	return Delivered
 }
 
+// Map 将奖励内容失败的原因映射为调用方的业务错误; Delivered 返回 nil
+func (f Failure) Map(unavailable, tooLarge error) error {
+	switch f {
+	case Unavailable:
+		return unavailable
+	case TooLarge:
+		return tooLarge
+	default:
+		return nil
+	}
+}
+
+// MapFailure 判断 err 是否为奖励内容不可发放错误, 是则映射为对应业务错误, 否则原样返回 err
+func MapFailure(err, unavailable, tooLarge error) error {
+	if mapped := FailureOf(err).Map(unavailable, tooLarge); mapped != nil {
+		return mapped
+	}
+	return err
+}
+
 // Prepare 把配置中的一份奖励换成现在实际要发放的内容: 已下架或已删除的物品按回收价折成货币(见 Deliverable), 再合并同类项
 //
 // 全是已下架且没有回收价的物品时什么也发不出, 返回的错误 FailureOf 为 Unavailable; 合并后超出上限时为 TooLarge。

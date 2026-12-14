@@ -63,6 +63,17 @@ const (
 // MetricBidWon 统计指标: 成交次数, 成交者结算时累加
 const MetricBidWon = "bid_won"
 
+// 流水业务类型
+const (
+	BizEntryFee     = "match_entry_fee"     // 对局的入场费和入场代价, biz_id 为对局 ID
+	BizCarryFreeze  = "match_carry_freeze"  // 开局时冻结带入资金, biz_id 为对局 ID
+	BizCarryRelease = "match_carry_release" // 结算或取消时解冻剩余的带入资金, biz_id 为对局 ID
+	BizBidSettle    = "match_bid_settle"    // 成交时从冻结的带入资金中扣除成交价, biz_id 为对局 ID
+	BizRefund       = "match_refund"        // 流拍或取消时退还入场费和入场代价, biz_id 为对局 ID
+	BizReward       = "match_reward"        // 成交者获得的藏品, 已下架的藏品按回收价折成货币, biz_id 为对局 ID
+	BizPoolShare    = "match_pool_share"    // 已取消的奖池分红, 不再产生, 保留名称用于展示旧流水, biz_id 为对局 ID
+)
+
 // 结算结果
 const (
 	OutcomeSold      = "sold"      // 成交

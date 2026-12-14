@@ -121,26 +121,6 @@ func init() {
 // codePattern 任务代码, 小写字母、数字和下划线
 var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
-// InvalidError 任务配置不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
-// RejectedError 不能领取, Error 返回的提示可以直接展示给玩家
-type RejectedError struct {
-	Reason string
-}
-
-func (e *RejectedError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *RejectedError) Kind() fault.Kind { return fault.KindForbidden }
-
 // Cycle 一种任务周期
 type Cycle struct {
 	Code  string `json:"code"`
@@ -159,41 +139,41 @@ func ValidCycle(cycle string) bool {
 
 // Validate 保存任务前校验配置, 校验后合并奖励中的同类项
 //
-// 配置不合法时返回 *InvalidError; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
+// 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
 func Validate(tx *gorm.DB, m *Mission) error {
 	if !codePattern.MatchString(m.Code) {
-		return &InvalidError{Reason: CodeInvalid}
+		return fault.Invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(m.Name); n < 1 || n > maxNameLength {
-		return &InvalidError{Reason: NameInvalid}
+		return fault.Invalid(NameInvalid)
 	}
 	if utf8.RuneCountInString(m.Description) > maxDescriptionLength {
-		return &InvalidError{Reason: DescriptionInvalid}
+		return fault.Invalid(DescriptionInvalid)
 	}
 	if !ValidCycle(m.Cycle) {
-		return &InvalidError{Reason: CycleInvalid}
+		return fault.Invalid(CycleInvalid)
 	}
 	if !stats.ValidScope(m.Scope) {
-		return &InvalidError{Reason: ScopeInvalid}
+		return fault.Invalid(ScopeInvalid)
 	}
 	if m.Target < 1 || m.Target > MaxTarget {
-		return &InvalidError{Reason: TargetInvalid}
+		return fault.Invalid(TargetInvalid)
 	}
 	if _, ok, err := stats.MetricName(tx, m.Metric); err != nil {
 		return err
 	} else if !ok {
-		return &InvalidError{Reason: MetricInvalid}
+		return fault.Invalid(MetricInvalid)
 	}
 	bundle, err := reward.Check(tx, m.Reward)
 	if err != nil {
 		var invalid *reward.InvalidError
 		if errors.As(err, &invalid) {
-			return &InvalidError{Reason: fmt.Sprintf(RewardInvalid, invalid.Reason)}
+			return fault.Invalid(RewardInvalid, invalid.Reason)
 		}
 		return err
 	}
 	if bundle.IsEmpty() {
-		return &InvalidError{Reason: RewardEmpty}
+		return fault.Invalid(RewardEmpty)
 	}
 	m.Reward = bundle
 	if m.Requirements == nil {
@@ -202,7 +182,7 @@ func Validate(tx *gorm.DB, m *Mission) error {
 	if err := condition.Validate(tx, m.Requirements); err != nil {
 		var conditionErr *condition.InvalidError
 		if errors.As(err, &conditionErr) {
-			return &InvalidError{Reason: fmt.Sprintf(RequirementInvalid, conditionErr.Error())}
+			return fault.Invalid(RequirementInvalid, conditionErr.Error())
 		}
 		return err
 	}
@@ -319,13 +299,9 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 		if group == nil {
 			continue
 		}
-		requirements, err := condition.Evaluate(evalTx, userID, m.Requirements)
+		requirements, eligible, err := condition.EvaluateAll(evalTx, userID, m.Requirements)
 		if err != nil {
 			return nil, err
-		}
-		eligible := true
-		for _, p := range requirements {
-			eligible = eligible && p.Met
 		}
 		period := Period(m.Cycle, now)
 		view := MissionView{
@@ -419,18 +395,6 @@ type ClaimResult struct {
 	Received []reward.Line `json:"received"` // 实际得到的货币和物品, 已下架的物品按回收价折成了货币
 }
 
-// failureError 将奖励内容本身不可发放的原因转换为任务模块错误, 非内容失败返回 nil
-func failureError(failure reward.Failure) error {
-	switch failure {
-	case reward.Unavailable:
-		return fault.Forbidden(RewardUnavailable)
-	case reward.TooLarge:
-		return fault.Forbidden(RewardTooLarge)
-	default:
-		return nil
-	}
-}
-
 // Claim 领取任务当前周期的奖励
 //
 // 领取记录的主键防止同一周期重复领取, 发放的幂等键再兜底一次; 不对配置表加共享锁, 避免跨日刷新时触发 MultiXact 争用。
@@ -451,7 +415,7 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 			return err
 		}
 		if unmet != nil {
-			return &RejectedError{Reason: fmt.Sprintf(RequirementUnmet, unmet.Text)}
+			return fault.Forbidden(RequirementUnmet, unmet.Text)
 		}
 		value, err := stats.Get(tx, userID, m.Scope, period, m.Metric)
 		if err != nil {
@@ -477,10 +441,7 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 			IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", m.ID, period, userID),
 			Remark:         m.Name,
 		})
-		if failure := failureError(reward.FailureOf(err)); failure != nil {
-			return failure
-		}
-		return err
+		return reward.MapFailure(err, fault.Forbidden(RewardUnavailable), fault.Forbidden(RewardTooLarge))
 	})
 	if err != nil {
 		return nil, err
@@ -592,7 +553,7 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			return err
 		}
 		if len(batch.Claimed) == 0 {
-			if failure := failureError(batch.FirstFailure); failure != nil {
+			if failure := batch.FirstFailure.Map(fault.Forbidden(RewardUnavailable), fault.Forbidden(RewardTooLarge)); failure != nil {
 				return failure
 			}
 			return fault.Conflict(NoClaimableMission)

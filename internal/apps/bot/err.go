@@ -41,7 +41,6 @@ const (
 	ParamsInvalid      = "策略参数格式不正确"
 	ParamsRuleInvalid  = "策略参数: %s"
 	PersonaNotFound    = "风格不存在"
-	PersonaInUse       = "风格正在被地图 %s 使用, 请先在地图中移除"
 	PersonasDuplicated = "人机风格 %s 重复"
 	PersonasMissing    = "人机风格 %s 不存在"
 	PersonasBroken     = "人机风格 %s 的策略已不存在, 请先修改风格"

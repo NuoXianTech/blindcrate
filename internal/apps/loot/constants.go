@@ -24,12 +24,8 @@
 
 package loot
 
-const (
-	// MaxEntries 每个掉落池最多的条目数
-	MaxEntries = 200
-	// MaxRollTimes 一次最多抽取的次数
-	MaxRollTimes = 100
-)
+// MaxEntries 每个掉落池最多的条目数
+const MaxEntries = 200
 
 // 操作日志的对象类型, 见 audit.Record
 const (

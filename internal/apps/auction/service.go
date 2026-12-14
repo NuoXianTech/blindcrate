@@ -41,6 +41,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
+	"github.com/NuoXianTech/blindcrate/internal/apps/ledger"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
@@ -59,6 +60,13 @@ func init() {
 	match.RegisterProvider(venue.ModePve, &provider{kind: venue.ModePve})
 	match.RegisterProvider(venue.ModeRanked, &provider{kind: venue.ModeRanked})
 	stats.RegisterMetric(MetricBidWon, "成交次数")
+	reward.RegisterBizType(BizEntryFee, "对局入场费")
+	reward.RegisterBizType(BizRefund, "对局退还")
+	reward.RegisterBizType(BizReward, "竞拍所得")
+	ledger.RegisterBizType(ledger.KindWallet, BizCarryFreeze, "冻结带入资金")
+	ledger.RegisterBizType(ledger.KindWallet, BizCarryRelease, "解冻带入资金")
+	ledger.RegisterBizType(ledger.KindWallet, BizBidSettle, "竞拍成交")
+	ledger.RegisterBizType(ledger.KindWallet, BizPoolShare, "奖池分红")
 	ws.Handle(MessageBid, handleBid)
 	ws.Handle(MessageUse, handleUse)
 	registerEffects()
@@ -265,7 +273,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	result, replayed, err := reward.Apply(tx, &reward.ApplyRequest{
 		UserID:         userID,
 		Bundle:         entry.Negate(),
-		BizType:        wallet.BizMatchEntryFee,
+		BizType:        BizEntryFee,
 		BizID:          bizID,
 		IdempotencyKey: matchKey(m.ID, "entry", userID),
 		Remark:         remark,
@@ -284,7 +292,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 		Currency:       v.BidCurrency,
 		Amount:         -carry,
 		FrozenAmount:   carry,
-		BizType:        wallet.BizMatchCarryFreeze,
+		BizType:        BizCarryFreeze,
 		BizID:          bizID,
 		IdempotencyKey: matchKey(m.ID, "freeze", userID),
 		Remark:         remark,
@@ -1021,7 +1029,7 @@ func (st *state) settleLot(tx *gorm.DB, result verdict) error {
 			return err
 		}
 		if p.UserID != 0 && !p.IsPractice {
-			if err := st.changeWallet(tx, p, 0, -result.Price, wallet.BizMatchBidSettle, lotAction("settle", lot.LotNo)); err != nil {
+			if err := st.changeWallet(tx, p, 0, -result.Price, BizBidSettle, lotAction("settle", lot.LotNo)); err != nil {
 				return err
 			}
 			if err := st.grantDepot(tx, p, lot.LotNo); err != nil {
@@ -1242,7 +1250,7 @@ func (st *state) grantDepot(tx *gorm.DB, p *Player, lotNo int32) error {
 	if err != nil {
 		return err
 	}
-	return st.applyReward(tx, p, bundle, wallet.BizMatchReward, lotAction("reward", lotNo))
+	return st.applyReward(tx, p, bundle, BizReward, lotAction("reward", lotNo))
 }
 
 // refund 退还 p 的入场代价并清空 EntryCost, 已下架或已删除的物品按当前回收价折成货币
@@ -1254,7 +1262,7 @@ func (st *state) refund(tx *gorm.DB, p *Player) error {
 	if err != nil {
 		return err
 	}
-	if err := st.applyReward(tx, p, bundle, wallet.BizMatchRefund, "refund"); err != nil {
+	if err := st.applyReward(tx, p, bundle, BizRefund, "refund"); err != nil {
 		return err
 	}
 	p.EntryCost = reward.Bundle{}
@@ -1291,7 +1299,7 @@ func (st *state) release(tx *gorm.DB, p *Player, amount int64) error {
 	if amount <= 0 {
 		return nil
 	}
-	return st.changeWallet(tx, p, amount, -amount, wallet.BizMatchCarryRelease, "release")
+	return st.changeWallet(tx, p, amount, -amount, BizCarryRelease, "release")
 }
 
 // changeWallet 变动 p 的出价货币, 事务提交后推送

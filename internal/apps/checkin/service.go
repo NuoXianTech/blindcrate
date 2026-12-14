@@ -269,13 +269,7 @@ func Checkin(ctx context.Context, userID uint64) (*CheckinResult, error) {
 			IdempotencyKey: fmt.Sprintf("checkin:%d:%s", userID, today),
 			Remark:         fmt.Sprintf("签到第 %d 天", record.CycleDay),
 		})
-		switch reward.FailureOf(err) {
-		case reward.Unavailable:
-			return fault.Forbidden(RewardUnavailable)
-		case reward.TooLarge:
-			return fault.Forbidden(RewardTooLarge)
-		}
-		return err
+		return reward.MapFailure(err, fault.Forbidden(RewardUnavailable), fault.Forbidden(RewardTooLarge))
 	})
 	if err != nil {
 		return nil, err

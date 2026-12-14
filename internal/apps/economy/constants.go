@@ -31,8 +31,13 @@ package economy
 const (
 	// SourceWelcome 邮件来源: 新用户注册的新手资金, 来源单号为用户 ID
 	SourceWelcome = "welcome"
+
+	// BizSignupGrant 流水业务类型: 新用户注册时发放的新手资金, biz_id 为邮件 ID(历史直发流水为 user_id)
+	BizSignupGrant = "signup_grant"
+
 	// welcomeMailTitle 新手欢迎邮件的标题
 	welcomeMailTitle = "欢迎加入"
+
 	// welcomeMailContent 新手欢迎邮件的正文
 	welcomeMailContent = "欢迎来到 BlindCrate! 附件是为你准备的新手启动资金, 请点击领取。"
 )

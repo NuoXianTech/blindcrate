@@ -44,11 +44,10 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
-	"github.com/redis/go-redis/v9"
-	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -129,40 +128,30 @@ func Sources() []Source {
 	return slices.Clone(sources)
 }
 
-// InvalidError 邮件内容不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
 // ValidateLetter 发送前校验邮件内容: 去掉首尾空白, 发件人为空时为 "系统", 合并附件中的同类项
 //
-// 不合法时返回 *InvalidError; 其他错误为查库失败等内部错误。
+// 不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。
 func ValidateLetter(tx *gorm.DB, l *Letter) error {
 	l.Sender = strings.TrimSpace(l.Sender)
 	if l.Sender == "" {
 		l.Sender = defaultSender
 	}
 	if utf8.RuneCountInString(l.Sender) > maxSender {
-		return &InvalidError{Reason: SenderInvalid}
+		return fault.Invalid(SenderInvalid)
 	}
 	l.Title = strings.TrimSpace(l.Title)
 	if n := utf8.RuneCountInString(l.Title); n < 1 || n > maxTitle {
-		return &InvalidError{Reason: TitleInvalid}
+		return fault.Invalid(TitleInvalid)
 	}
 	l.Content = strings.TrimSpace(l.Content)
 	if utf8.RuneCountInString(l.Content) > maxContent {
-		return &InvalidError{Reason: ContentInvalid}
+		return fault.Invalid(ContentInvalid)
 	}
 	attachments, err := reward.Check(tx, l.Attachments)
 	if err != nil {
 		var invalid *reward.InvalidError
 		if errors.As(err, &invalid) {
-			return &InvalidError{Reason: fmt.Sprintf(AttachmentInvalid, invalid.Reason)}
+			return fault.Invalid(AttachmentInvalid, invalid.Reason)
 		}
 		return err
 	}
@@ -173,7 +162,7 @@ func ValidateLetter(tx *gorm.DB, l *Letter) error {
 // Expiry 有效期为 days 天的邮件的过期时间, days 为 0 时使用设置中的默认有效期
 func Expiry(ctx context.Context, days int) (time.Time, error) {
 	if days < 0 || days > MaxExpireDays {
-		return time.Time{}, &InvalidError{Reason: ExpireInvalid}
+		return time.Time{}, fault.Invalid(ExpireInvalid)
 	}
 	if days == 0 {
 		cfg, err := Settings.Get(ctx)
@@ -292,7 +281,8 @@ func buildInsertMailBatchSQL(batch []Mail) (string, []any, error) {
 }
 
 // broadcastFlight 合并同一进程内的有效全服邮件缓存回源, 避免全服广播后瞬间击穿数据库
-var broadcastFlight singleflight.Group
+// activeBroadcastsCache 当前有效全服邮件列表的 Redis 共享缓存, 避免并发访问信箱时重复查库
+var activeBroadcastsCache = cache.NewRedis[[]Broadcast]("mailbox:broadcasts", activeBroadcastsCacheTTL, broadcastLoadTimeout)
 
 // BroadcastLockKey 全服邮件展开与撤回互斥使用的事务级咨询锁键
 func BroadcastLockKey(broadcastID uint64) string {
@@ -301,56 +291,20 @@ func BroadcastLockKey(broadcastID uint64) string {
 
 // InvalidateBroadcastCache 主动失效有效全服邮件缓存, 在创建或撤回全服邮件提交后、全服推送前调用
 func InvalidateBroadcastCache(ctx context.Context) {
-	if db.Redis == nil {
-		return
-	}
-	if err := db.Redis.Del(ctx, activeBroadcastsCacheKey).Err(); err != nil {
-		logger.WarnF(ctx, "[Mailbox] invalidate active broadcasts cache failed: %v", err)
-	}
+	activeBroadcastsCache.Delete(ctx, activeBroadcastsCacheKey)
 }
 
 // loadActiveBroadcasts 读取当前未撤回且未过期的全服邮件列表, 优先走 Redis 缓存并以 singleflight 合并回源
 func loadActiveBroadcasts(ctx context.Context, now time.Time) ([]Broadcast, error) {
-	if db.Redis != nil {
-		raw, err := db.Redis.Get(ctx, activeBroadcastsCacheKey).Bytes()
-		if err == nil {
-			var broadcasts []Broadcast
-			if err := json.Unmarshal(raw, &broadcasts); err == nil {
-				return broadcasts, nil
-			}
-		} else if !errors.Is(err, redis.Nil) {
-			logger.WarnF(ctx, "[Mailbox] read active broadcasts cache failed: %v", err)
-		}
-	}
-
-	ch := broadcastFlight.DoChan("active", func() (any, error) {
-		sfCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), broadcastLoadTimeout)
-		defer cancel()
-
+	return activeBroadcastsCache.Get(ctx, activeBroadcastsCacheKey, func(sfCtx context.Context) ([]Broadcast, error) {
 		var broadcasts []Broadcast
 		if err := db.DB(sfCtx).
 			Where("revoked_at IS NULL AND expires_at > ?", now).
 			Order("id").Find(&broadcasts).Error; err != nil {
 			return nil, err
 		}
-		if db.Redis != nil {
-			if raw, err := json.Marshal(broadcasts); err == nil {
-				if err := db.Redis.Set(sfCtx, activeBroadcastsCacheKey, raw, activeBroadcastsCacheTTL).Err(); err != nil {
-					logger.WarnF(sfCtx, "[Mailbox] write active broadcasts cache failed: %v", err)
-				}
-			}
-		}
 		return broadcasts, nil
 	})
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case res := <-ch:
-		if res.Err != nil {
-			return nil, res.Err
-		}
-		return res.Val.([]Broadcast), nil
-	}
 }
 
 // filterEligibleBroadcasts 筛出在 now 仍有效且覆盖用户注册时间的全服邮件
@@ -706,18 +660,6 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
 	}, nil
 }
 
-// attachmentFailureError 将附件内容本身不可发放的错误转换为邮件模块错误, 非附件内容错误返回 nil
-func attachmentFailureError(err error) error {
-	switch reward.FailureOf(err) {
-	case reward.Unavailable:
-		return fault.Forbidden(AttachmentUnavailable)
-	case reward.TooLarge:
-		return fault.Forbidden(AttachmentTooLarge)
-	default:
-		return nil
-	}
-}
-
 // claim 在一个事务中领取一封邮件的附件, 返回实际发放的内容
 func claim(ctx context.Context, userID, mailID uint64) (reward.Bundle, error) {
 	var delivery *reward.Delivery
@@ -735,6 +677,7 @@ func claim(ctx context.Context, userID, mailID uint64) (reward.Bundle, error) {
 		case !now.Before(m.ExpiresAt):
 			return fault.Conflict(MailExpired)
 		}
+
 		// 附件发不出时不记领取, 附件中的物品重新上架后还可以领
 		bizID := strconv.FormatUint(m.ID, 10)
 		delivery, err = reward.Deliver(tx, &reward.ApplyRequest{
@@ -745,10 +688,7 @@ func claim(ctx context.Context, userID, mailID uint64) (reward.Bundle, error) {
 			IdempotencyKey: "mail:" + bizID,
 			Remark:         m.Title,
 		})
-		if failure := attachmentFailureError(err); failure != nil {
-			return failure
-		}
-		if err != nil {
+		if err = reward.MapFailure(err, fault.Forbidden(AttachmentUnavailable), fault.Forbidden(AttachmentTooLarge)); err != nil {
 			return err
 		}
 		return tx.Model(m).UpdateColumns(map[string]any{

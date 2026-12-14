@@ -37,7 +37,7 @@ const Category = "crate"
 // EffectOpen 使用效果: 开启箱子, 属于背包场景, 参数见 OpenParams
 const EffectOpen = "open_crate"
 
-// BizDrop 流水业务类型: 开启箱子得到的货币和物品, biz_id 为使用记录 ID; 扣除箱子记为 inventory.BizItemUse, biz_id 相同
+// BizDrop 流水业务类型: 开启箱子得到的货币和物品, biz_id 为使用记录 ID; 扣除箱子记为 effect.BizUse, biz_id 相同
 const BizDrop = "crate_drop"
 
 // PoolInvalid 掉落池代码格式不对的提示

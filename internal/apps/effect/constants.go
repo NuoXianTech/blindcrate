@@ -42,10 +42,19 @@ const (
 	SceneInventory = "inventory" // 在背包中直接使用, 如开启箱子, 上下文为 *InventoryContext, 结果为 *Plan
 )
 
-// BizUseReward 流水业务类型: 在背包中使用物品得到的货币和物品, biz_id 为使用记录 ID; 扣除物品记为 inventory.BizItemUse, biz_id 相同
-//
-// 效果可以在 Plan.BizType 中换成自己登记的业务类型。
-const BizUseReward = "item_use_reward"
+// 流水业务类型
+const (
+	// BizUse 使用带效果的物品, biz_id 由场景决定, 对局中为对局 ID, 背包中为使用记录 ID
+	BizUse = "item_use"
+
+	// BizUseRefund 退还用掉的物品(已下架或已删除的按回收价折成货币), biz_id 同 BizUse
+	BizUseRefund = "item_use_refund"
+
+	// BizUseReward 在背包中使用物品得到的货币和物品, biz_id 为使用记录 ID; 扣除物品记为 BizUse, biz_id 相同
+	//
+	// 效果可以在 Plan.BizType 中换成自己登记的业务类型。
+	BizUseReward = "item_use_reward"
+)
 
 // MetricItemUsed 统计指标: 使用物品的次数, 每用一个累加 1; 按物品统计的指标见 MetricUse
 const MetricItemUsed = "item_used"

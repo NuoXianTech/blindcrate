@@ -121,7 +121,7 @@ func LockMission(tx *gorm.DB, target *mission.Mission, missionID uint64) error {
 // CheckCycle 已有任务的周期不能修改: 领取记录和幂等键按周期对应的统计周期区分, 改周期后已领取的会被当作未领取
 func CheckCycle(target *mission.Mission, req *MissionRequest) error {
 	if req.Cycle != target.Cycle {
-		return &mission.InvalidError{Reason: mission.CycleImmutable}
+		return fault.Invalid(mission.CycleImmutable)
 	}
 	return nil
 }

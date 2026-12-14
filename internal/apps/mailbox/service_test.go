@@ -25,15 +25,12 @@
 package mailbox
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
-	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 )
 
 func TestClaimable(t *testing.T) {
@@ -149,18 +146,6 @@ func TestFilterUnexpandedBroadcasts(t *testing.T) {
 	got := filterUnexpandedBroadcasts(broadcasts, []string{"1", "3"})
 	if len(got) != 1 || got[0].ID != 2 {
 		t.Fatalf("filtered: got %+v, want [ID=2]", got)
-	}
-}
-
-func TestAttachmentFailureError(t *testing.T) {
-	if err := attachmentFailureError(errors.New(item.ItemDisabled)); err == nil || err.Error() != AttachmentUnavailable {
-		t.Errorf("unavailable: got %v, want %q", err, AttachmentUnavailable)
-	}
-	if err := attachmentFailureError(errors.New(wallet.AmountInvalid)); err == nil || err.Error() != AttachmentTooLarge {
-		t.Errorf("too large: got %v, want %q", err, AttachmentTooLarge)
-	}
-	if err := attachmentFailureError(errors.New("connection reset")); err != nil {
-		t.Errorf("non-attachment error: got %v, want nil", err)
 	}
 }
 

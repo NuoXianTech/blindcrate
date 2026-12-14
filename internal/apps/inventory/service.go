@@ -49,21 +49,10 @@ import (
 
 func init() {
 	audit.RegisterAction(ActionInventoryAdjust, "调整背包")
-	// 本模块和早期模块的业务类型, 新模块在自己的 init 中登记
-	for _, t := range []ledger.BizType{
-		{Code: BizAdminAdjust, Label: "管理员调整"},
-		{Code: BizItemSell, Label: "出售物品"},
-		{Code: BizItemUse, Label: "使用道具"},
-		{Code: BizItemUseRefund, Label: "退还道具"},
-		{Code: BizMatchEntryFee, Label: "对局入场费"},
-		{Code: BizMatchRefund, Label: "对局退还"},
-		{Code: BizMatchReward, Label: "竞拍所得"},
-		{Code: BizShopBuy, Label: "商城购买"},
-		{Code: BizShopGrant, Label: "商城获得"},
-		{Code: BizShopRefund, Label: "商城退款"},
-	} {
-		ledger.RegisterBizType(ledger.KindInventory, t.Code, t.Label)
-	}
+	ledger.RegisterBizType(ledger.KindInventory, BizAdminAdjust, "管理员调整")
+	ledger.RegisterBizType(ledger.KindInventory, BizItemSell, "出售物品")
+	ledger.RegisterBizType(ledger.KindWallet, BizItemSell, "出售物品")
+	ledger.RegisterBizType(ledger.KindWallet, BizItemSellFee, "出售手续费")
 }
 
 // ChangeRequest 一次背包变动
@@ -684,7 +673,7 @@ func sell(tx *gorm.DB, userID uint64, idempotencyKey string, feeRate int32, keep
 			UserID:   userID,
 			Currency: currency,
 			Amount:   incomes[currency],
-			BizType:  wallet.BizItemSell,
+			BizType:  BizItemSell,
 			BizID:    bizID,
 		})
 		if err != nil {
@@ -699,7 +688,7 @@ func sell(tx *gorm.DB, userID uint64, idempotencyKey string, feeRate int32, keep
 				UserID:   userID,
 				Currency: currency,
 				Amount:   -income.Fee,
-				BizType:  wallet.BizItemSellFee,
+				BizType:  BizItemSellFee,
 				BizID:    bizID,
 			})
 			if err != nil {
@@ -750,13 +739,13 @@ func loadSellOrders(tx *gorm.DB, orders []SellOrder) ([]SellOrderDetail, error) 
 
 	// 每种货币的手续费流水紧跟在入账流水之后, 按 ID 顺序合并到同一条入账上
 	var txns []wallet.Transaction
-	if err := tx.Where("biz_type IN ? AND biz_id IN ?", []string{wallet.BizItemSell, wallet.BizItemSellFee}, bizIDs).Order("id").Find(&txns).Error; err != nil {
+	if err := tx.Where("biz_type IN ? AND biz_id IN ?", []string{BizItemSell, BizItemSellFee}, bizIDs).Order("id").Find(&txns).Error; err != nil {
 		return nil, err
 	}
 	for _, txn := range txns {
 		orderID, _ := strconv.ParseUint(txn.BizID, 10, 64)
 		detail := byID[orderID]
-		if txn.BizType == wallet.BizItemSell {
+		if txn.BizType == BizItemSell {
 			detail.Incomes = append(detail.Incomes, SellIncome{Currency: txn.Currency, Amount: txn.Amount, BalanceAfter: txn.BalanceAfter})
 			continue
 		}

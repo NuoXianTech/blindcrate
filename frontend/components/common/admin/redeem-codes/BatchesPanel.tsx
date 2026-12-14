@@ -1,29 +1,19 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
-import {CopyPlus, LoaderCircle, Pencil, Plus, Power, Search, Ticket, Trash2} from 'lucide-react';
+import {useState} from 'react';
+import {CopyPlus, Pencil, Plus, Power, Search, Ticket, Trash2} from 'lucide-react';
 import {toast} from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {bundleText} from '@/components/common/admin/editors';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
-import {useSubmit} from '@/hooks/use-submit';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {AdminRedeemBatch, ListRedeemBatchesData, RedeemBatch} from '@/lib/services/redeem';
+import type {AdminRedeemBatch, RedeemBatch} from '@/lib/services/redeem';
 import {formatDateTime} from '@/lib/utils';
 import {BatchDialog, type BatchOptions, type BatchTarget} from './BatchDialog';
 import {CodesDialog} from './CodesDialog';
@@ -33,67 +23,44 @@ import {ALL, MAX_CODE_INPUT, PAGE_SIZE, STATUS_FILTERS, STATUS_LABELS, batchStat
  * 兑换码批次: 搜索、按状态筛选, 生成、查看兑换码、编辑、启用和停用、删除
  */
 export function BatchesPanel({options}: { options: BatchOptions }) {
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<StatusFilter>(ALL);
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListRedeemBatchesData | null>(null);
   // 列表加载的时间, 用于判断是否已到期
   const [loadedAt, setLoadedAt] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<BatchTarget | null>(null);
   const [viewing, setViewing] = useState<RedeemBatch | null>(null);
   const [deleting, setDeleting] = useState<AdminRedeemBatch | null>(null);
-  const {pending, submit} = useSubmit();
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setData(
-          await services.redeemAdmin.listBatches({
-            current,
-            size: PAGE_SIZE,
-            keyword: keyword || undefined,
-            status: status === ALL ? undefined : status,
-          }),
-      );
-      setLoadedAt(Date.now());
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword, status]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
+  const {data, loading, current, setCurrent, keywordInput, setKeywordInput, keyword, handleSearch, reload} = useAdminList(
+      async ({current, keyword}) => {
+        const res = await services.redeemAdmin.listBatches({
+          current,
+          size: PAGE_SIZE,
+          keyword: keyword || undefined,
+          status: status === ALL ? undefined : status,
+        });
+        setLoadedAt(Date.now());
+        return res;
+      },
+      [status],
+  );
 
   // 启用和停用也走修改接口, 需提交全部字段
   const toggleEnabled = async (batch: AdminRedeemBatch) => {
     try {
       await services.redeemAdmin.updateBatch(batch.id, {...toRequest(batch), is_enabled: !batch.is_enabled});
       toast.success(batch.is_enabled ? `已停用 ${batch.name}` : `已启用 ${batch.name}`);
-      await load();
+      await reload();
     } catch (err) {
       toast.error(toErrorMessage(err));
     }
   };
 
-  const handleDelete = submit(async () => {
+  const handleDelete = async () => {
     if (!deleting) return;
     await services.redeemAdmin.deleteBatch(deleting.id);
     toast.success(`已删除 ${deleting.name}`);
-    setDeleting(null);
-    await load();
-  });
+    await reload();
+  };
 
   const {items, currencies} = options;
 
@@ -248,31 +215,21 @@ export function BatchesPanel({options}: { options: BatchOptions }) {
         options={options}
         onClose={() => setEditing(null)}
         onSaved={(created) => {
-          void load();
+          void reload();
           // 生成后直接展示兑换码, 方便复制和下载
           if (created) setViewing(created);
         }}
       />
       <CodesDialog batch={viewing} onClose={() => setViewing(null)} />
 
-      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && !pending && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除 {deleting?.name}</AlertDialogTitle>
-            <AlertDialogDescription>
-              删除后这个批次的 {deleting?.code_count} 个兑换码都不能再兑换, 也不能再被新的批次使用; 已兑换的奖励不收回, 兑换记录保留。删除后不能恢复,
-              只是暂时不想让玩家兑换的话, 停用即可。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={pending} onClick={handleDelete}>
-              {pending && <LoaderCircle className="animate-spin" />}
-              删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`删除后这个批次的 ${deleting?.code_count ?? 0} 个兑换码都不能再兑换, 也不能再被新的批次使用; 已兑换的奖励不收回, 兑换记录保留。删除后不能恢复, 只是暂时不想让玩家兑换的话, 停用即可。`}
+        confirmLabel="删除"
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

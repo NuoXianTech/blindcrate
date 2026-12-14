@@ -101,18 +101,18 @@ func doCreateBatch(ctx context.Context, operatorID uint64, req *CreateBatchReque
 	applyBatch(target, &req.BatchRequest)
 	// 修改时不检查, 把到期时间改到过去可以让批次立即到期
 	if target.ExpiresAt != nil && !target.ExpiresAt.After(time.Now()) {
-		return nil, false, &redeem.InvalidError{Reason: redeem.ExpiresInvalid}
+		return nil, false, fault.Invalid(redeem.ExpiresInvalid)
 	}
 	var codes []string
 	if strings.TrimSpace(req.Code) != "" {
 		code := redeem.Normalize(req.Code)
 		if !redeem.ValidCode(code) {
-			return nil, false, &redeem.InvalidError{Reason: redeem.CodeInvalid}
+			return nil, false, fault.Invalid(redeem.CodeInvalid)
 		}
 		codes = []string{code}
 	} else {
 		if req.Count < 1 || req.Count > redeem.MaxBatchCodes {
-			return nil, false, &redeem.InvalidError{Reason: redeem.CountInvalid}
+			return nil, false, fault.Invalid(redeem.CountInvalid)
 		}
 		codes = redeem.Generate(req.Count)
 	}
@@ -162,11 +162,6 @@ func doUpdateBatch(ctx context.Context, batchID uint64, req *BatchRequest) (*red
 // doDeleteBatch 软删除批次, 返回被删除的批次; 批次中的兑换码保留, 不能再兑换
 func doDeleteBatch(ctx context.Context, batchID uint64) (*redeem.Batch, error) {
 	return admin.Delete[redeem.Batch](ctx, batchID, redeem.BatchNotFound, nil)
-}
-
-// lockBatch 锁定批次, 防止并发修改、删除和兑换互相覆盖
-func lockBatch(tx *gorm.DB, target *redeem.Batch, batchID uint64) error {
-	return admin.LockByID(tx, target, batchID, redeem.BatchNotFound)
 }
 
 // applyBatch 写入批次可修改的字段, 由 redeem.Validate 校验; 到期时间精确到分钟

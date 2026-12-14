@@ -24,21 +24,11 @@
 
 package inventory
 
-// 业务类型, 每种会变动背包的业务一个
+// 业务类型, 本模块自身产生的流水类型; 其他模块在各自的 constants.go 中定义并在 init 中登记
 const (
-	BizAdminAdjust = "admin_adjust" // 管理员发放或扣除
-	BizItemSell    = "item_sell"    // 出售物品, biz_id 为出售单 ID
-
-	BizMatchEntryFee = "match_entry_fee" // 对局的入场代价, biz_id 为对局 ID
-	BizMatchRefund   = "match_refund"    // 流拍或取消时退还入场代价, biz_id 为对局 ID
-	BizMatchReward   = "match_reward"    // 成交者获得的藏品, biz_id 为对局 ID
-
-	BizItemUse       = "item_use"        // 使用带效果的物品, biz_id 由场景决定, 对局中为对局 ID
-	BizItemUseRefund = "item_use_refund" // 退还用掉的物品, 如对局被取消, biz_id 同 BizItemUse
-
-	BizShopBuy    = "shop_buy"    // 商城购买时扣除的价格, biz_id 为订单 ID
-	BizShopGrant  = "shop_grant"  // 商城购买得到的商品, biz_id 为订单 ID
-	BizShopRefund = "shop_refund" // 管理员退款: 退还价格并收回商品, biz_id 为订单 ID
+	BizAdminAdjust = "admin_adjust"  // 管理员发放或扣除
+	BizItemSell    = "item_sell"     // 出售物品与对应入账, biz_id 为出售单 ID
+	BizItemSellFee = "item_sell_fee" // 出售物品的手续费, 入账后扣除, biz_id 为出售单 ID
 )
 
 // 推送给客户端的消息类型

@@ -4,21 +4,12 @@ import {useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {FileArchive, LoaderCircle, RefreshCw, Upload} from 'lucide-react';
 import {toast} from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Switch} from '@/components/ui/switch';
+import {ConfirmDialog} from '@/components/common/layout';
 import {useQualities} from '@/components/common/site';
 import {useSubmit} from '@/hooks/use-submit';
 import services from '@/lib/services';
@@ -55,8 +46,7 @@ export function ImportPanel({onImported}: { onImported: (record: PackImport) => 
   const [showSame, setShowSame] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const previewing = useSubmit();
-  const importing = useSubmit();
-  const pending = previewing.pending || importing.pending;
+  const pending = previewing.pending;
 
   const actionsOf = (next: Record<string, Choice>): PackAction[] =>
     (preview?.entries ?? [])
@@ -91,12 +81,11 @@ export function ImportPanel({onImported}: { onImported: (record: PackImport) => 
     setDirty(true);
   };
 
-  const handleImport = importing.submit(async () => {
+  const handleImport = async () => {
     if (!file) return;
     try {
       const record = await services.packAdmin.importPack(file, actionsOf(choices));
       toast.success(`已导入 ${record.name}: 新增 ${record.created} 项, 覆盖 ${record.updated} 项, 跳过 ${record.skipped} 项`);
-      setConfirming(false);
       setFile(null);
       setPreview(null);
       setChoices({});
@@ -113,7 +102,7 @@ export function ImportPanel({onImported}: { onImported: (record: PackImport) => 
       setConfirming(false);
       throw err;
     }
-  });
+  };
 
   const entries = preview?.entries ?? [];
   const counts = entries.reduce<Record<PackStatus, number>>(
@@ -248,24 +237,15 @@ export function ImportPanel({onImported}: { onImported: (record: PackImport) => 
         </>
       )}
 
-      <AlertDialog open={confirming} onOpenChange={(open) => !open && !importing.pending && setConfirming(false)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>导入配置包 {manifest?.name}</AlertDialogTitle>
-            <AlertDialogDescription>
-              按选择的处理方式在一个事务中导入, 有任何一项无法导入时全部不写入; 覆盖的配置立即生效, 无法撤销。
-              {dirty && ' 处理方式修改后还没有重新预览, 导入的结果以实际导入为准。'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={importing.pending}>取消</AlertDialogCancel>
-            <AlertDialogAction disabled={importing.pending} onClick={handleImport}>
-              {importing.pending && <LoaderCircle className="animate-spin" />}
-              导入
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={`导入配置包 ${manifest?.name ?? ''}`}
+        description={`按选择的处理方式在一个事务中导入, 有任何一项无法导入时全部不写入; 覆盖的配置立即生效, 无法撤销。${dirty ? ' 处理方式修改后还没有重新预览, 导入的结果以实际导入为准。' : ''}`}
+        confirmLabel="导入"
+        variant="default"
+        onConfirm={handleImport}
+      />
     </div>
   );
 }

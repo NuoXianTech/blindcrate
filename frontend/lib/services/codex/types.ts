@@ -56,6 +56,14 @@ export interface ClaimCodexSetResult {
   received: RewardLine[];
 }
 
+/** 一键领取的结果 */
+export interface ClaimAllCodexSetsResult {
+  /** 本次成功领取的收集组数 */
+  claimed_count: number;
+  /** 合并后的实际获得货币和物品 */
+  received: RewardLine[];
+}
+
 /** 后台看到的收集组, 对应后端 codex.Set */
 export interface AdminCodexSet {
   id: number;

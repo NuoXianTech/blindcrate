@@ -341,18 +341,6 @@ func queryClaimed(tx *gorm.DB, userID uint64, sets []Set) (map[uint64]bool, erro
 	return claimed, nil
 }
 
-// failureError 将奖励内容本身不可发放的原因转换为图鉴模块错误, 非内容失败返回 nil
-func failureError(failure reward.Failure) error {
-	switch failure {
-	case reward.Unavailable:
-		return fault.Forbidden(RewardUnavailable)
-	case reward.TooLarge:
-		return fault.Forbidden(RewardTooLarge)
-	default:
-		return nil
-	}
-}
-
 // ClaimResult 领取的结果
 type ClaimResult struct {
 	Received []reward.Line `json:"received"` // 实际得到的货币和物品, 已下架的物品按回收价折成了货币
@@ -405,10 +393,7 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 			IdempotencyKey: fmt.Sprintf("codex:%d:%d", s.ID, userID),
 			Remark:         s.Name,
 		})
-		if failure := failureError(reward.FailureOf(err)); failure != nil {
-			return failure
-		}
-		return err
+		return reward.MapFailure(err, fault.Forbidden(RewardUnavailable), fault.Forbidden(RewardTooLarge))
 	})
 	if err != nil {
 		return nil, err
@@ -545,7 +530,7 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			return err
 		}
 		if len(batch.Claimed) == 0 {
-			if failure := failureError(batch.FirstFailure); failure != nil {
+			if failure := batch.FirstFailure.Map(fault.Forbidden(RewardUnavailable), fault.Forbidden(RewardTooLarge)); failure != nil {
 				return failure
 			}
 			return fault.Conflict(NoClaimableSet)
