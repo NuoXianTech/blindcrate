@@ -77,3 +77,26 @@ func ClaimCodexSet(c *gin.Context) {
 	logger.InfoF(ctx, "[ClaimCodexSet] %d claimed codex set %s", user.ID, code)
 	reply.OK(c, result)
 }
+
+// ClaimAllCodexSets
+// @Tags codex
+// @Summary 一键领取全部可领收集组奖励
+// @Description 领取当前所有已集齐且未领取的收集组奖励; 单个收集组奖励暂时无法发放时跳过并继续领取其余收集组, 若无任何可领收集组返回 409, 全部无法发放返回 403
+// @Produce json
+// @Success 200 {object} reply.Response{data=ClaimAllResult}
+// @Failure 401 {object} reply.Response
+// @Failure 403 {object} reply.Response
+// @Failure 409 {object} reply.Response
+// @Failure 500 {object} reply.Response
+// @Router /api/v1/codex/sets/claim-all [post]
+func ClaimAllCodexSets(c *gin.Context) {
+	ctx := c.Request.Context()
+	user := auth.CurrentUser(c)
+	result, err := ClaimAll(ctx, user.ID)
+	if err != nil {
+		reply.Fail(c, err, "[ClaimAllCodexSets] claim all failed")
+		return
+	}
+	logger.InfoF(ctx, "[ClaimAllCodexSets] %d claimed %d codex sets", user.ID, result.ClaimedCount)
+	reply.OK(c, result)
+}

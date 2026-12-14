@@ -28,6 +28,8 @@ import (
 	"strconv"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -36,6 +38,7 @@ import (
 
 func init() {
 	auth.OnRegister(grantSignup)
+	mailbox.RegisterSource(SourceWelcome, "新手欢迎", wallet.BizSignupGrant)
 	wallet.RegisterCurrencyUsage("settings.economy", checkEconomyCurrency)
 }
 
@@ -48,31 +51,33 @@ func checkEconomyCurrency(tx *gorm.DB, code string) (bool, error) {
 	return cfg.BaseCurrency == code && (cfg.SignupGrant > 0 || cfg.PveDailyProfitCap > 0), nil
 }
 
-// grantSignup 在注册的事务内发放新手资金, 金额为 0 或没有选择基础货币时不发放
+// grantSignup 在注册的事务内以欢迎邮件发放新手资金, 金额为 0 或没有选择基础货币时不发送
 //
-// 发放失败只记录日志, 不影响注册; 在保存点中执行, 失败时只回滚发放本身。
-// 新用户还没有连接, 不推送余额变动。
+// 发信失败只记录日志, 不影响注册; 在保存点中执行, 失败时只回滚发信本身。
+// 新用户还没有连接, 不推送新邮件通知。
 func grantSignup(tx *gorm.DB, user *auth.User) error {
 	ctx := tx.Statement.Context
-	economy, err := settings.Economy.Get(ctx)
+	cfg, err := settings.Economy.Get(ctx)
 	if err != nil {
 		logger.ErrorF(ctx, "[Economy] grant signup to %d failed: %v", user.ID, err)
 		return nil
 	}
-	if economy.SignupGrant == 0 || economy.BaseCurrency == "" {
+	if cfg.SignupGrant == 0 || cfg.BaseCurrency == "" {
 		return nil
 	}
 
 	userID := strconv.FormatUint(user.ID, 10)
 	err = tx.Transaction(func(tx *gorm.DB) error {
-		_, _, err := wallet.Change(tx, &wallet.ChangeRequest{
-			UserID:         user.ID,
-			Currency:       economy.BaseCurrency,
-			Amount:         int64(economy.SignupGrant),
-			BizType:        wallet.BizSignupGrant,
-			BizID:          userID,
-			IdempotencyKey: signupGrantKeyPrefix + userID,
-		})
+		_, err := mailbox.Send(tx, []mailbox.Mail{{
+			UserID:   user.ID,
+			Source:   SourceWelcome,
+			SourceID: userID,
+			Title:    welcomeMailTitle,
+			Content:  welcomeMailContent,
+			Attachments: reward.Bundle{
+				Currencies: []reward.CurrencyLine{{Currency: cfg.BaseCurrency, Amount: int64(cfg.SignupGrant)}},
+			},
+		}})
 		return err
 	})
 	if err != nil {

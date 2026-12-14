@@ -108,3 +108,13 @@ func TestScale(t *testing.T) {
 		t.Errorf("scale:\n got %+v\nwant %+v", got, want)
 	}
 }
+
+func TestRefundMailContent(t *testing.T) {
+	order := &Order{ID: 42, Name: "金宝箱", Quantity: 2}
+	if got, want := refundMailContent(order, "筹码 1,200"), "你在商城购买的「金宝箱」×2(订单 #42)已由管理员办理退款, 退还 筹码 1,200, 对应商品已收回。"; got != want {
+		t.Errorf("paid refund: got %q, want %q", got, want)
+	}
+	if got, want := refundMailContent(order, ""), "你在商城购买的「金宝箱」×2(订单 #42)已由管理员办理退款, 对应商品已收回。"; got != want {
+		t.Errorf("free refund: got %q, want %q", got, want)
+	}
+}

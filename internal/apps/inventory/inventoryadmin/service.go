@@ -28,15 +28,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
+
+// 背包调整通知邮件
+const (
+	// SourceInventoryAdjust 邮件来源: 管理员调整背包物品通知, 来源单号为流水 ID
+	SourceInventoryAdjust = "inventory_adjust"
+	// inventoryAdjustMailTitle 背包物品变动通知邮件的标题
+	inventoryAdjustMailTitle = "背包物品变动通知"
+)
+
+func init() {
+	mailbox.RegisterSource(SourceInventoryAdjust, "背包调整")
+}
 
 // queryUserInventory 获取指定用户背包中的物品
 func queryUserInventory(ctx context.Context, userID uint64, req *inventory.ListItemsRequest) (int64, []inventory.UserItemDetail, error) {
@@ -50,7 +65,7 @@ func queryUserInventory(ctx context.Context, userID uint64, req *inventory.ListI
 	return inventory.QueryUserItems(ctx, userID, req)
 }
 
-// doAdjustUserInventory 管理员给用户发放或扣除物品, 也可以给自己调整
+// doAdjustUserInventory 管理员给用户发放或扣除物品并发送通知邮件, 也可以给自己调整
 //
 // 幂等键由前端在每次打开表单时生成, 防止重复点击导致重复发放。
 func doAdjustUserInventory(ctx context.Context, operatorID, userID uint64, req *AdjustUserInventoryRequest) (*inventory.Transaction, bool, error) {
@@ -62,6 +77,7 @@ func doAdjustUserInventory(ctx context.Context, operatorID, userID uint64, req *
 	var (
 		txn      *inventory.Transaction
 		replayed bool
+		sent     *mailbox.Sent
 	)
 	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		var user auth.User
@@ -82,12 +98,33 @@ func doAdjustUserInventory(ctx context.Context, operatorID, userID uint64, req *
 			OperatorID:     operatorID,
 			Remark:         remark,
 		})
+		if err != nil || replayed {
+			return err
+		}
+		sent, err = mailbox.Send(tx, []mailbox.Mail{{
+			UserID:   userID,
+			Source:   SourceInventoryAdjust,
+			SourceID: strconv.FormatUint(txn.ID, 10),
+			Title:    inventoryAdjustMailTitle,
+			Content:  inventoryAdjustMailContent(txn),
+		}})
 		return err
 	})
 	if err != nil {
 		return nil, false, err
 	}
+	sent.Push(ctx)
 	return txn, replayed, nil
+}
+
+// inventoryAdjustMailContent 构造后台调整背包通知邮件正文
+func inventoryAdjustMailContent(txn *inventory.Transaction) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "管理员已调整你背包中的「%s」: %+d, 当前数量 %d。", txn.ItemName, txn.Quantity, txn.QuantityAfter)
+	if txn.Remark != "" {
+		fmt.Fprintf(&b, "备注: %s。", txn.Remark)
+	}
+	return b.String()
 }
 
 // InventoryTransactionItem 管理后台展示的背包流水, 带上用户和操作人的用户名

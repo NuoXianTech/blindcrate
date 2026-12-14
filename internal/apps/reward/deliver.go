@@ -31,6 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
 
@@ -48,6 +49,9 @@ const (
 
 // errNothing 折算后什么也发不出, 见 Prepare
 var errNothing = errors.New("reward: nothing to deliver")
+
+// ErrSkipItem BatchItem.BeforeDeliver 返回该错误时, 回滚保存点并静默跳过该项(如并发已领取), 不计入失败次数
+var ErrSkipItem = errors.New("reward: skip batch item")
 
 // FailureOf 判断 Apply、Prepare 或 Deliver 返回的错误是不是奖励内容的问题, 各模块按它换成自己的提示
 func FailureOf(err error) Failure {
@@ -205,4 +209,127 @@ func ReceivedLines(tx *gorm.DB, deliveries ...*Delivery) ([]Line, error) {
 		all = append(all, lines...)
 	}
 	return MergeLines(all), nil
+}
+
+// BatchItem 批量发放中的一项, 见 DeliverBatch
+type BatchItem struct {
+	Request       ApplyRequest
+	BeforeDeliver func(tx *gorm.DB) error // 可选, 在保存点内发放前执行(如写领取记录); 返回 ErrSkipItem 时回滚并跳过该项
+}
+
+// BatchDelivery 批量发放的结果, 见 DeliverBatch
+type BatchDelivery struct {
+	Claimed      []int       // 成功发放的项在入参 items 中的下标, 保持原顺序
+	Deliveries   []*Delivery // 与 Claimed 一一对应的发放结果
+	Skipped      int         // 因奖励内容不可发放(Unavailable / TooLarge)而跳过的项数
+	FirstFailure Failure     // 第一项内容不可发放的原因, 未发生内容失败时为 Delivered
+}
+
+// Push 合并推送全部非重放的发放流水, 需要在事务提交后调用
+func (b *BatchDelivery) Push(ctx context.Context) {
+	if b == nil {
+		return
+	}
+	PushDeliveries(ctx, b.Deliveries...)
+}
+
+// Received 一次性查出全部成功发放项的名称并合并同类货币与物品明细
+func (b *BatchDelivery) Received(tx *gorm.DB) ([]Line, error) {
+	if b == nil {
+		return []Line{}, nil
+	}
+	return ReceivedLines(tx, b.Deliveries...)
+}
+
+// recordFailure 记录一次内容不可发放错误; 若为内容失败则累计 Skipped 并记录首个原因后返回 true
+func (b *BatchDelivery) recordFailure(err error) bool {
+	failure := FailureOf(err)
+	if failure == Delivered {
+		return false
+	}
+	b.Skipped++
+	if b.FirstFailure == Delivered {
+		b.FirstFailure = failure
+	}
+	return true
+}
+
+// DeliverBatch 在调用方事务内批量发放多份奖励
+//
+// 一次性预处理全部奖励(折算下架物品并归一化), 按统一顺序锁齐用户背包与余额行, 再逐项在及时释放的保存点内执行:
+// - BeforeDeliver 返回 ErrSkipItem 时回滚保存点并静默跳过, 不计入 Skipped
+// - 单项奖励内容不可发放(Unavailable / TooLarge)时回滚保存点、累计 Skipped 并记录首个 FirstFailure 后继续其余项
+// - 发生其他错误(如查库失败、死锁)时立即中止并返回错误
+func DeliverBatch(tx *gorm.DB, userID uint64, savePoint string, items []BatchItem) (*BatchDelivery, error) {
+	batch := &BatchDelivery{}
+	if len(items) == 0 {
+		return batch, nil
+	}
+
+	rawBundles := make([]Bundle, len(items))
+	for i := range items {
+		rawBundles[i] = items[i].Request.Bundle
+	}
+	prepared, prepErrs, err := PrepareBatch(tx, rawBundles)
+	if err != nil {
+		return nil, err
+	}
+
+	type readyItem struct {
+		index   int
+		item    BatchItem
+		request ApplyRequest
+	}
+	ready := make([]readyItem, 0, len(items))
+	lockBundles := make([]Bundle, 0, len(items))
+	for i := range items {
+		if prepErrs[i] != nil {
+			if batch.recordFailure(prepErrs[i]) {
+				continue
+			}
+			return nil, prepErrs[i]
+		}
+		req := items[i].Request
+		req.UserID = userID
+		req.Bundle = prepared[i]
+		ready = append(ready, readyItem{index: i, item: items[i], request: req})
+		lockBundles = append(lockBundles, prepared[i])
+	}
+	if len(ready) == 0 {
+		return batch, nil
+	}
+
+	// 一次按统一顺序锁齐全部涉及的背包和余额行, 避免循环发放时与并发操作死锁
+	if err := Lock(tx, userID, lockBundles...); err != nil {
+		return nil, err
+	}
+
+	batch.Claimed = make([]int, 0, len(ready))
+	batch.Deliveries = make([]*Delivery, 0, len(ready))
+	for i := range ready {
+		entry := &ready[i]
+		var delivery *Delivery
+		spErr := db.WithSavePoint(tx, savePoint, func() error {
+			if entry.item.BeforeDeliver != nil {
+				if err := entry.item.BeforeDeliver(tx); err != nil {
+					return err
+				}
+			}
+			var err error
+			delivery, err = DeliverPrepared(tx, &entry.request)
+			return err
+		})
+		if spErr != nil {
+			if errors.Is(spErr, ErrSkipItem) {
+				continue
+			}
+			if batch.recordFailure(spErr) {
+				continue
+			}
+			return nil, spErr
+		}
+		batch.Claimed = append(batch.Claimed, entry.index)
+		batch.Deliveries = append(batch.Deliveries, delivery)
+	}
+	return batch, nil
 }

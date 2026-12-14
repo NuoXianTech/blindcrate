@@ -51,6 +51,14 @@ const (
 // TypeNoActiveMatch 条件类型: 现在没有进行中的对局, 已经可以离开的对局不算
 const TypeNoActiveMatch = "no_active_match"
 
+// 取消对局通知邮件
+const (
+	// SourceMatchCancel 邮件来源: 管理员取消对局通知, 来源单号为对局 ID
+	SourceMatchCancel = "match_cancel"
+	// cancelMailTitle 取消对局通知邮件的标题
+	cancelMailTitle = "对局已取消"
+)
+
 // 推送给客户端的消息类型
 const (
 	MessageUpdated             = "match:updated"              // 对局开始、切换阶段或结束, data 为 MatchView

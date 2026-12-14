@@ -84,8 +84,9 @@ type MailboxSettings struct {
 
 // Source 一种邮件来源
 type Source struct {
-	Code  string `json:"code"`
-	Label string `json:"label"` // 后台展示的名称, 如 "全服邮件"
+	Code    string `json:"code"`
+	Label   string `json:"label"` // 后台展示的名称, 如 "全服邮件"
+	bizType string // 领取该来源邮件附件时写入流水的业务类型, 为空时默认 BizClaim
 }
 
 var (
@@ -96,14 +97,31 @@ var (
 )
 
 // RegisterSource 登记一种邮件来源, 需要在启动前调用; 格式不正确或重复时 panic
-func RegisterSource(code, label string) {
-	if !sourcePattern.MatchString(code) || label == "" {
+//
+// bizType 可选, 指定玩家领取该来源邮件附件时写入钱包和背包流水的业务类型;
+// 留空时默认使用 BizClaim, 非空时调用方需先通过 reward.RegisterBizType 或 ledger.RegisterBizType 登记。
+func RegisterSource(code, label string, bizType ...string) {
+	if !sourcePattern.MatchString(code) || label == "" || len(bizType) > 1 {
 		panic(fmt.Sprintf("mailbox: invalid source %q", code))
 	}
 	if slices.ContainsFunc(sources, func(s Source) bool { return s.Code == code }) {
 		panic(fmt.Sprintf("mailbox: source %s already registered", code))
 	}
-	sources = append(sources, Source{Code: code, Label: label})
+	var bt string
+	if len(bizType) == 1 {
+		bt = bizType[0]
+	}
+	sources = append(sources, Source{Code: code, Label: label, bizType: bt})
+}
+
+// bizTypeForSource 返回领取指定来源邮件附件时写入流水的业务类型, 未单独配置时回退到 BizClaim
+func bizTypeForSource(source string) string {
+	for _, s := range sources {
+		if s.Code == source && s.bizType != "" {
+			return s.bizType
+		}
+	}
+	return BizClaim
 }
 
 // Sources 全部邮件来源, 按登记顺序
@@ -625,13 +643,10 @@ func Claim(ctx context.Context, userID, mailID uint64) (*ClaimResult, error) {
 
 // ClaimAll 领取信箱中全部可以领取的附件, 从旧到新, 一次最多 maxClaimAll 封
 //
-// 在单个事务内按邮件 ID 顺序锁定待领邮件, 一次性预处理附件并按统一顺序锁齐用户背包与余额行;
-// 单封邮件附件暂时无法领取时通过及时释放的保存点跳过, 其余邮件批量更新状态并在提交后合并推送。
+// 在单个事务内按邮件 ID 顺序锁定待领邮件, 通过 reward.DeliverBatch 批量预处理、统一加锁并跳过暂时无法领取的邮件,
+// 其余邮件批量更新状态并在提交后合并推送。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
-	var (
-		deliveries []*reward.Delivery
-		skipped    int
-	)
+	var batch *reward.BatchDelivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		var mails []Mail
@@ -645,70 +660,27 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
 			return nil
 		}
 
-		rawBundles := make([]reward.Bundle, len(mails))
+		items := make([]reward.BatchItem, len(mails))
 		for i, m := range mails {
-			rawBundles[i] = m.Attachments
-		}
-		prepared, prepErrs, err := reward.PrepareBatch(tx, rawBundles)
-		if err != nil {
-			return err
-		}
-
-		type pendingMail struct {
-			mail   Mail
-			bundle reward.Bundle
-		}
-		pending := make([]pendingMail, 0, len(mails))
-		lockBundles := make([]reward.Bundle, 0, len(mails))
-		for i, m := range mails {
-			if prepErrs[i] != nil {
-				if attachmentFailureError(prepErrs[i]) != nil {
-					skipped++
-					continue
-				}
-				return prepErrs[i]
-			}
-			pending = append(pending, pendingMail{mail: m, bundle: prepared[i]})
-			lockBundles = append(lockBundles, prepared[i])
-		}
-		if len(pending) == 0 {
-			return nil
-		}
-
-		// 一次按统一顺序锁齐全部涉及的背包和余额行, 避免循环发放时与并发操作死锁
-		if err := reward.Lock(tx, userID, lockBundles...); err != nil {
-			return err
-		}
-
-		claimedIDs := make([]uint64, 0, len(pending))
-		deliveries = make([]*reward.Delivery, 0, len(pending))
-		for _, entry := range pending {
-			var delivery *reward.Delivery
-			spErr := db.WithSavePoint(tx, claimAllSavePoint, func() error {
-				bizID := strconv.FormatUint(entry.mail.ID, 10)
-				var err error
-				delivery, err = reward.DeliverPrepared(tx, &reward.ApplyRequest{
-					UserID:         userID,
-					Bundle:         entry.bundle,
-					BizType:        BizClaim,
+			bizID := strconv.FormatUint(m.ID, 10)
+			items[i] = reward.BatchItem{
+				Request: reward.ApplyRequest{
+					Bundle:         m.Attachments,
+					BizType:        bizTypeForSource(m.Source),
 					BizID:          bizID,
 					IdempotencyKey: "mail:" + bizID,
-					Remark:         entry.mail.Title,
-				})
-				return err
-			})
-			if spErr != nil {
-				if attachmentFailureError(spErr) != nil {
-					skipped++
-					continue
-				}
-				return spErr
+					Remark:         m.Title,
+				},
 			}
-			claimedIDs = append(claimedIDs, entry.mail.ID)
-			deliveries = append(deliveries, delivery)
 		}
-		if len(claimedIDs) == 0 {
-			return nil
+		var err error
+		batch, err = reward.DeliverBatch(tx, userID, claimAllSavePoint, items)
+		if err != nil || len(batch.Claimed) == 0 {
+			return err
+		}
+		claimedIDs := make([]uint64, len(batch.Claimed))
+		for i, idx := range batch.Claimed {
+			claimedIDs[i] = mails[idx].ID
 		}
 		return tx.Model(&Mail{}).Where("id IN ? AND user_id = ?", claimedIDs, userID).UpdateColumns(map[string]any{
 			"claimed_at": now,
@@ -719,14 +691,17 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
 		return nil, err
 	}
 
-	reward.PushDeliveries(ctx, deliveries...)
-	received, err := reward.ReceivedLines(db.DB(ctx), deliveries...)
+	batch.Push(ctx)
+	received, err := batch.Received(db.DB(ctx))
 	if err != nil {
 		return nil, err
 	}
+	if batch == nil {
+		return &ClaimResult{Received: received}, nil
+	}
 	return &ClaimResult{
-		Claimed:  len(deliveries),
-		Skipped:  skipped,
+		Claimed:  len(batch.Claimed),
+		Skipped:  batch.Skipped,
 		Received: received,
 	}, nil
 }
@@ -765,7 +740,7 @@ func claim(ctx context.Context, userID, mailID uint64) (reward.Bundle, error) {
 		delivery, err = reward.Deliver(tx, &reward.ApplyRequest{
 			UserID:         userID,
 			Bundle:         m.Attachments,
-			BizType:        BizClaim,
+			BizType:        bizTypeForSource(m.Source),
 			BizID:          bizID,
 			IdempotencyKey: "mail:" + bizID,
 			Remark:         m.Title,

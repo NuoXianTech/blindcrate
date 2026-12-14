@@ -186,3 +186,21 @@ func TestBuildInsertMailBatchSQL(t *testing.T) {
 		t.Errorf("non-empty attachments JSON = %v", args[14])
 	}
 }
+
+func TestBizTypeForSource(t *testing.T) {
+	saved := sources
+	t.Cleanup(func() { sources = saved })
+
+	RegisterSource("test_custom", "测试来源", "custom_biz")
+	RegisterSource("test_default", "默认来源")
+
+	if got := bizTypeForSource("test_custom"); got != "custom_biz" {
+		t.Errorf("custom source: got %q, want %q", got, "custom_biz")
+	}
+	if got := bizTypeForSource("test_default"); got != BizClaim {
+		t.Errorf("default source: got %q, want %q", got, BizClaim)
+	}
+	if got := bizTypeForSource("unknown"); got != BizClaim {
+		t.Errorf("unknown source: got %q, want %q", got, BizClaim)
+	}
+}

@@ -24,8 +24,15 @@
 
 // Package economy 货币的产出和回收, 金额和费率见设置组 economy
 //
-// 产出: 新用户注册时发放新手资金; 回收: 出售物品时扣除手续费, 在 inventory 中按设置扣除。
+// 产出: 新用户注册时以欢迎邮件发放新手资金; 回收: 出售物品时扣除手续费, 在 inventory 中按设置扣除。
 package economy
 
-// signupGrantKeyPrefix 新手资金的幂等键前缀, 后接用户 ID
-const signupGrantKeyPrefix = "signup:"
+// 新手欢迎邮件
+const (
+	// SourceWelcome 邮件来源: 新用户注册的新手资金, 来源单号为用户 ID
+	SourceWelcome = "welcome"
+	// welcomeMailTitle 新手欢迎邮件的标题
+	welcomeMailTitle = "欢迎加入"
+	// welcomeMailContent 新手欢迎邮件的正文
+	welcomeMailContent = "欢迎来到 BlindCrate! 附件是为你准备的新手启动资金, 请点击领取。"
+)

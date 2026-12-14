@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
@@ -130,14 +131,14 @@ func TestValidCycle(t *testing.T) {
 	}
 }
 
-func TestClaimFailureError(t *testing.T) {
-	if err := claimFailureError(errors.New(item.ItemNotFound)); err == nil || err.Error() != RewardUnavailable {
+func TestFailureError(t *testing.T) {
+	if err := failureError(reward.FailureOf(errors.New(item.ItemNotFound))); err == nil || err.Error() != RewardUnavailable {
 		t.Errorf("unavailable: got %v, want %q", err, RewardUnavailable)
 	}
-	if err := claimFailureError(errors.New(wallet.AmountInvalid)); err == nil || err.Error() != RewardTooLarge {
+	if err := failureError(reward.FailureOf(errors.New(wallet.AmountInvalid))); err == nil || err.Error() != RewardTooLarge {
 		t.Errorf("too large: got %v, want %q", err, RewardTooLarge)
 	}
-	if err := claimFailureError(errors.New("db timeout")); err != nil {
+	if err := failureError(reward.FailureOf(errors.New("db timeout"))); err != nil {
 		t.Errorf("non-reward error: got %v, want nil", err)
 	}
 }

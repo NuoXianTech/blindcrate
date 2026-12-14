@@ -27,13 +27,16 @@ package match
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"gorm.io/gorm"
@@ -42,6 +45,7 @@ import (
 
 func init() {
 	condition.Register(TypeNoActiveMatch, "不在对局中", "现在没有进行中的对局, 已经可以离开的对局不算; 用于不想让玩家在对局中途做的事, 如购买某些商品、领取活动奖励", checkNoActiveMatch)
+	mailbox.RegisterSource(SourceMatchCancel, "对局取消")
 }
 
 type activeMatchMemoKey struct{}
@@ -113,14 +117,15 @@ func Advance(ctx context.Context, matchID uint64, fn AdvanceFunc) (*Match, error
 	return &m, nil
 }
 
-// Cancel 取消进行中的对局, 用于对局卡住等异常情况, 返回取消后的对局
+// Cancel 取消进行中的对局, 用于对局卡住等异常情况, 并向所有真人玩家发送通知邮件, 返回取消后的对局
 //
 // 玩法已不再注册时不调用 OnCancel, 入场费等需要手动处理。
-func Cancel(ctx context.Context, matchID uint64) (*Match, error) {
+func Cancel(ctx context.Context, matchID uint64, reason string) (*Match, error) {
 	var (
 		m        Match
 		players  []Player
 		previous Match
+		sent     *mailbox.Sent
 	)
 	txCtx, hooks := withCommitHooks(ctx)
 	err := db.DB(txCtx).Transaction(func(tx *gorm.DB) error {
@@ -133,9 +138,11 @@ func Cancel(ctx context.Context, matchID uint64) (*Match, error) {
 		if err := tx.Where("match_id = ?", matchID).Order("seat").Find(&players).Error; err != nil {
 			return err
 		}
+		modeFound := true
 		mode, err := lookupMode(ctx, m.Mode)
 		switch {
 		case err != nil && err.Error() == ModeNotFound:
+			modeFound = false
 			logger.WarnF(ctx, "[Match] mode %s of match %d is not registered, cancel without OnCancel", m.Mode, m.ID)
 		case err != nil:
 			return err
@@ -151,19 +158,55 @@ func Cancel(ctx context.Context, matchID uint64) (*Match, error) {
 		m.PhaseEndsAt = nil
 		m.FinishedAt = &now
 		m.Version++
-		return tx.Model(&m).Updates(map[string]interface{}{
+		if err := tx.Model(&m).Updates(map[string]interface{}{
 			"status":        m.Status,
 			"phase_ends_at": nil,
 			"finished_at":   now,
 			"version":       m.Version,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+
+		mails := make([]mailbox.Mail, 0, len(players))
+		sourceID := strconv.FormatUint(m.ID, 10)
+		content := cancelMailContent(m.ID, reason, modeFound)
+		for _, p := range players {
+			if p.IsBot() {
+				continue
+			}
+			mails = append(mails, mailbox.Mail{
+				UserID:   p.UserID,
+				Source:   SourceMatchCancel,
+				SourceID: sourceID,
+				Title:    cancelMailTitle,
+				Content:  content,
+			})
+		}
+		sent, err = mailbox.Send(tx, mails)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	afterChange(ctx, &previous, &m, players)
 	hooks.run(ctx)
+	sent.Push(ctx)
 	return &m, nil
+}
+
+// cancelMailContent 构造管理员取消对局通知邮件正文
+func cancelMailContent(matchID uint64, reason string, modeFound bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "你参与的对局 #%d 已被管理员取消。", matchID)
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		fmt.Fprintf(&b, "原因: %s。", trimmed)
+	}
+	if modeFound {
+		b.WriteString("已扣除的入场费与冻结资金已自动退还。")
+	} else {
+		b.WriteString("该玩法已下线, 如有资金未退还请联系管理员处理。")
+	}
+	return b.String()
 }
 
 // SetRanks 写入名次, 在钩子中对局结束前调用, ranks 为座位号 -> 名次

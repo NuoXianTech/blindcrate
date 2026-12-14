@@ -80,3 +80,17 @@ func TestBundleUsageSQL(t *testing.T) {
 		t.Errorf("unexpected sql: %s", got)
 	}
 }
+
+func TestFormatLines(t *testing.T) {
+	if got := FormatLines(nil); got != "" {
+		t.Errorf("empty: got %q", got)
+	}
+	got := FormatLines([]Line{
+		{Currency: "chip", Name: "筹码", Decimals: 2, Amount: 123450},
+		{ItemID: 1, Name: "金宝箱", Amount: 2},
+	})
+	want := "筹码 1,234.50、金宝箱 ×2"
+	if got != want {
+		t.Errorf("FormatLines = %q, want %q", got, want)
+	}
+}

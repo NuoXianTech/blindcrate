@@ -38,6 +38,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
@@ -123,6 +124,7 @@ func init() {
 	audit.RegisterAction(ActionShopItemUpdate, "修改商品")
 	audit.RegisterAction(ActionShopItemDelete, "删除商品")
 	audit.RegisterAction(ActionShopOrderRefund, "订单退款")
+	mailbox.RegisterSource(SourceRefund, "商城退款")
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("shop_items", "image_url")
 	reward.RegisterBundleUsage("shop_items", "goods")
@@ -505,13 +507,14 @@ func scale(b reward.Bundle, quantity int64) reward.Bundle {
 	return scaled
 }
 
-// Refund 管理员退款: 退还价格并收回商品, 恢复库存和购买时所在周期的限购数量, 返回退款后的订单
+// Refund 管理员退款: 退还价格并收回商品, 恢复库存和购买时所在周期的限购数量, 并发送退款通知邮件, 返回退款后的订单
 //
 // 价格中已下架或已删除的物品按回收价折成货币退还; 用户的货币或物品不足以收回商品时返回 RefundInsufficient。
 func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 	var (
 		order  Order
 		result *reward.Result
+		sent   *mailbox.Sent
 	)
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		// 先无锁查询订单所属用户, 再按与 Purchase 一致的顺序先拿用户咨询锁、后锁订单行, 防止与并发购买互相死锁
@@ -538,6 +541,7 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		if err != nil {
 			return err
 		}
+		refundedPrice := bundle.Clone()
 		bundle.Add(order.Goods.Negate())
 		bizID := strconv.FormatUint(order.ID, 10)
 		if result, _, err = reward.Apply(tx, &reward.ApplyRequest{
@@ -566,8 +570,26 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		if err := tx.Save(&order).Error; err != nil {
 			return err
 		}
+
 		// 按购买时间减去这一单的份数, 退还的是下单当天、当周和当时赛季的限购
 		if err := stats.Add(tx, order.UserID, []string{stats.ScopeAll}, order.CreatedAt, stats.Values{Metric(order.ItemCode): -order.Quantity}); err != nil {
+			return err
+		}
+		var refundedText string
+		if !refundedPrice.IsEmpty() {
+			lines, err := reward.Lines(tx, refundedPrice)
+			if err != nil {
+				return err
+			}
+			refundedText = reward.FormatLines(lines[0])
+		}
+		if sent, err = mailbox.Send(tx, []mailbox.Mail{{
+			UserID:   order.UserID,
+			Source:   SourceRefund,
+			SourceID: bizID,
+			Title:    refundMailTitle,
+			Content:  refundMailContent(&order, refundedText),
+		}}); err != nil {
 			return err
 		}
 
@@ -579,7 +601,18 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		return nil, err
 	}
 	result.Push(ctx)
+	sent.Push(ctx)
 	return &order, nil
+}
+
+// refundMailContent 构造管理员退款通知邮件正文
+func refundMailContent(order *Order, refundedText string) string {
+	if refundedText == "" {
+		return fmt.Sprintf("你在商城购买的「%s」×%d(订单 #%d)已由管理员办理退款, 对应商品已收回。",
+			order.Name, order.Quantity, order.ID)
+	}
+	return fmt.Sprintf("你在商城购买的「%s」×%d(订单 #%d)已由管理员办理退款, 退还 %s, 对应商品已收回。",
+		order.Name, order.Quantity, order.ID, refundedText)
 }
 
 // ItemView 玩家看到的商品
@@ -667,8 +700,13 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 			eligible = eligible && p.Met
 		}
 		limits := []LimitView{}
+		metric := Metric(it.Code)
 		for _, lp := range limitPeriods(it, now, current) {
-			limits = append(limits, LimitView{Type: lp.Type, Limit: lp.Limit, Bought: bought[boughtKey{Metric(it.Code), lp.Period}]})
+			limits = append(limits, LimitView{
+				Type:   lp.Type,
+				Limit:  lp.Limit,
+				Bought: bought[stats.StatKey{Scope: stats.ScopeAll, Period: lp.Period, Metric: metric}],
+			})
 		}
 		views[i] = ItemView{
 			Code:          it.Code,
@@ -690,37 +728,18 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 	return views, nil
 }
 
-// boughtKey 已购买份数的索引
-type boughtKey struct {
-	metric, period string
-}
-
 // queryBought 一次查出用户对设置了限购的商品在累计、at 当天和当前赛季已购买的份数
-func queryBought(tx *gorm.DB, userID uint64, items []Item, at time.Time, current *season.Season) (map[boughtKey]int64, error) {
-	metrics := make([]string, 0, len(items))
-	for _, it := range items {
-		if it.Limits != (Limits{}) {
-			metrics = append(metrics, Metric(it.Code))
+func queryBought(tx *gorm.DB, userID uint64, items []Item, at time.Time, current *season.Season) (map[stats.StatKey]int64, error) {
+	keys := make([]stats.StatKey, 0, len(items))
+	for i := range items {
+		metric := Metric(items[i].Code)
+		for _, lp := range limitPeriods(&items[i], at, current) {
+			if lp.Period != "" {
+				keys = append(keys, stats.StatKey{Scope: stats.ScopeAll, Period: lp.Period, Metric: metric})
+			}
 		}
 	}
-	bought := map[boughtKey]int64{}
-	if len(metrics) == 0 {
-		return bought, nil
-	}
-	periods := []string{stats.PeriodTotal, stats.PeriodDay(at)}
-	if current != nil {
-		periods = append(periods, season.Period(current.Code))
-	}
-	var rows []stats.Stat
-	if err := tx.Select("period, metric, value").
-		Where("user_id = ? AND scope = ? AND period IN ? AND metric IN ?", userID, stats.ScopeAll, periods, metrics).
-		Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		bought[boughtKey{row.Metric, row.Period}] = row.Value
-	}
-	return bought, nil
+	return stats.GetBatch(tx, userID, keys)
 }
 
 // OrderView 玩家看到的订单, 价格和商品带名称

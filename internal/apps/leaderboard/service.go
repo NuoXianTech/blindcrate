@@ -37,6 +37,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
@@ -621,9 +622,11 @@ func source(tx *gorm.DB, b *Board, w window, qualified bool) *gorm.DB {
 
 // rankedQuery 能上榜的行, 别名为 r: 完成了足够的局数, 账号未停用、未封禁
 func rankedQuery(tx *gorm.DB, b *Board, w window) *gorm.DB {
-	return tx.Table("(?) AS r", source(tx, b, w, true)).
-		Joins("JOIN users ON users.id = r.user_id").
-		Where("users.is_disabled = FALSE AND (users.banned_until IS NULL OR users.banned_until <= NOW())")
+	return auth.WhereActive(
+		tx.Table("(?) AS r", source(tx, b, w, true)).
+			Joins("JOIN users ON users.id = r.user_id"),
+		time.Time{},
+	)
 }
 
 // queryTop 查询前 N 名, 按数值从大到小, 同分时先达到的在前

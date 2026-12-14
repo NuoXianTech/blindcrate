@@ -28,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,12 +36,25 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// 调账通知邮件
+const (
+	// SourceWalletAdjust 邮件来源: 管理员调整账户余额通知, 来源单号为流水 ID
+	SourceWalletAdjust = "wallet_adjust"
+	// walletAdjustMailTitle 余额变动通知邮件的标题
+	walletAdjustMailTitle = "账户余额变动通知"
+)
+
+func init() {
+	mailbox.RegisterSource(SourceWalletAdjust, "余额调整")
+}
 
 // WalletTransactionItem 管理后台展示的余额流水, 带上用户和操作人的用户名
 type WalletTransactionItem struct {
@@ -118,7 +132,7 @@ func queryUserBalances(ctx context.Context, userID uint64) ([]wallet.BalanceItem
 	return wallet.QueryBalances(ctx, userID, true)
 }
 
-// doAdjustUserBalance 管理员给用户调账, 也可以给自己调账
+// doAdjustUserBalance 管理员给用户调账并发送余额变动通知邮件, 也可以给自己调账
 //
 // 幂等键由前端在每次打开调账表单时生成, 防止重复点击导致重复入账。
 func doAdjustUserBalance(ctx context.Context, operatorID, userID uint64, req *AdjustUserBalanceRequest) (*wallet.Transaction, bool, error) {
@@ -130,6 +144,7 @@ func doAdjustUserBalance(ctx context.Context, operatorID, userID uint64, req *Ad
 	var (
 		txn      *wallet.Transaction
 		replayed bool
+		sent     *mailbox.Sent
 	)
 	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		var user auth.User
@@ -150,12 +165,47 @@ func doAdjustUserBalance(ctx context.Context, operatorID, userID uint64, req *Ad
 			OperatorID:     operatorID,
 			Remark:         remark,
 		})
+		if err != nil || replayed {
+			return err
+		}
+
+		currencies, err := wallet.CachedCurrencyMap(tx)
+		if err != nil {
+			return err
+		}
+		name, decimals := txn.Currency, int16(0)
+		if c, ok := currencies[txn.Currency]; ok {
+			name, decimals = c.Name, c.Decimals
+		}
+		sent, err = mailbox.Send(tx, []mailbox.Mail{{
+			UserID:   userID,
+			Source:   SourceWalletAdjust,
+			SourceID: strconv.FormatUint(txn.ID, 10),
+			Title:    walletAdjustMailTitle,
+			Content:  walletAdjustMailContent(name, decimals, txn),
+		}})
 		return err
 	})
 	if err != nil {
 		return nil, false, err
 	}
+	sent.Push(ctx)
 	return txn, replayed, nil
+}
+
+// walletAdjustMailContent 构造后台调账通知邮件正文
+func walletAdjustMailContent(name string, decimals int16, txn *wallet.Transaction) string {
+	delta := wallet.FormatAmount(txn.Amount, decimals)
+	if txn.Amount > 0 {
+		delta = "+" + delta
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "管理员已调整你的「%s」余额: %s, 当前余额 %s。",
+		name, delta, wallet.FormatAmount(txn.BalanceAfter, decimals))
+	if txn.Remark != "" {
+		fmt.Fprintf(&b, "备注: %s。", txn.Remark)
+	}
+	return b.String()
 }
 
 // doCreateCurrency 新建货币

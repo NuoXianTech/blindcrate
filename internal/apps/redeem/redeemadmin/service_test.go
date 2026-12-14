@@ -70,13 +70,3 @@ func TestBatchChanges(t *testing.T) {
 		t.Errorf("changed: got %v, want %v", changed, want)
 	}
 }
-
-func TestTruncateMinute(t *testing.T) {
-	if got := truncateMinute(nil); got != nil {
-		t.Errorf("nil: got %v", got)
-	}
-	at := time.Date(2026, 12, 1, 8, 30, 45, 123, time.UTC)
-	if got := truncateMinute(&at); got == nil || !got.Equal(time.Date(2026, 12, 1, 8, 30, 0, 0, time.UTC)) {
-		t.Errorf("got %v", got)
-	}
-}

@@ -111,7 +111,8 @@ func CancelMatch(c *gin.Context) {
 		return
 	}
 	operator := auth.CurrentUser(c)
-	cancelled, err := match.Cancel(ctx, matchID)
+	reason := strings.TrimSpace(req.Reason)
+	cancelled, err := match.Cancel(ctx, matchID, reason)
 	if err != nil {
 		reply.Fail(c, err, "[CancelMatch] cancel failed")
 		return
@@ -120,7 +121,7 @@ func CancelMatch(c *gin.Context) {
 		"mode":   cancelled.Mode,
 		"phase":  cancelled.Phase,
 		"round":  cancelled.Round,
-		"reason": strings.TrimSpace(req.Reason),
+		"reason": reason,
 	})
 	logger.InfoF(ctx, "[CancelMatch] %d cancelled match %d %s", operator.ID, cancelled.ID, cancelled.Mode)
 	reply.OK(c, cancelled)

@@ -194,10 +194,34 @@ func PeriodDay(t time.Time) string {
 	return periodDayPrefix + t.In(schedule.Location).Format(time.DateOnly)
 }
 
+// PeriodPrevDay 统计周期: t 所在自然日的前一天, 如 day:2026-10-27
+func PeriodPrevDay(t time.Time) string {
+	year, month, day := t.In(schedule.Location).Date()
+
+	// 取中午, 避免夏令时切换的那天加减一天后落到别的日期
+	return PeriodDay(time.Date(year, month, day-1, 12, 0, 0, 0, schedule.Location))
+}
+
 // PeriodWeek 统计周期: t 所在的 ISO 周, 周一开始, 如 week:2026-W44
 func PeriodWeek(t time.Time) string {
 	year, week := t.In(schedule.Location).ISOWeek()
 	return fmt.Sprintf("%s%04d-W%02d", periodWeekPrefix, year, week)
+}
+
+// DayResetsAt t 所在自然日的次日零点(按 schedule.Location 计算)
+func DayResetsAt(t time.Time) time.Time {
+	year, month, day := t.In(schedule.Location).Date()
+	return time.Date(year, month, day+1, 0, 0, 0, 0, schedule.Location)
+}
+
+// WeekResetsAt t 所在 ISO 周的下周一零点(按 schedule.Location 计算), t 为周一时返回下周一
+func WeekResetsAt(t time.Time) time.Time {
+	local := t.In(schedule.Location)
+	year, month, day := local.Date()
+
+	// 到下一个周一的天数, 今天是周一时为 7
+	days := 7 - (int(local.Weekday())+6)%7
+	return time.Date(year, month, day+days, 0, 0, 0, 0, schedule.Location)
 }
 
 // PeriodFunc 返回一种额外的统计周期在 at 时的周期, 如赛季周期 season:s1; 当时没有这种周期(如不在赛季中)时返回空字符串

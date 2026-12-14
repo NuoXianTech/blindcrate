@@ -27,11 +27,13 @@ package admin
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // LockByID 在事务中按 id 加行锁查询, 不存在时返回 fault.NotFound
@@ -54,6 +56,48 @@ func Create[T any](ctx context.Context, target *T, uniqueMsg string) error {
 		return err
 	}
 	return nil
+}
+
+// CreateIdempotent 在事务内按 idempotency_key 幂等插入一条记录
+//
+// 当 idempotency_key 已存在(含软删除记录)时, 回读已有记录写入 target 并比对 fields 快照:
+// 内容一致时返回 replayed=true; 内容不一致时返回 fault.Conflict(conflictMsg)。
+func CreateIdempotent[T any](
+	tx *gorm.DB,
+	target *T,
+	key string,
+	conflictMsg string,
+	fields func(*T) map[string]any,
+) (replayed bool, err error) {
+	result := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "idempotency_key"}},
+		DoNothing: true,
+	}).Create(target)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected > 0 {
+		return false, nil
+	}
+	requested := fields(target)
+	var existing T
+	if err := tx.Unscoped().Where("idempotency_key = ?", key).First(&existing).Error; err != nil {
+		return false, err
+	}
+	*target = existing
+	if len(audit.Changes(fields(target), requested)) > 0 {
+		return false, fault.Conflict(conflictMsg)
+	}
+	return true, nil
+}
+
+// TruncateMinute 去掉时间中的秒与纳秒, 为空时返回 nil
+func TruncateMinute(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	truncated := t.Truncate(time.Minute)
+	return &truncated
 }
 
 // Update 在事务中加锁读取、应用修改、计算审计变更并保存; 无变更时不写库

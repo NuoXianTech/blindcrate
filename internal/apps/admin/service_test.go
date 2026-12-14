@@ -27,6 +27,7 @@ package admin
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNormalizeRemark(t *testing.T) {
@@ -48,5 +49,20 @@ func TestNormalizeRemark(t *testing.T) {
 		if _, err := NormalizeRemark(raw); err == nil || err.Error() != RemarkInvalid {
 			t.Errorf("%q: got %v, want %s", raw, err, RemarkInvalid)
 		}
+	}
+}
+
+func TestTruncateMinute(t *testing.T) {
+	if got := TruncateMinute(nil); got != nil {
+		t.Fatalf("TruncateMinute(nil) = %v, want nil", got)
+	}
+	raw := time.Date(2026, 10, 28, 14, 35, 42, 123456789, time.UTC)
+	got := TruncateMinute(&raw)
+	want := time.Date(2026, 10, 28, 14, 35, 0, 0, time.UTC)
+	if got == nil || !got.Equal(want) {
+		t.Fatalf("TruncateMinute(%v) = %v, want %v", raw, got, want)
+	}
+	if got == &raw {
+		t.Fatal("TruncateMinute should return a new pointer rather than aliasing input")
 	}
 }

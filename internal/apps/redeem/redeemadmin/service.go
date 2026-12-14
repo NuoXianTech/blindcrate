@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/redeem"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -122,22 +121,14 @@ func doCreateBatch(ctx context.Context, operatorID uint64, req *CreateBatchReque
 		if err := redeem.Validate(tx, target); err != nil {
 			return err
 		}
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "idempotency_key"}}, DoNothing: true}).Create(target)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			replayed = true
-			requested, count := batchFields(target), target.CodeCount
-			*target = redeem.Batch{}
-			// 已有的批次之后被删除了也返回它, 不再生成一次
-			if err := tx.Unscoped().Where("idempotency_key = ?", req.IdempotencyKey).First(target).Error; err != nil {
-				return err
-			}
-			if target.CodeCount != count || len(audit.Changes(batchFields(target), requested)) > 0 {
-				return fault.Conflict(redeem.IdempotencyConflict)
-			}
-			return nil
+		var err error
+		replayed, err = admin.CreateIdempotent(tx, target, req.IdempotencyKey, redeem.IdempotencyConflict, func(b *redeem.Batch) map[string]any {
+			f := batchFields(b)
+			f["code_count"] = b.CodeCount
+			return f
+		})
+		if err != nil || replayed {
+			return err
 		}
 		rows := make([]redeem.Code, len(codes))
 		for i, code := range codes {
@@ -185,17 +176,8 @@ func applyBatch(target *redeem.Batch, req *BatchRequest) {
 	target.Requirements = req.Requirements
 	target.MaxUses = req.MaxUses
 	target.UserLimit = req.UserLimit
-	target.ExpiresAt = truncateMinute(req.ExpiresAt)
+	target.ExpiresAt = admin.TruncateMinute(req.ExpiresAt)
 	target.IsEnabled = req.IsEnabled
-}
-
-// truncateMinute 去掉时间中的秒, 为空时返回空
-func truncateMinute(t *time.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-	truncated := t.Truncate(time.Minute)
-	return &truncated
 }
 
 // batchFields 批次可修改的字段, 用于操作日志; 到期时间统一为 UTC 的 RFC3339 格式, 便于比较

@@ -30,7 +30,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/config"
@@ -43,7 +45,9 @@ import (
 
 func init() {
 	// 发放赛季奖励, 可以重复执行, 失败时重试几次; 未配置时不发放
-	mailbox.RegisterSource(SourceSeason, "赛季奖励")
+	reward.RegisterBizType(BizSeasonReward, "赛季奖励")
+	mailbox.RegisterSource(SourceSeason, "赛季奖励", BizSeasonReward)
+	mailbox.RegisterSource(SourceAfkBan, "排位处罚")
 	task.Register(task.Job{Type: task.TypeSeasonSettle, Handler: HandleSeasonSettle, Cron: config.Config.Schedule.SeasonSettle, Periodic: true, Queue: task.QueueLow, MaxRetry: 3})
 }
 
@@ -93,7 +97,7 @@ func settleSeason(ctx context.Context, s *season.Season) error {
 				var ratings []Rating
 				if err := db.DB(ctx).
 					Where("season_id = ? AND user_id > ? AND matches > 0 AND peak >= ?", latest.ID, lastUserID, latest.Rewards[0].MinRating).
-					Where("user_id IN (SELECT id FROM users WHERE NOT is_disabled AND (banned_until IS NULL OR banned_until <= ?))", time.Now()).
+					Where("user_id IN (?)", auth.ActiveUsers(db.DB(ctx), time.Now())).
 					Order("user_id").Limit(settleBatch).Find(&ratings).Error; err != nil {
 					return err
 				}

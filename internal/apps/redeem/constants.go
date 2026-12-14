@@ -33,6 +33,9 @@ package redeem
 // SourceRedeem 邮件来源: 兑换码的奖励, 来源单号为兑换记录 ID
 const SourceRedeem = "redeem"
 
+// BizRedeem 领取兑换码奖励邮件附件时的流水业务类型, biz_id 为邮件 ID
+const BizRedeem = "redeem_reward"
+
 // mailContent 奖励邮件的正文, 标题为批次的名称
 const mailContent = "兑换成功, 请领取附件中的奖励。"
 

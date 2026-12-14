@@ -127,17 +127,8 @@ func ApplyShopItem(target *shop.Item, req *ShopItemRequest) {
 	target.Requirements = req.Requirements
 	target.Limits = req.Limits
 	target.Stock = req.Stock
-	target.StartsAt = truncateMinute(req.StartsAt)
-	target.EndsAt = truncateMinute(req.EndsAt)
-}
-
-// truncateMinute 去掉时间中的秒, 为空时返回空
-func truncateMinute(t *time.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-	truncated := t.Truncate(time.Minute)
-	return &truncated
+	target.StartsAt = admin.TruncateMinute(req.StartsAt)
+	target.EndsAt = admin.TruncateMinute(req.EndsAt)
 }
 
 // shopItemFields 商品可修改的字段, 用于操作日志; 时间统一为 UTC 的 RFC3339 格式, 便于比较

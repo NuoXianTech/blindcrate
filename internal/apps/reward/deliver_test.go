@@ -151,3 +151,29 @@ func TestReceivedLinesEmpty(t *testing.T) {
 		t.Errorf("ReceivedLines empty: got %#v, want non-nil empty slice", got)
 	}
 }
+
+func TestDeliverBatchEmptyAndRecordFailure(t *testing.T) {
+	batch, err := DeliverBatch(nil, 1, "sp", nil)
+	if err != nil {
+		t.Fatalf("empty DeliverBatch: %v", err)
+	}
+	if len(batch.Claimed) != 0 || batch.Skipped != 0 || batch.FirstFailure != Delivered {
+		t.Fatalf("unexpected empty batch: %+v", batch)
+	}
+	if got, err := batch.Received(nil); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("empty Received: got %#v, %v", got, err)
+	}
+
+	if batch.recordFailure(errors.New("db down")) {
+		t.Errorf("non-content error should not be recorded as failure")
+	}
+	if !batch.recordFailure(errors.New(wallet.AmountInvalid)) {
+		t.Errorf("too large should be recorded")
+	}
+	if !batch.recordFailure(errors.New(item.ItemDisabled)) {
+		t.Errorf("unavailable should be recorded")
+	}
+	if batch.Skipped != 2 || batch.FirstFailure != TooLarge {
+		t.Errorf("batch = %+v, want Skipped=2 FirstFailure=TooLarge", batch)
+	}
+}

@@ -46,6 +46,14 @@ const (
 // ImagePurpose 商品图片的上传用途, 只有管理员可以上传, 见 upload.RegisterPurpose
 const ImagePurpose = "shop"
 
+// 退款通知邮件
+const (
+	// SourceRefund 邮件来源: 管理员订单退款通知, 来源单号为订单 ID
+	SourceRefund = "shop_refund"
+	// refundMailTitle 退款通知邮件的标题
+	refundMailTitle = "商城订单已退款"
+)
+
 // metricPrefix 限购计数指标的前缀, 见 Metric
 const metricPrefix = "shop_buy:"
 

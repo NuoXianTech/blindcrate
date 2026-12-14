@@ -136,7 +136,7 @@ func checkMinBalance(tx *gorm.DB, userID uint64, p *minBalanceParams) (*Progress
 		Met:     amount >= p.Amount,
 		Current: amount,
 		Target:  p.Amount,
-		Text:    fmt.Sprintf("%s不少于 %s(当前 %s)", currency.Name, formatAmount(p.Amount, currency.Decimals), formatAmount(amount, currency.Decimals)),
+		Text:    fmt.Sprintf("%s不少于 %s(当前 %s)", currency.Name, wallet.FormatAmount(p.Amount, currency.Decimals), wallet.FormatAmount(amount, currency.Decimals)),
 	}, nil
 }
 

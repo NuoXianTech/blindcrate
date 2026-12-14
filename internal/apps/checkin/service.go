@@ -37,7 +37,6 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
-	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -112,9 +111,7 @@ func QueryDays(tx *gorm.DB) ([]Day, error) {
 
 // periods 今天和昨天的签到周期
 func periods(now time.Time) (today, yesterday string) {
-	year, month, day := now.In(schedule.Location).Date()
-	// 取中午, 避免夏令时切换的那天加减一天后落到别的日期
-	return stats.PeriodDay(now), stats.PeriodDay(time.Date(year, month, day-1, 12, 0, 0, 0, schedule.Location))
+	return stats.PeriodDay(now), stats.PeriodPrevDay(now)
 }
 
 // lastRecord 今天或昨天的签到记录, 都没有时为 nil

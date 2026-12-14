@@ -41,7 +41,6 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // maxMissingShown 收件人不存在时提示中最多列出的用户 ID 数
@@ -262,22 +261,8 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 			return err
 		}
 		target.Sender, target.Title, target.Content, target.Attachments = letter.Sender, letter.Title, letter.Content, letter.Attachments
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "idempotency_key"}}, DoNothing: true}).Create(target)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			replayed = true
-			requested := broadcastFields(target)
-			*target = mailbox.Broadcast{}
-			if err := tx.Where("idempotency_key = ?", req.IdempotencyKey).First(target).Error; err != nil {
-				return err
-			}
-			if len(audit.Changes(broadcastFields(target), requested)) > 0 {
-				return fault.Conflict(mailbox.IdempotencyConflict)
-			}
-		}
-		return nil
+		replayed, err = admin.CreateIdempotent(tx, target, req.IdempotencyKey, mailbox.IdempotencyConflict, broadcastFields)
+		return err
 	})
 	if err != nil {
 		return nil, false, err

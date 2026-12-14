@@ -126,3 +126,34 @@ func TestNamedPeriods(t *testing.T) {
 		t.Error("rejected period should not be registered")
 	}
 }
+
+func TestCalendarHelpers(t *testing.T) {
+	previous := schedule.Location
+	loc := time.FixedZone("UTC+8", 8*3600)
+	schedule.Location = loc
+	t.Cleanup(func() { schedule.Location = previous })
+
+	// 2026-11-22 17:30 UTC 为东八区 2026-11-23 01:30(周一)
+	mon := time.Date(2026, 11, 22, 17, 30, 0, 0, time.UTC)
+	if got := PeriodPrevDay(mon); got != "day:2026-11-22" {
+		t.Errorf("PeriodPrevDay(mon) = %q, want day:2026-11-22", got)
+	}
+	if got, want := DayResetsAt(mon), time.Date(2026, 11, 24, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("DayResetsAt(mon) = %v, want %v", got, want)
+	}
+	if got, want := WeekResetsAt(mon), time.Date(2026, 11, 30, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("WeekResetsAt(mon) = %v, want %v", got, want)
+	}
+
+	// 2026-11-29 23:00+08(周日) -> 次日零点与下周一零点均为 2026-11-30 00:00+08
+	sun := time.Date(2026, 11, 29, 23, 0, 0, 0, loc)
+	if got, want := WeekResetsAt(sun), time.Date(2026, 11, 30, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("WeekResetsAt(sun) = %v, want %v", got, want)
+	}
+
+	// 跨年 2027-01-01 00:00+08 的前一天是 2026-12-31
+	newYear := time.Date(2027, 1, 1, 0, 0, 0, 0, loc)
+	if got := PeriodPrevDay(newYear); got != "day:2026-12-31" {
+		t.Errorf("PeriodPrevDay(newYear) = %q, want day:2026-12-31", got)
+	}
+}

@@ -32,6 +32,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
@@ -405,6 +406,22 @@ func MergeLines(lines []Line) []Line {
 	merged = append(merged, currencies...)
 	merged = append(merged, items...)
 	return merged
+}
+
+// FormatLines 将带名称的货币和物品明细格式化为可读文本(如 "筹码 1,000、宝箱 ×2"), 适用于通知邮件等场景
+func FormatLines(lines []Line) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	parts := make([]string, len(lines))
+	for i, line := range lines {
+		if line.Currency != "" {
+			parts[i] = fmt.Sprintf("%s %s", line.Name, wallet.FormatAmount(line.Amount, line.Decimals))
+		} else {
+			parts[i] = fmt.Sprintf("%s ×%d", line.Name, line.Amount)
+		}
+	}
+	return strings.Join(parts, "、")
 }
 
 // lineKey 每一行的幂等键, 货币和物品的流水在不同的表中, 不会互相冲突

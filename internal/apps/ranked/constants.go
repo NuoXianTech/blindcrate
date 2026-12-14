@@ -48,6 +48,8 @@ const MetricAfk = "afk"
 const (
 	// SourceSeason 邮件来源: 赛季奖励, 来源单号为赛季代码
 	SourceSeason = "season"
+	// BizSeasonReward 领取赛季奖励邮件附件时的流水业务类型, biz_id 为邮件 ID
+	BizSeasonReward = "season_reward"
 	// seasonMailTitle 赛季奖励邮件的标题
 	seasonMailTitle = "赛季奖励"
 	// seasonMailContent 赛季奖励邮件的正文, 参数为赛季名称、最高段位分和达到的分数线
@@ -60,6 +62,12 @@ const (
 
 // 挂机禁赛
 const (
+	// SourceAfkBan 邮件来源: 排位挂机禁赛通知, 来源单号为对局 ID
+	SourceAfkBan = "ranked_afk"
+	// afkBanMailTitle 挂机禁赛通知邮件的标题
+	afkBanMailTitle = "排位挂机禁赛通知"
+	// afkBanMailContent 挂机禁赛通知邮件的正文, 参数为对局 ID 和禁赛时长
+	afkBanMailContent = "你在排位对局 #%d 中被判定为挂机, 24 小时内挂机次数达到处罚阈值, 已被禁止参与排位 %s。"
 	// afkWindow 统计挂机次数的时间窗口
 	afkWindow = 24 * time.Hour
 	// afkKeyPrefix 每个用户一个有序集合, 成员为挂机的对局 ID, 分数为记录时间的毫秒时间戳

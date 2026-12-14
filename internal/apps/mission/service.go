@@ -42,7 +42,6 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
-	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -223,16 +222,12 @@ func Period(cycle string, now time.Time) string {
 
 // ResetsAt 周期为 cycle 的任务在 now 之后下次重置的时间, 按 schedule.time_zone 计算; 成就不重置, 返回 nil
 func ResetsAt(cycle string, now time.Time) *time.Time {
-	local := now.In(schedule.Location)
-	year, month, day := local.Date()
 	var next time.Time
 	switch cycle {
 	case CycleDaily:
-		next = time.Date(year, month, day+1, 0, 0, 0, 0, schedule.Location)
+		next = stats.DayResetsAt(now)
 	case CycleWeekly:
-		// 到下一个周一的天数, 今天是周一时为 7
-		days := 7 - (int(local.Weekday())+6)%7
-		next = time.Date(year, month, day+days, 0, 0, 0, 0, schedule.Location)
+		next = stats.WeekResetsAt(now)
 	default:
 		return nil
 	}
@@ -424,12 +419,9 @@ type ClaimResult struct {
 	Received []reward.Line `json:"received"` // 实际得到的货币和物品, 已下架的物品按回收价折成了货币
 }
 
-// errMissionAlreadyClaimed 一键领取时并发命中已领取记录的内部标记错误, 用于回滚并释放保存点后跳过该任务
-var errMissionAlreadyClaimed = errors.New("mission: already claimed")
-
-// claimFailureError 将奖励内容本身不可发放的错误转换为任务模块错误, 非奖励内容错误返回 nil
-func claimFailureError(err error) error {
-	switch reward.FailureOf(err) {
+// failureError 将奖励内容本身不可发放的原因转换为任务模块错误, 非内容失败返回 nil
+func failureError(failure reward.Failure) error {
+	switch failure {
 	case reward.Unavailable:
 		return fault.Forbidden(RewardUnavailable)
 	case reward.TooLarge:
@@ -485,7 +477,7 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 			IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", m.ID, period, userID),
 			Remark:         m.Name,
 		})
-		if failure := claimFailureError(err); failure != nil {
+		if failure := failureError(reward.FailureOf(err)); failure != nil {
 			return failure
 		}
 		return err
@@ -513,20 +505,7 @@ type ClaimAllResult struct {
 // 事务内一次预处理全部奖励并按统一顺序锁齐用户背包与余额行, 提交后合并推送与名称查询。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 	now := time.Now()
-	var (
-		deliveries []*reward.Delivery
-		firstErr   error
-	)
-	recordClaimFailure := func(err error) bool {
-		failure := claimFailureError(err)
-		if failure == nil {
-			return false
-		}
-		if firstErr == nil {
-			firstErr = failure
-		}
-		return true
-	}
+	var batch *reward.BatchDelivery
 
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		missions, err := cachedEnabledMissions(tx)
@@ -548,7 +527,6 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 		type eligibleMission struct {
 			mission Mission
 			period  string
-			bundle  reward.Bundle
 		}
 		candidates := make([]eligibleMission, 0, len(missions))
 		reqGroups := make([][]condition.Condition, 0, len(missions))
@@ -571,8 +549,7 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			return err
 		}
 
-		eligible := make([]eligibleMission, 0, len(candidates))
-		rawBundles := make([]reward.Bundle, 0, len(candidates))
+		items := make([]reward.BatchItem, 0, len(candidates))
 		for _, c := range candidates {
 			unmet, err := condition.FirstUnmet(evalTx, userID, c.mission.Requirements)
 			if err != nil {
@@ -581,83 +558,42 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			if unmet != nil {
 				continue
 			}
-			eligible = append(eligible, c)
-			rawBundles = append(rawBundles, c.mission.Reward)
+			m, period := c.mission, c.period
+			items = append(items, reward.BatchItem{
+				Request: reward.ApplyRequest{
+					Bundle:         m.Reward,
+					BizType:        BizReward,
+					BizID:          strconv.FormatUint(m.ID, 10),
+					IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", m.ID, period, userID),
+					Remark:         m.Name,
+				},
+				BeforeDeliver: func(tx *gorm.DB) error {
+					inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ClaimRecord{
+						MissionID: m.ID,
+						UserID:    userID,
+						Period:    period,
+					})
+					if inserted.Error != nil {
+						return inserted.Error
+					}
+					if inserted.RowsAffected == 0 {
+						return reward.ErrSkipItem
+					}
+					return nil
+				},
+			})
 		}
-		if len(eligible) == 0 {
+		if len(items) == 0 {
 			return fault.Conflict(NoClaimableMission)
 		}
 
-		prepared, prepErrs, err := reward.PrepareBatch(tx, rawBundles)
+		batch, err = reward.DeliverBatch(tx, userID, claimAllSavePoint, items)
 		if err != nil {
 			return err
 		}
-		ready := make([]eligibleMission, 0, len(eligible))
-		lockBundles := make([]reward.Bundle, 0, len(eligible))
-		for i, entry := range eligible {
-			if prepErrs[i] != nil {
-				if recordClaimFailure(prepErrs[i]) {
-					continue
-				}
-				return prepErrs[i]
-			}
-			entry.bundle = prepared[i]
-			ready = append(ready, entry)
-			lockBundles = append(lockBundles, prepared[i])
-		}
-		if len(ready) == 0 {
-			if firstErr != nil {
-				return firstErr
-			}
-			return fault.Conflict(NoClaimableMission)
-		}
-
-		// 一次按统一顺序锁齐全部涉及的背包和余额行, 避免循环发放时与并发操作死锁
-		if err := reward.Lock(tx, userID, lockBundles...); err != nil {
-			return err
-		}
-
-		deliveries = make([]*reward.Delivery, 0, len(ready))
-		for _, entry := range ready {
-			var delivery *reward.Delivery
-			spErr := db.WithSavePoint(tx, claimAllSavePoint, func() error {
-				inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ClaimRecord{
-					MissionID: entry.mission.ID,
-					UserID:    userID,
-					Period:    entry.period,
-				})
-				if inserted.Error != nil {
-					return inserted.Error
-				}
-				if inserted.RowsAffected == 0 {
-					return errMissionAlreadyClaimed
-				}
-				var err error
-				delivery, err = reward.DeliverPrepared(tx, &reward.ApplyRequest{
-					UserID:         userID,
-					Bundle:         entry.bundle,
-					BizType:        BizReward,
-					BizID:          strconv.FormatUint(entry.mission.ID, 10),
-					IdempotencyKey: fmt.Sprintf("mission:%d:%s:%d", entry.mission.ID, entry.period, userID),
-					Remark:         entry.mission.Name,
-				})
-				return err
-			})
-			if spErr != nil {
-				if errors.Is(spErr, errMissionAlreadyClaimed) {
-					continue
-				}
-				if recordClaimFailure(spErr) {
-					continue
-				}
-				return spErr
-			}
-			deliveries = append(deliveries, delivery)
-		}
-
-		if len(deliveries) == 0 {
-			if firstErr != nil {
-				return firstErr
+		if len(batch.Claimed) == 0 {
+			if failure := failureError(batch.FirstFailure); failure != nil {
+				return failure
 			}
 			return fault.Conflict(NoClaimableMission)
 		}
@@ -667,13 +603,13 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 		return nil, err
 	}
 
-	reward.PushDeliveries(ctx, deliveries...)
-	received, err := reward.ReceivedLines(db.DB(ctx), deliveries...)
+	batch.Push(ctx)
+	received, err := batch.Received(db.DB(ctx))
 	if err != nil {
 		return nil, err
 	}
 	return &ClaimAllResult{
-		ClaimedCount: len(deliveries),
+		ClaimedCount: len(batch.Claimed),
 		Received:     received,
 	}, nil
 }

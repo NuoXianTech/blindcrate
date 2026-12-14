@@ -25,10 +25,15 @@
 package codex
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/item"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
+	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 )
 
 // TestValidate 只校验不需要查库的部分
@@ -93,5 +98,17 @@ func TestMembers(t *testing.T) {
 	ids, collected = members(entries, []uint64{4})
 	if ids == nil || len(ids) != 0 || collected != 0 {
 		t.Errorf("none: got %v %d", ids, collected)
+	}
+}
+
+func TestFailureError(t *testing.T) {
+	if err := failureError(reward.FailureOf(errors.New(item.ItemNotFound))); err == nil || err.Error() != RewardUnavailable {
+		t.Errorf("unavailable: got %v, want %q", err, RewardUnavailable)
+	}
+	if err := failureError(reward.FailureOf(errors.New(wallet.AmountInvalid))); err == nil || err.Error() != RewardTooLarge {
+		t.Errorf("too large: got %v, want %q", err, RewardTooLarge)
+	}
+	if err := failureError(reward.FailureOf(errors.New("db timeout"))); err != nil {
+		t.Errorf("non-reward error: got %v, want nil", err)
 	}
 }
