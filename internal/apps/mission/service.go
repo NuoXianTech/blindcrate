@@ -109,9 +109,12 @@ func cachedEnabledMissionByCode(tx *gorm.DB, code string) (Mission, bool, error)
 
 func init() {
 	reward.RegisterBizType(BizReward, "任务奖励")
+	reward.RegisterBundleUsage("missions", "reward")
+	condition.RegisterCurrencyUsage("missions", "requirements")
 	audit.RegisterAction(ActionCreate, "新建任务")
 	audit.RegisterAction(ActionUpdate, "修改任务")
 	audit.RegisterAction(ActionDelete, "删除任务")
+
 	// 每日和每周的领取记录过了当前周期就不再查询, 随按天、按周统计一起清理
 	stats.RegisterCleanup(ClaimRecord{}.TableName(), "period")
 }

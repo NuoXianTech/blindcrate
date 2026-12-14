@@ -79,6 +79,7 @@ func init() {
 	audit.RegisterAction(ActionLootPoolDelete, "删除掉落池")
 	audit.RegisterAction(ActionLootPoolEntriesUpdate, "修改掉落池条目")
 	params.RegisterSource(SourcePool, params.Source{Options: poolOptions})
+	wallet.RegisterCurrencyColumn("loot_pool_entries", "currency")
 }
 
 // poolOptions 可以选的掉落池, 按代码排列; 已停用的也可以选, 启用后生效

@@ -163,3 +163,26 @@ func TestAttachmentFailureError(t *testing.T) {
 		t.Errorf("non-attachment error: got %v, want nil", err)
 	}
 }
+
+func TestBuildInsertMailBatchSQL(t *testing.T) {
+	exp := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	query, args, err := buildInsertMailBatchSQL([]Mail{
+		{UserID: 1, Source: SourceAdmin, SourceID: "k1", Sender: "系统", Title: "标题1", Content: "内容1", ExpiresAt: exp},
+		{UserID: 2, Source: SourceAdmin, SourceID: "k1", Sender: "系统", Title: "标题1", Content: "内容1", Attachments: reward.Bundle{Currencies: []reward.CurrencyLine{{Currency: "chip", Amount: 10}}}, ExpiresAt: exp},
+	})
+	if err != nil {
+		t.Fatalf("buildInsertMailBatchSQL: %v", err)
+	}
+	if !strings.HasSuffix(query, "ON CONFLICT (source, source_id, user_id) DO NOTHING RETURNING user_id") {
+		t.Errorf("unexpected suffix in SQL: %s", query)
+	}
+	if len(args) != 16 {
+		t.Fatalf("args len = %d, want 16", len(args))
+	}
+	if args[6] != "{}" {
+		t.Errorf("empty attachments JSON = %v, want {}", args[6])
+	}
+	if args[14] != `{"currencies":[{"currency":"chip","amount":10}]}` {
+		t.Errorf("non-empty attachments JSON = %v", args[14])
+	}
+}

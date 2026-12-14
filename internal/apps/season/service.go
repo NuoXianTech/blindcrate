@@ -27,6 +27,7 @@ package season
 import (
 	"cmp"
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"time"
@@ -35,8 +36,8 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
@@ -49,6 +50,8 @@ func init() {
 	audit.RegisterAction(ActionSeasonUpdate, "修改赛季")
 	audit.RegisterAction(ActionSeasonDelete, "删除赛季")
 	audit.RegisterAction(ActionSeasonEnd, "提前结束赛季")
+	wallet.RegisterCurrencyUsage("seasons.rewards", checkSeasonRewardCurrency)
+
 	// 进行中的赛季在结算对局时额外写入赛季周期, 条件中的"本赛季"也按它读取
 	stats.RegisterPeriod(PeriodName, "本赛季", func(tx *gorm.DB, at time.Time) (string, error) {
 		current, err := Current(tx, at)
@@ -59,6 +62,16 @@ func init() {
 	})
 	params.RegisterSource(SourceSeason, params.Source{Options: seasonOptions, Default: AnySeason})
 	condition.Register(TypeSeasonActive, "赛季进行中", "现在有进行中的赛季, 或者进行中的是指定的赛季; 用于赛季限定的地图、商品和活动", checkSeasonActive)
+}
+
+// checkSeasonRewardCurrency 检查任意赛季奖励档位中是否引用了指定货币
+func checkSeasonRewardCurrency(tx *gorm.DB, code string) (bool, error) {
+	var used bool
+	err := tx.Raw(
+		"SELECT EXISTS (SELECT 1 FROM seasons, jsonb_array_elements(rewards) AS r WHERE (r->'bundle'->'currencies') @> jsonb_build_array(jsonb_build_object('currency', ?::text)))",
+		code,
+	).Scan(&used).Error
+	return used, err
 }
 
 // seasonOptions 可以选的赛季: 任意赛季, 以及还没结束的赛季, 按开始时间
@@ -157,22 +170,13 @@ func NormalizeRewards(rewards []Reward) ([]Reward, error) {
 		if r.Bundle.IsEmpty() {
 			return nil, fault.Invalid(RewardEmpty)
 		}
-		if len(r.Bundle.Currencies)+len(r.Bundle.Items) > maxRewardLines {
-			return nil, fault.Invalid(RewardLinesTooMany)
-		}
-		for _, line := range r.Bundle.Currencies {
-			if line.Amount <= 0 {
-				return nil, fault.Invalid(RewardAmountInvalid)
-			}
-		}
-		for _, line := range r.Bundle.Items {
-			if line.Quantity <= 0 {
-				return nil, fault.Invalid(RewardAmountInvalid)
-			}
-		}
-		bundle, err := r.Bundle.Normalize()
+		bundle, err := reward.CheckFormat(r.Bundle)
 		if err != nil {
-			return nil, fault.Invalid(RewardAmountInvalid)
+			var invalid *reward.InvalidError
+			if errors.As(err, &invalid) {
+				return nil, fault.Invalid(RewardInvalid, invalid.Reason)
+			}
+			return nil, err
 		}
 		normalized[i] = Reward{MinRating: r.MinRating, Bundle: bundle}
 	}
@@ -187,82 +191,33 @@ func NormalizeRewards(rewards []Reward) ([]Reward, error) {
 
 // CheckRewards 赛季奖励中的货币需存在, 物品需未删除; 已下架的物品在发放时按回收价折成货币
 func CheckRewards(tx *gorm.DB, rewards []Reward) error {
-	var (
-		codes   []string
-		itemIDs []uint64
-	)
-	for _, r := range rewards {
-		for _, line := range r.Bundle.Currencies {
-			codes = append(codes, line.Currency)
-		}
-		for _, line := range r.Bundle.Items {
-			itemIDs = append(itemIDs, line.ItemID)
-		}
+	bundles := make([]reward.Bundle, len(rewards))
+	for i, r := range rewards {
+		bundles[i] = r.Bundle
 	}
-	if len(codes) > 0 {
-		codes = slices.Compact(slices.Sorted(slices.Values(codes)))
-		var count int64
-		if err := tx.Model(&wallet.Currency{}).Where("code IN ?", codes).Count(&count).Error; err != nil {
-			return err
+	if err := reward.CheckExists(tx, bundles...); err != nil {
+		var invalid *reward.InvalidError
+		if errors.As(err, &invalid) {
+			return fault.Invalid(RewardInvalid, invalid.Reason)
 		}
-		if count != int64(len(codes)) {
-			return fault.Invalid(RewardNotFound)
-		}
-	}
-	if len(itemIDs) > 0 {
-		itemIDs = slices.Compact(slices.Sorted(slices.Values(itemIDs)))
-		var count int64
-		if err := tx.Model(&item.Item{}).Where("id IN ?", itemIDs).Count(&count).Error; err != nil {
-			return err
-		}
-		if count != int64(len(itemIDs)) {
-			return fault.Invalid(RewardNotFound)
-		}
+		return err
 	}
 	return nil
 }
 
 // ResolveRewards 赛季奖励中的货币和物品带上名称, 已删除的物品显示为占位物品
 func ResolveRewards(tx *gorm.DB, rewards []Reward) ([]RewardView, error) {
-	var (
-		codes   []string
-		itemIDs []uint64
-	)
-	for _, r := range rewards {
-		for _, line := range r.Bundle.Currencies {
-			codes = append(codes, line.Currency)
-		}
-		for _, line := range r.Bundle.Items {
-			itemIDs = append(itemIDs, line.ItemID)
-		}
+	bundles := make([]reward.Bundle, len(rewards))
+	for i, r := range rewards {
+		bundles[i] = r.Bundle
 	}
-	var currencies map[string]wallet.Currency
-	if len(codes) > 0 {
-		var err error
-		if currencies, err = wallet.CachedCurrencyMap(tx); err != nil {
-			return nil, err
-		}
-	}
-	items, err := item.Resolve(tx, itemIDs)
+	lines, err := reward.Lines(tx, bundles...)
 	if err != nil {
 		return nil, err
 	}
-
 	views := make([]RewardView, len(rewards))
 	for i, r := range rewards {
-		lines := make([]RewardLine, 0, len(r.Bundle.Currencies)+len(r.Bundle.Items))
-		for _, line := range r.Bundle.Currencies {
-			c, ok := currencies[line.Currency]
-			if !ok {
-				c = wallet.Currency{Code: line.Currency, Name: line.Currency}
-			}
-			lines = append(lines, RewardLine{Currency: c.Code, Name: c.Name, Decimals: c.Decimals, Amount: line.Amount})
-		}
-		for _, line := range r.Bundle.Items {
-			target := items[line.ItemID]
-			lines = append(lines, RewardLine{ItemID: line.ItemID, Name: target.Name, ImageURL: target.ImageURL, Amount: line.Quantity})
-		}
-		views[i] = RewardView{MinRating: r.MinRating, Lines: lines}
+		views[i] = RewardView{MinRating: r.MinRating, Lines: lines[i]}
 	}
 	return views, nil
 }

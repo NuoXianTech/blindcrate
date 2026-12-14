@@ -48,7 +48,9 @@ var checkinDaysCache = cache.New[[]Day](cache.NamespaceCheckinDays, cache.Defaul
 func init() {
 	audit.RegisterAction(ActionUpdateDays, "修改签到奖励")
 	reward.RegisterBizType(BizCheckin, "签到奖励")
+	reward.RegisterBundleUsage("checkin_days", "reward")
 	stats.RegisterMetric(MetricCheckins, "签到天数")
+
 	// 只需要今天和昨天的签到记录来计算连续天数, 更早的随按天统计一起清理
 	stats.RegisterCleanup(Record{}.TableName(), "period")
 }

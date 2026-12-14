@@ -27,7 +27,9 @@ package reward
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -39,6 +41,9 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"gorm.io/gorm"
 )
+
+// sqlIdentPattern 登记 Bundle 引用时的表名和列名格式校验
+var sqlIdentPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 func init() {
 	// 物品效果等的参数结构体可以直接用 Bundle 和 []Bundle 作为字段, 后台按名称选择编辑器; 内容由参数结构体的 Validate 用 Check 校验
@@ -52,6 +57,27 @@ func init() {
 func RegisterBizType(code, label string) {
 	ledger.RegisterBizType(ledger.KindWallet, code, label)
 	ledger.RegisterBizType(ledger.KindInventory, code, label)
+}
+
+// RegisterBundleUsage 登记一个保存 reward.Bundle 的 JSONB 列(含软删除行), 用于防止货币被引用后修改小数位; 需要在启动前调用
+func RegisterBundleUsage(table, column string) {
+	if !sqlIdentPattern.MatchString(table) || !sqlIdentPattern.MatchString(column) {
+		panic(fmt.Sprintf("reward: invalid table or column name %q.%q", table, column))
+	}
+	query := bundleUsageSQL(table, column)
+	wallet.RegisterCurrencyUsage(table+"."+column, func(tx *gorm.DB, code string) (bool, error) {
+		var used bool
+		err := tx.Raw(query, code).Scan(&used).Error
+		return used, err
+	})
+}
+
+// bundleUsageSQL 构造 JSONB Bundle 列是否包含指定货币的 EXISTS 查询
+func bundleUsageSQL(table, column string) string {
+	return fmt.Sprintf(
+		"SELECT EXISTS (SELECT 1 FROM %s WHERE (%s->'currencies') @> jsonb_build_array(jsonb_build_object('currency', ?::text)))",
+		table, column,
+	)
 }
 
 // ApplyRequest 一次发放或扣除
@@ -186,12 +212,10 @@ func (e *InvalidError) Error() string { return e.Reason }
 // Kind 错误的类别, 见 fault
 func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
 
-// Check 保存配置前校验一组奖励或价格: 货币和物品各自最多 MaxLines 行, 数量为正数, 货币需存在, 物品需未删除;
-// 返回合并同类项后的结果
+// CheckFormat 不查库校验一组奖励或价格的格式: 货币和物品各自最多 MaxLines 行, 数量为正数; 返回合并同类项后的结果
 //
-// 不合法时返回 *InvalidError, 其他错误为查库失败等内部错误。
-// 已停用的货币和已下架的物品可以保存, 便于提前配置; 发放时已下架的物品用 Deliverable 折成货币。
-func Check(tx *gorm.DB, b Bundle) (Bundle, error) {
+// 不合法时返回 *InvalidError; 需要同时检查货币和物品是否存在时调用 Check 或 CheckExists。
+func CheckFormat(b Bundle) (Bundle, error) {
 	if len(b.Currencies) > MaxLines || len(b.Items) > MaxLines {
 		return Bundle{}, &InvalidError{Reason: LinesTooMany}
 	}
@@ -209,31 +233,61 @@ func Check(tx *gorm.DB, b Bundle) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, &InvalidError{Reason: err.Error()}
 	}
-	if len(normalized.Currencies) > 0 {
-		codes := make([]string, len(normalized.Currencies))
-		for i, line := range normalized.Currencies {
-			codes[i] = line.Currency
+	return normalized, nil
+}
+
+// CheckExists 批量检查多组奖励或价格中的货币是否存在、物品是否未删除
+//
+// 合并去重后仅查询货币表和物品表各一次; 不存在时返回 *InvalidError。
+// 已停用的货币和已下架的物品可以保存, 便于提前配置; 发放时已下架的物品用 Deliverable 折成货币。
+func CheckExists(tx *gorm.DB, bundles ...Bundle) error {
+	var (
+		codes   []string
+		itemIDs []uint64
+	)
+	for _, b := range bundles {
+		for _, line := range b.Currencies {
+			codes = append(codes, line.Currency)
 		}
-		var count int64
-		if err := tx.Model(&wallet.Currency{}).Where("code IN ?", codes).Count(&count).Error; err != nil {
-			return Bundle{}, err
-		}
-		if count != int64(len(codes)) {
-			return Bundle{}, &InvalidError{Reason: CurrencyNotFound}
+		for _, line := range b.Items {
+			itemIDs = append(itemIDs, line.ItemID)
 		}
 	}
-	if len(normalized.Items) > 0 {
-		itemIDs := make([]uint64, len(normalized.Items))
-		for i, line := range normalized.Items {
-			itemIDs[i] = line.ItemID
+	if len(codes) > 0 {
+		codes = slices.Compact(slices.Sorted(slices.Values(codes)))
+		var count int64
+		if err := tx.Model(&wallet.Currency{}).Where("code IN ?", codes).Count(&count).Error; err != nil {
+			return err
 		}
+		if count != int64(len(codes)) {
+			return &InvalidError{Reason: CurrencyNotFound}
+		}
+	}
+	if len(itemIDs) > 0 {
+		itemIDs = slices.Compact(slices.Sorted(slices.Values(itemIDs)))
 		var count int64
 		if err := tx.Model(&item.Item{}).Where("id IN ?", itemIDs).Count(&count).Error; err != nil {
-			return Bundle{}, err
+			return err
 		}
 		if count != int64(len(itemIDs)) {
-			return Bundle{}, &InvalidError{Reason: ItemsNotFound}
+			return &InvalidError{Reason: ItemsNotFound}
 		}
+	}
+	return nil
+}
+
+// Check 保存配置前校验一组奖励或价格: 货币和物品各自最多 MaxLines 行, 数量为正数, 货币需存在, 物品需未删除;
+// 返回合并同类项后的结果
+//
+// 不合法时返回 *InvalidError, 其他错误为查库失败等内部错误。
+// 已停用的货币和已下架的物品可以保存, 便于提前配置; 发放时已下架的物品用 Deliverable 折成货币。
+func Check(tx *gorm.DB, b Bundle) (Bundle, error) {
+	normalized, err := CheckFormat(b)
+	if err != nil {
+		return Bundle{}, err
+	}
+	if err := CheckExists(tx, normalized); err != nil {
+		return Bundle{}, err
 	}
 	return normalized, nil
 }

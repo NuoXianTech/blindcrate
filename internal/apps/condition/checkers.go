@@ -28,6 +28,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
@@ -73,6 +74,30 @@ func init() {
 	RegisterPrefetcher(TypeNoneOf, func(tx *gorm.DB, plan *PrefetchPlan, p *noneOfParams) error {
 		return collectPrefetch(tx, plan, p.Conditions)
 	})
+}
+
+// sqlIdentPattern 登记条件列货币引用时的表名和列名格式校验
+var sqlIdentPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// RegisterCurrencyUsage 登记一个保存 []Condition 的 JSONB 列(含软删除行), 用于防止货币被最低余额条件引用后修改小数位; 需要在启动前调用
+func RegisterCurrencyUsage(table, column string) {
+	if !sqlIdentPattern.MatchString(table) || !sqlIdentPattern.MatchString(column) {
+		panic(fmt.Sprintf("condition: invalid table or column name %q.%q", table, column))
+	}
+	query := currencyUsageSQL(table, column)
+	wallet.RegisterCurrencyUsage(table+"."+column, func(tx *gorm.DB, code string) (bool, error) {
+		var used bool
+		err := tx.Raw(query, code).Scan(&used).Error
+		return used, err
+	})
+}
+
+// currencyUsageSQL 构造 JSONB 条件列(含嵌套条件组)是否包含指定货币最低余额条件的 EXISTS 查询
+func currencyUsageSQL(table, column string) string {
+	return fmt.Sprintf(
+		`SELECT EXISTS (SELECT 1 FROM %s WHERE jsonb_path_exists(%s, '$.** ? (@.type == "%s" && @.params.currency == $code)', jsonb_build_object('code', ?::text)))`,
+		table, column, TypeMinBalance,
+	)
 }
 
 // minBalanceParams 最低余额的参数

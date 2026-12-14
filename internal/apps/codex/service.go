@@ -108,6 +108,7 @@ func cachedEnabledSetByCode(tx *gorm.DB, code string) (Set, bool, error) {
 
 func init() {
 	reward.RegisterBizType(BizReward, "图鉴奖励")
+	reward.RegisterBundleUsage("codex_sets", "reward")
 	audit.RegisterAction(ActionCreate, "新建收集组")
 	audit.RegisterAction(ActionUpdate, "修改收集组")
 	audit.RegisterAction(ActionDelete, "删除收集组")

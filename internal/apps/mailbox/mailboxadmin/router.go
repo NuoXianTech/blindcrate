@@ -75,7 +75,7 @@ type SendMailsResponseData struct {
 // SendMails
 // @Tags admin
 // @Summary 发邮件给指定用户
-// @Description 一次最多 1000 人, 用户不存在时整体不发送; 幂等键相同的重复提交不会重复发送
+// @Description 一次最多 1000 人, 用户不存在时整体不发送; 幂等键相同的重复提交不会重复发送, 收件人或内容与已发送的不同时返回 409
 // @Accept json
 // @Produce json
 // @Param request body SendMailsRequest true "request body"
@@ -83,6 +83,7 @@ type SendMailsResponseData struct {
 // @Failure 400 {object} reply.Response
 // @Failure 401 {object} reply.Response
 // @Failure 403 {object} reply.Response
+// @Failure 409 {object} reply.Response
 // @Failure 500 {object} reply.Response
 // @Router /api/v1/admin/mails [post]
 func SendMails(c *gin.Context) {

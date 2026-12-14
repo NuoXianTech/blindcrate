@@ -39,6 +39,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
+	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -56,6 +57,7 @@ func init() {
 	params.RegisterSource(SourceQuality, params.Source{Options: qualityOptions})
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("items", "image_url")
+	wallet.RegisterCurrencyColumn("items", "sell_currency")
 }
 
 // itemOptions 可以选的物品: 全部没有删除的物品, 按品质从高到低; 已下架的不能新选

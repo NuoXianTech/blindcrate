@@ -94,18 +94,8 @@ type View struct {
 
 // RewardView 玩家看到的一档赛季奖励
 type RewardView struct {
-	MinRating int32        `json:"min_rating"`
-	Lines     []RewardLine `json:"lines"` // 货币在前, 物品在后
-}
-
-// RewardLine 奖励中的一种货币或物品, 带名称便于展示
-type RewardLine struct {
-	Currency string `json:"currency,omitempty"` // 与 item_id 二选一
-	ItemID   uint64 `json:"item_id,omitempty"`
-	Name     string `json:"name"`
-	ImageURL string `json:"image_url"`
-	Decimals int16  `json:"decimals"` // 货币的展示用小数位, 物品为 0
-	Amount   int64  `json:"amount"`   // 货币金额或物品数量
+	MinRating int32         `json:"min_rating"`
+	Lines     []reward.Line `json:"lines"` // 货币在前, 物品在后
 }
 
 // NewView 赛季和 now 时的状态

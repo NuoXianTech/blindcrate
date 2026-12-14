@@ -70,6 +70,7 @@ const (
 	maxContent     = 2000 // 正文的最大字符数
 	MaxExpireDays  = 365  // 有效期的最大天数
 	MaxRecipients  = 1000 // 一次发给指定用户的最多人数
+	sendBatchSize  = 500  // 批量写入邮件时每批的行数
 	maxClaimAll    = 100  // 一键领取一次最多处理的邮件数
 	cleanupBatch   = 1000 // 清理时每批删除的行数
 	defaultSender  = "系统"

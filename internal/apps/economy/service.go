@@ -36,6 +36,16 @@ import (
 
 func init() {
 	auth.OnRegister(grantSignup)
+	wallet.RegisterCurrencyUsage("settings.economy", checkEconomyCurrency)
+}
+
+// checkEconomyCurrency 检查经济设置中是否以指定货币作为基础货币配置了金额类参数
+func checkEconomyCurrency(tx *gorm.DB, code string) (bool, error) {
+	cfg, err := settings.Economy.Load(tx)
+	if err != nil {
+		return false, err
+	}
+	return cfg.BaseCurrency == code && (cfg.SignupGrant > 0 || cfg.PveDailyProfitCap > 0), nil
 }
 
 // grantSignup 在注册的事务内发放新手资金, 金额为 0 或没有选择基础货币时不发放

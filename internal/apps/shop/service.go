@@ -125,6 +125,15 @@ func init() {
 	audit.RegisterAction(ActionShopOrderRefund, "订单退款")
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("shop_items", "image_url")
+	reward.RegisterBundleUsage("shop_items", "goods")
+	reward.RegisterBundleUsage("shop_items", "price")
+	reward.RegisterBundleUsage("shop_items", "original_price")
+	condition.RegisterCurrencyUsage("shop_items", "requirements")
+}
+
+// userLockKey 同一用户购买与退款共用的事务级咨询锁名称
+func userLockKey(userID uint64) string {
+	return fmt.Sprintf("shop:%d", userID)
 }
 
 // codePattern 商品代码, 小写字母、数字和下划线; 拼上前缀后不能超过 stats.metric 的长度
@@ -248,8 +257,8 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 		results  []*reward.Result
 	)
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		// 同一用户的购买在咨询锁上排队, 幂等键和限购计数都不会被并发请求绕过
-		if err := db.Lock(tx, fmt.Sprintf("shop:%d", userID)); err != nil {
+		// 同一用户的购买和退款在咨询锁上排队, 幂等键、限购计数都不会被并发请求绕过
+		if err := db.Lock(tx, userLockKey(userID)); err != nil {
 			return err
 		}
 		if err := tx.Where("user_id = ? AND idempotency_key = ?", userID, req.IdempotencyKey).Limit(1).Find(&order).Error; err != nil {
@@ -505,6 +514,17 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		result *reward.Result
 	)
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		// 先无锁查询订单所属用户, 再按与 Purchase 一致的顺序先拿用户咨询锁、后锁订单行, 防止与并发购买互相死锁
+		var userIDs []uint64
+		if err := tx.Model(&Order{}).Where("id = ?", orderID).Pluck("user_id", &userIDs).Error; err != nil {
+			return err
+		}
+		if len(userIDs) == 0 {
+			return fault.NotFound(OrderNotFound)
+		}
+		if err := db.Lock(tx, userLockKey(userIDs[0])); err != nil {
+			return err
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", orderID).First(&order).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return fault.NotFound(OrderNotFound)

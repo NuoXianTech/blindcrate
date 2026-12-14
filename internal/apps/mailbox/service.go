@@ -55,6 +55,9 @@ import (
 
 func init() {
 	reward.RegisterBizType(BizClaim, "邮件附件")
+	reward.RegisterBundleUsage("mails", "attachments")
+	reward.RegisterBundleUsage("mail_broadcasts", "attachments")
+	condition.RegisterCurrencyUsage("mail_broadcasts", "requirements")
 	audit.RegisterAction(ActionSend, "发送邮件")
 	audit.RegisterAction(ActionBroadcast, "发送全服邮件")
 	audit.RegisterAction(ActionRevoke, "撤回全服邮件")
@@ -191,13 +194,13 @@ func NotifyAll(ctx context.Context) {
 //
 // 内容由调用方保证合法, 通常用 ValidateLetter 校验一次后发给多人; 发件人为空时为 "系统", 过期时间为空时按默认有效期。
 // 来源需要用 RegisterSource 登记, 来源单号不能为空。mails 不会被修改。
+// 返回的 Sent 仅包含实际新写入的封数和收件人, 被幂等跳过的收件人不会收到重复推送。
 func Send(tx *gorm.DB, mails []Mail) (*Sent, error) {
 	if len(mails) == 0 {
 		return &Sent{}, nil
 	}
 	var defaultExpiry time.Time
 	rows := make([]Mail, len(mails))
-	users := map[uint64]struct{}{}
 	for i, m := range mails {
 		if !slices.ContainsFunc(sources, func(s Source) bool { return s.Code == m.Source }) {
 			return nil, fmt.Errorf("mailbox: unknown source %q", m.Source)
@@ -211,7 +214,7 @@ func Send(tx *gorm.DB, mails []Mail) (*Sent, error) {
 		if m.ExpiresAt.IsZero() {
 			if defaultExpiry.IsZero() {
 				var err error
-				if defaultExpiry, err = Expiry(tx.Statement.Context, 0); err != nil {
+				if defaultExpiry, err = Expiry(db.TxContext(tx), 0); err != nil {
 					return nil, err
 				}
 			}
@@ -219,17 +222,55 @@ func Send(tx *gorm.DB, mails []Mail) (*Sent, error) {
 		}
 		m.ID, m.ReadAt, m.ClaimedAt, m.DeletedAt = 0, nil, nil, gorm.DeletedAt{}
 		rows[i] = m
-		users[m.UserID] = struct{}{}
 	}
-	// 跳过的行不会返回 ID, rows 中的 ID 不可靠, 只取写入的行数
-	result := tx.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "source"}, {Name: "source_id"}, {Name: "user_id"}},
-		DoNothing: true,
-	}).Omit("id").CreateInBatches(&rows, 500)
-	if result.Error != nil {
-		return nil, result.Error
+
+	var count int64
+	users := map[uint64]struct{}{}
+	for start := 0; start < len(rows); start += sendBatchSize {
+		end := min(start+sendBatchSize, len(rows))
+		inserted, err := insertMailBatch(tx, rows[start:end])
+		if err != nil {
+			return nil, err
+		}
+		count += int64(len(inserted))
+		for _, uid := range inserted {
+			users[uid] = struct{}{}
+		}
 	}
-	return &Sent{Count: result.RowsAffected, userIDs: slices.Sorted(maps.Keys(users))}, nil
+	return &Sent{Count: count, userIDs: slices.Sorted(maps.Keys(users))}, nil
+}
+
+// insertMailBatch 批量写入邮件并通过 RETURNING user_id 精确收回实际插入的收件人
+func insertMailBatch(tx *gorm.DB, batch []Mail) ([]uint64, error) {
+	query, args, err := buildInsertMailBatchSQL(batch)
+	if err != nil {
+		return nil, err
+	}
+	var inserted []uint64
+	if err := tx.Raw(query, args...).Scan(&inserted).Error; err != nil {
+		return nil, err
+	}
+	return inserted, nil
+}
+
+// buildInsertMailBatchSQL 构造带幂等跳过和 RETURNING user_id 的批量写入语句
+func buildInsertMailBatchSQL(batch []Mail) (string, []any, error) {
+	var b strings.Builder
+	b.WriteString("INSERT INTO mails (user_id, source, source_id, sender, title, content, attachments, expires_at) VALUES ")
+	args := make([]any, 0, len(batch)*8)
+	for i, m := range batch {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString("(?, ?, ?, ?, ?, ?, ?::jsonb, ?)")
+		raw, err := json.Marshal(m.Attachments)
+		if err != nil {
+			return "", nil, err
+		}
+		args = append(args, m.UserID, m.Source, m.SourceID, m.Sender, m.Title, m.Content, string(raw), m.ExpiresAt)
+	}
+	b.WriteString(" ON CONFLICT (source, source_id, user_id) DO NOTHING RETURNING user_id")
+	return b.String(), args, nil
 }
 
 // broadcastFlight 合并同一进程内的有效全服邮件缓存回源, 避免全服广播后瞬间击穿数据库

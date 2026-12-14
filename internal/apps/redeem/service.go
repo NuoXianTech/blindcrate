@@ -46,6 +46,8 @@ import (
 
 func init() {
 	mailbox.RegisterSource(SourceRedeem, "兑换码")
+	reward.RegisterBundleUsage("redeem_batches", "reward")
+	condition.RegisterCurrencyUsage("redeem_batches", "requirements")
 	audit.RegisterAction(ActionCreate, "生成兑换码")
 	audit.RegisterAction(ActionUpdate, "修改兑换码批次")
 	audit.RegisterAction(ActionDelete, "删除兑换码批次")

@@ -44,6 +44,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
@@ -153,6 +154,9 @@ func init() {
 	stats.RegisterScopeOptions(scopeOptions)
 	upload.RegisterPurpose(ImagePurpose, true, false, 1280)
 	upload.RegisterReference("venues", "image_url")
+	wallet.RegisterCurrencyColumn("venues", "bid_currency")
+	reward.RegisterBundleUsage("venues", "entry_cost")
+	condition.RegisterCurrencyUsage("venues", "requirements")
 }
 
 // scopeOptions 统计范围的候选项: 每种模式、每张地图和地图的每种模式

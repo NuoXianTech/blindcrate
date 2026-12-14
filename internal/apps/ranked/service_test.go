@@ -152,3 +152,9 @@ func TestFormatRemaining(t *testing.T) {
 		}
 	}
 }
+
+func TestSettleLockKey(t *testing.T) {
+	if got := settleLockKey(42); got != "ranked:settle:42" {
+		t.Errorf("got %q, want %q", got, "ranked:settle:42")
+	}
+}

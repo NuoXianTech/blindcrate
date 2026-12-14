@@ -26,6 +26,7 @@ package ranked
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -65,42 +66,67 @@ func HandleSeasonSettle(ctx context.Context, _ *asynq.Task) error {
 	return nil
 }
 
+// settleLockKey 赛季结算任务共用的非阻塞咨询锁名称
+func settleLockKey(seasonID uint64) string {
+	return fmt.Sprintf("ranked:settle:%d", seasonID)
+}
+
 // settleSeason 按用户 ID 分批给一个赛季的玩家发放奖励, 发完后标记为已结算
 func settleSeason(ctx context.Context, s *season.Season) error {
-	var granted int64
-	if len(s.Rewards) > 0 {
-		var lastUserID uint64
-		for {
-			var ratings []Rating
-			if err := db.DB(ctx).
-				Where("season_id = ? AND user_id > ? AND matches > 0 AND peak >= ?", s.ID, lastUserID, s.Rewards[0].MinRating).
-				Where("user_id IN (SELECT id FROM users WHERE NOT is_disabled AND (banned_until IS NULL OR banned_until <= ?))", time.Now()).
-				Order("user_id").Limit(settleBatch).Find(&ratings).Error; err != nil {
-				return err
+	acquired, err := db.WithTryLock(ctx, settleLockKey(s.ID), func(ctx context.Context) error {
+		// 获取锁后复查 settled_at, 防止上一个 worker 刚完成结算又重复扫描全表
+		var latest season.Season
+		if err := latest.Exact(db.DB(ctx), s.ID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
 			}
-			if len(ratings) == 0 {
-				break
-			}
-			sent, err := mailSeasonRewards(ctx, s, ratings)
-			if err != nil {
-				return err
-			}
-			sent.Push(ctx)
-			granted += sent.Count
-			lastUserID = ratings[len(ratings)-1].UserID
+			return err
 		}
-	}
+		if latest.SettledAt != nil {
+			return nil
+		}
 
-	// 并发执行时只有一次写入成功
-	result := db.DB(ctx).Model(&season.Season{}).
-		Where("id = ? AND settled_at IS NULL", s.ID).
-		Update("settled_at", time.Now())
-	if result.Error != nil {
-		return result.Error
+		var granted int64
+		if len(latest.Rewards) > 0 {
+			var lastUserID uint64
+			for {
+				var ratings []Rating
+				if err := db.DB(ctx).
+					Where("season_id = ? AND user_id > ? AND matches > 0 AND peak >= ?", latest.ID, lastUserID, latest.Rewards[0].MinRating).
+					Where("user_id IN (SELECT id FROM users WHERE NOT is_disabled AND (banned_until IS NULL OR banned_until <= ?))", time.Now()).
+					Order("user_id").Limit(settleBatch).Find(&ratings).Error; err != nil {
+					return err
+				}
+				if len(ratings) == 0 {
+					break
+				}
+				sent, err := mailSeasonRewards(ctx, &latest, ratings)
+				if err != nil {
+					return err
+				}
+				sent.Push(ctx)
+				granted += sent.Count
+				lastUserID = ratings[len(ratings)-1].UserID
+			}
+		}
+
+		result := db.DB(ctx).Model(&season.Season{}).
+			Where("id = ? AND settled_at IS NULL", latest.ID).
+			Update("settled_at", time.Now())
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected > 0 {
+			cache.Invalidate(ctx, cache.NamespaceSeasons)
+			logger.InfoF(ctx, "[Ranked] settled season %s, mailed rewards to %d users", latest.Code, granted)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	if result.RowsAffected > 0 {
-		cache.Invalidate(ctx, cache.NamespaceSeasons)
-		logger.InfoF(ctx, "[Ranked] settled season %s, mailed rewards to %d users", s.Code, granted)
+	if !acquired {
+		logger.InfoF(ctx, "[Ranked] skip settling season %s: another worker holds the lock", s.Code)
 	}
 	return nil
 }

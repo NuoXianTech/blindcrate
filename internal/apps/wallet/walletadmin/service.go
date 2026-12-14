@@ -213,7 +213,7 @@ func CheckCurrencyChange(tx *gorm.DB, old, next *wallet.Currency) error {
 		return err
 	}
 	if next.Decimals != old.Decimals {
-		used, err := currencyUsed(tx, old.Code)
+		used, err := wallet.IsCurrencyUsed(tx, old.Code)
 		if err != nil {
 			return err
 		}
@@ -227,19 +227,6 @@ func CheckCurrencyChange(tx *gorm.DB, old, next *wallet.Currency) error {
 		}
 	}
 	return nil
-}
-
-// currencyUsed 货币是否已被余额、物品、地图或掉落池使用, 已删除的物品和地图也算
-//
-// 对局、出售单和流水都会先写余额, 有余额行就说明已经产生过金额。
-func currencyUsed(tx *gorm.DB, code string) (bool, error) {
-	var used bool
-	err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM wallet_balances WHERE currency = @code)
-		OR EXISTS (SELECT 1 FROM items WHERE sell_currency = @code)
-		OR EXISTS (SELECT 1 FROM venues WHERE bid_currency = @code)
-		OR EXISTS (SELECT 1 FROM loot_pool_entries WHERE currency = @code)`, map[string]interface{}{"code": code}).
-		Scan(&used).Error
-	return used, err
 }
 
 // ApplyCurrency 写入货币字段, 名称去掉首尾空白
