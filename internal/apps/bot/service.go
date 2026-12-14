@@ -88,6 +88,34 @@ func init() {
 // codePattern 风格代码, 小写字母、数字和下划线
 var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+// PersonaUsageChecker 检查人机风格是否正在被其他模块引用; 被引用时返回可直接展示给管理员的原因, 未被引用时返回空字符串
+type PersonaUsageChecker func(tx *gorm.DB, code string) (string, error)
+
+// personaUsageCheckers 已注册的人机风格引用检查器, 只在启动前写入
+var personaUsageCheckers []PersonaUsageChecker
+
+// RegisterPersonaUsage 注册一个人机风格引用检查器, 删除风格前依次调用; 需要在启动前调用
+func RegisterPersonaUsage(check PersonaUsageChecker) {
+	if check == nil {
+		panic("bot: nil persona usage checker")
+	}
+	personaUsageCheckers = append(personaUsageCheckers, check)
+}
+
+// CheckPersonaUnused 检查指定人机风格是否未被任何已注册模块引用; 被引用时返回 fault.KindConflict 错误
+func CheckPersonaUnused(tx *gorm.DB, code string) error {
+	for _, check := range personaUsageCheckers {
+		reason, err := check(tx, code)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return fault.Conflict(reason)
+		}
+	}
+	return nil
+}
+
 // ValidateName 校验人机昵称, 需要调用方先去掉首尾空白
 func ValidateName(name string) error {
 	if n := utf8.RuneCountInString(name); n < 1 || n > maxNameLength {

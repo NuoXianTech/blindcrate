@@ -27,7 +27,6 @@ package mailboxadmin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,17 +40,46 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // maxMissingShown 收件人不存在时提示中最多列出的用户 ID 数
 const maxMissingShown = 10
 
-// doSendMails 校验内容和收件人后发给指定用户, 返回实际写入的封数和校验后的内容; 幂等键相同的重复提交不会重复发送
+// sendMailFields 指定用户邮件用于幂等比对的内容字段; 过期时间按提交时刻计算, 不参与比对
+func sendMailFields(sender, title, content string, attachments any) map[string]interface{} {
+	return map[string]interface{}{
+		"sender":      sender,
+		"title":       title,
+		"content":     content,
+		"attachments": attachments,
+	}
+}
+
+// sameSendRequest 判断重复提交的收件人与邮件内容是否与已发送的完全一致
+//
+// existing 需按 user_id 升序排列, userIDs 需已去重并升序排列。
+func sameSendRequest(existing []mailbox.Mail, userIDs []uint64, letter *mailbox.Letter) bool {
+	if len(existing) != len(userIDs) {
+		return false
+	}
+	for i, m := range existing {
+		if m.UserID != userIDs[i] {
+			return false
+		}
+	}
+	first := existing[0]
+	return len(audit.Changes(
+		sendMailFields(first.Sender, first.Title, first.Content, first.Attachments),
+		sendMailFields(letter.Sender, letter.Title, letter.Content, letter.Attachments),
+	)) == 0
+}
+
+// doSendMails 校验内容和收件人后发给指定用户, 返回实际写入的封数和校验后的内容;
+// 幂等键相同的重复提交不会重复发送, 收件人或内容与已发送的不同时返回 IdempotencyConflict
 func doSendMails(ctx context.Context, req *SendMailsRequest) (int64, *mailbox.Letter, error) {
 	userIDs := slices.Compact(slices.Sorted(slices.Values(req.UserIDs)))
 	if len(userIDs) == 0 || len(userIDs) > mailbox.MaxRecipients {
-		return 0, nil, &mailbox.InvalidError{Reason: mailbox.RecipientsInvalid}
+		return 0, nil, fault.Invalid(mailbox.RecipientsInvalid)
 	}
 	expiresAt, err := mailbox.Expiry(ctx, req.ExpireDays)
 	if err != nil {
@@ -63,6 +91,25 @@ func doSendMails(ctx context.Context, req *SendMailsRequest) (int64, *mailbox.Le
 		if err := mailbox.ValidateLetter(tx, &letter); err != nil {
 			return err
 		}
+
+		// 同一幂等键的并发提交串行化, 先查已有记录(含软删除)校验收件人与内容一致, 防止同键夹带新内容或新收件人
+		if err := db.Lock(tx, "mailbox:admin_send:"+req.IdempotencyKey); err != nil {
+			return err
+		}
+		var existing []mailbox.Mail
+		if err := tx.Unscoped().
+			Where("source = ? AND source_id = ?", mailbox.SourceAdmin, req.IdempotencyKey).
+			Order("user_id").
+			Find(&existing).Error; err != nil {
+			return err
+		}
+		if len(existing) > 0 {
+			if !sameSendRequest(existing, userIDs, &letter) {
+				return fault.Conflict(mailbox.IdempotencyConflict)
+			}
+			return nil
+		}
+
 		var found []uint64
 		if err := tx.Model(&auth.User{}).Where("id IN ?", userIDs).Pluck("id", &found).Error; err != nil {
 			return err
@@ -74,7 +121,7 @@ func doSendMails(ctx context.Context, req *SendMailsRequest) (int64, *mailbox.Le
 					missing = append(missing, strconv.FormatUint(id, 10))
 				}
 			}
-			return &mailbox.InvalidError{Reason: fmt.Sprintf(mailbox.UsersNotFound, strings.Join(missing, ", "))}
+			return fault.Invalid(mailbox.UsersNotFound, strings.Join(missing, ", "))
 		}
 		mails := make([]mailbox.Mail, len(userIDs))
 		for i, id := range userIDs {
@@ -94,6 +141,9 @@ func doSendMails(ctx context.Context, req *SendMailsRequest) (int64, *mailbox.Le
 	})
 	if err != nil {
 		return 0, nil, err
+	}
+	if sent == nil {
+		return 0, &letter, nil
 	}
 	sent.Push(ctx)
 	return sent.Count, &letter, nil
@@ -205,27 +255,13 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 		if err := condition.Validate(tx, target.Requirements); err != nil {
 			var invalid *condition.InvalidError
 			if errors.As(err, &invalid) {
-				return &mailbox.InvalidError{Reason: fmt.Sprintf(mailbox.RequirementInvalid, invalid.Error())}
+				return fault.Invalid(mailbox.RequirementInvalid, invalid.Error())
 			}
 			return err
 		}
 		target.Sender, target.Title, target.Content, target.Attachments = letter.Sender, letter.Title, letter.Content, letter.Attachments
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "idempotency_key"}}, DoNothing: true}).Create(target)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			replayed = true
-			requested := broadcastFields(target)
-			*target = mailbox.Broadcast{}
-			if err := tx.Where("idempotency_key = ?", req.IdempotencyKey).First(target).Error; err != nil {
-				return err
-			}
-			if len(audit.Changes(broadcastFields(target), requested)) > 0 {
-				return fault.Conflict(mailbox.IdempotencyConflict)
-			}
-		}
-		return nil
+		replayed, err = admin.CreateIdempotent(tx, target, req.IdempotencyKey, mailbox.IdempotencyConflict, broadcastFields)
+		return err
 	})
 	if err != nil {
 		return nil, false, err

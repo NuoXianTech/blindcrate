@@ -44,6 +44,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
@@ -153,6 +154,16 @@ func init() {
 	stats.RegisterScopeOptions(scopeOptions)
 	upload.RegisterPurpose(ImagePurpose, true, false, 1280)
 	upload.RegisterReference("venues", "image_url")
+	wallet.RegisterCurrencyColumn("venues", "bid_currency")
+	reward.RegisterBundleUsage("venues", "entry_cost")
+	condition.RegisterCurrencyUsage("venues", "requirements")
+	bot.RegisterPersonaUsage(func(tx *gorm.DB, persona string) (string, error) {
+		using, err := UsingPersona(tx, persona)
+		if err != nil || using == "" {
+			return "", err
+		}
+		return fmt.Sprintf(PersonaInUse, using), nil
+	})
 }
 
 // scopeOptions 统计范围的候选项: 每种模式、每张地图和地图的每种模式
@@ -874,7 +885,7 @@ func resolveCosts(tx *gorm.DB, venues []Venue) (*costNames, error) {
 
 // newView 生成玩家看到的地图
 func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []ProfitCap) (*VenueView, error) {
-	progress, err := condition.Evaluate(tx, userID, v.Requirements)
+	progress, eligible, err := condition.EvaluateAll(tx, userID, v.Requirements)
 	if err != nil {
 		return nil, err
 	}
@@ -889,7 +900,7 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 		BidCurrency:   v.BidCurrency,
 		EntryCost:     make([]CostLine, 0, len(entry.Currencies)+len(entry.Items)),
 		Requirements:  progress,
-		Eligible:      true,
+		Eligible:      eligible,
 		Auction:       v.Auction,
 		Host:          v.Host,
 		ValueRange:    newValueRange(v.Simulation.Ranked),
@@ -900,11 +911,6 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 			ProfitCaps:   caps,
 		},
 		Lots: newLotsView(v),
-	}
-	for _, p := range progress {
-		if !p.Met {
-			view.Eligible = false
-		}
 	}
 	for _, line := range entry.Currencies {
 		name := names.currencies[line.Currency]

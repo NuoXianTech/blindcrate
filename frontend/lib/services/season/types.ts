@@ -1,5 +1,5 @@
 import type {PageParams} from '../core';
-import type {Bundle} from '../reward';
+import type {Bundle, RewardLine} from '../reward';
 
 /** 赛季的状态, 由时间推算 */
 export const SEASON_STATUS = {
@@ -43,20 +43,7 @@ export interface Season {
 export interface SeasonRewardView {
   min_rating: number;
   /** 货币在前, 物品在后 */
-  lines: SeasonRewardLine[];
-}
-
-/** 奖励中的一种货币或物品 */
-export interface SeasonRewardLine {
-  /** 与 item_id 二选一 */
-  currency?: string;
-  item_id?: number;
-  name: string;
-  image_url: string;
-  /** 货币的展示用小数位, 物品为 0 */
-  decimals: number;
-  /** 货币金额或物品数量 */
-  amount: number;
+  lines: RewardLine[];
 }
 
 /** 当前和下一个赛季, 都可能为空 */

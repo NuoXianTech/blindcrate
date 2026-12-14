@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useState} from 'react';
 import {Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Badge} from '@/components/ui/badge';
@@ -8,13 +8,12 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
-import services from '@/lib/services';
-import type {AuditLog, AuditScope} from '@/lib/services/audit';
-import {toErrorMessage} from '@/lib/services/core';
-import {formatDateTime} from '@/lib/utils';
+import {useAdminList} from '@/hooks/use-admin-list';
 import {useLabels} from '@/hooks/use-labels';
+import services from '@/lib/services';
+import type {AuditScope} from '@/lib/services/audit';
+import {formatDateTime} from '@/lib/utils';
 import {ALL, PAGE_SIZE, SCOPE_LABELS} from './constants';
 
 /**
@@ -22,40 +21,21 @@ import {ALL, PAGE_SIZE, SCOPE_LABELS} from './constants';
  */
 export function AuditLogsMain() {
   const actionLabels = useLabels('auditActions');
-  const isAdmin = !!useAuth().user?.is_admin;
   const [scope, setScope] = useState<string>(ALL);
   const [action, setAction] = useState<string>(ALL);
   const [actorInput, setActorInput] = useState('');
   const [actorID, setActorID] = useState<number | undefined>();
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<{ total: number; logs: AuditLog[] } | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(
-          await services.auditAdmin.listAuditLogs({
-            current,
-            size: PAGE_SIZE,
-            scope: scope === ALL ? undefined : (scope as AuditScope),
-            action: action === ALL ? undefined : action,
-            actor_id: actorID,
-          }),
-      );
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, scope, action, actorID, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
+  const {data, loading, current, setCurrent} = useAdminList(
+      ({current}) => services.auditAdmin.listAuditLogs({
+        current,
+        size: PAGE_SIZE,
+        scope: scope === ALL ? undefined : (scope as AuditScope),
+        action: action === ALL ? undefined : action,
+        actor_id: actorID,
+      }),
+      [scope, action, actorID],
+  );
 
   const handleActorSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

@@ -25,15 +25,12 @@
 package mailbox
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
-	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 )
 
 func TestClaimable(t *testing.T) {
@@ -152,14 +149,43 @@ func TestFilterUnexpandedBroadcasts(t *testing.T) {
 	}
 }
 
-func TestAttachmentFailureError(t *testing.T) {
-	if err := attachmentFailureError(errors.New(item.ItemDisabled)); err == nil || err.Error() != AttachmentUnavailable {
-		t.Errorf("unavailable: got %v, want %q", err, AttachmentUnavailable)
+func TestBuildInsertMailBatchSQL(t *testing.T) {
+	exp := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	query, args, err := buildInsertMailBatchSQL([]Mail{
+		{UserID: 1, Source: SourceAdmin, SourceID: "k1", Sender: "系统", Title: "标题1", Content: "内容1", ExpiresAt: exp},
+		{UserID: 2, Source: SourceAdmin, SourceID: "k1", Sender: "系统", Title: "标题1", Content: "内容1", Attachments: reward.Bundle{Currencies: []reward.CurrencyLine{{Currency: "chip", Amount: 10}}}, ExpiresAt: exp},
+	})
+	if err != nil {
+		t.Fatalf("buildInsertMailBatchSQL: %v", err)
 	}
-	if err := attachmentFailureError(errors.New(wallet.AmountInvalid)); err == nil || err.Error() != AttachmentTooLarge {
-		t.Errorf("too large: got %v, want %q", err, AttachmentTooLarge)
+	if !strings.HasSuffix(query, "ON CONFLICT (source, source_id, user_id) DO NOTHING RETURNING user_id") {
+		t.Errorf("unexpected suffix in SQL: %s", query)
 	}
-	if err := attachmentFailureError(errors.New("connection reset")); err != nil {
-		t.Errorf("non-attachment error: got %v, want nil", err)
+	if len(args) != 16 {
+		t.Fatalf("args len = %d, want 16", len(args))
+	}
+	if args[6] != "{}" {
+		t.Errorf("empty attachments JSON = %v, want {}", args[6])
+	}
+	if args[14] != `{"currencies":[{"currency":"chip","amount":10}]}` {
+		t.Errorf("non-empty attachments JSON = %v", args[14])
+	}
+}
+
+func TestBizTypeForSource(t *testing.T) {
+	saved := sources
+	t.Cleanup(func() { sources = saved })
+
+	RegisterSource("test_custom", "测试来源", "custom_biz")
+	RegisterSource("test_default", "默认来源")
+
+	if got := bizTypeForSource("test_custom"); got != "custom_biz" {
+		t.Errorf("custom source: got %q, want %q", got, "custom_biz")
+	}
+	if got := bizTypeForSource("test_default"); got != BizClaim {
+		t.Errorf("default source: got %q, want %q", got, BizClaim)
+	}
+	if got := bizTypeForSource("unknown"); got != BizClaim {
+		t.Errorf("unknown source: got %q, want %q", got, BizClaim)
 	}
 }

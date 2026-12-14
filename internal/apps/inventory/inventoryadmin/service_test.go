@@ -22,33 +22,33 @@
  * SOFTWARE.
  */
 
-package condition
+package inventoryadmin
 
 import (
-	"strconv"
-	"strings"
+	"testing"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 )
 
-// formatAmount 把按最小单位存储的金额格式化为展示用的文本, 整数部分带千位分隔符, 如 1,234.50
-func formatAmount(amount int64, decimals int16) string {
-	sign := ""
-	if amount < 0 {
-		sign, amount = "-", -amount
+func TestInventoryAdjustMailContent(t *testing.T) {
+	got := inventoryAdjustMailContent(&inventory.Transaction{
+		ItemName:      "金怀表",
+		Quantity:      2,
+		QuantityAfter: 5,
+		Remark:        "活动补发",
+	})
+	want := "管理员已调整你背包中的「金怀表」: +2, 当前数量 5。备注: 活动补发。"
+	if got != want {
+		t.Errorf("positive with remark: got %q, want %q", got, want)
 	}
-	digits := strconv.FormatInt(amount, 10)
-	fraction := ""
-	if n := int(decimals); n > 0 {
-		if len(digits) <= n {
-			digits = strings.Repeat("0", n-len(digits)+1) + digits
-		}
-		digits, fraction = digits[:len(digits)-n], "."+digits[len(digits)-n:]
+
+	got = inventoryAdjustMailContent(&inventory.Transaction{
+		ItemName:      "金怀表",
+		Quantity:      -1,
+		QuantityAfter: 4,
+	})
+	want = "管理员已调整你背包中的「金怀表」: -1, 当前数量 4。"
+	if got != want {
+		t.Errorf("negative without remark: got %q, want %q", got, want)
 	}
-	var b strings.Builder
-	for i, r := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	return sign + b.String() + fraction
 }

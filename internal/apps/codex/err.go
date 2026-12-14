@@ -39,6 +39,7 @@ const (
 	SetNotFound       = "收集组不存在"
 	NotCompleted      = "还没有集齐收集组中的藏品"
 	AlreadyClaimed    = "收集组的奖励已领取"
+	NoClaimableSet    = "没有可领取的收集组奖励"
 	RewardUnavailable = "奖励中的货币或物品已停用, 暂时无法领取"
 	RewardTooLarge    = "奖励数量超出上限, 无法领取"
 )

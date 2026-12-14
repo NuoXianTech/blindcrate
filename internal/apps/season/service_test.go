@@ -25,12 +25,15 @@
 package season
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
+	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 )
 
 func TestStatusAt(t *testing.T) {
@@ -121,7 +124,7 @@ func TestNormalizeRewards(t *testing.T) {
 		many[i] = Reward{MinRating: int32(i), Bundle: chip(1)}
 	}
 	lines := reward.Bundle{}
-	for i := range maxRewardLines + 1 {
+	for i := range reward.MaxLines + 1 {
 		lines.Items = append(lines.Items, reward.ItemLine{ItemID: uint64(i + 1), Quantity: 1})
 	}
 	cases := []struct {
@@ -134,10 +137,12 @@ func TestNormalizeRewards(t *testing.T) {
 		{"rating over", []Reward{{MinRating: maxRewardRating + 1, Bundle: chip(1)}}, RewardRatingInvalid},
 		{"rating taken", []Reward{{MinRating: 1100, Bundle: chip(1)}, {MinRating: 1100, Bundle: chip(2)}}, RewardRatingTaken},
 		{"empty", []Reward{{MinRating: 0}}, RewardEmpty},
-		{"lines", []Reward{{MinRating: 0, Bundle: lines}}, RewardLinesTooMany},
-		{"amount zero", []Reward{{MinRating: 0, Bundle: chip(0)}}, RewardAmountInvalid},
-		{"quantity negative", []Reward{{MinRating: 0, Bundle: reward.Bundle{Items: []reward.ItemLine{{ItemID: 1, Quantity: -1}}}}}, RewardAmountInvalid},
-		{"currency empty", []Reward{{MinRating: 0, Bundle: reward.Bundle{Currencies: []reward.CurrencyLine{{Amount: 1}}}}}, RewardAmountInvalid},
+		{"lines", []Reward{{MinRating: 0, Bundle: lines}}, fmt.Sprintf(RewardInvalid, reward.LinesTooMany)},
+		{"amount zero", []Reward{{MinRating: 0, Bundle: chip(0)}}, fmt.Sprintf(RewardInvalid, reward.AmountInvalid)},
+		{"quantity negative", []Reward{{MinRating: 0, Bundle: reward.Bundle{Items: []reward.ItemLine{{ItemID: 1, Quantity: -1}}}}}, fmt.Sprintf(RewardInvalid, reward.AmountInvalid)},
+		{"currency empty", []Reward{{MinRating: 0, Bundle: reward.Bundle{Currencies: []reward.CurrencyLine{{Amount: 1}}}}}, fmt.Sprintf(RewardInvalid, wallet.AmountInvalid)},
+		{"amount over max", []Reward{{MinRating: 0, Bundle: chip(wallet.MaxAmount + 1)}}, fmt.Sprintf(RewardInvalid, wallet.AmountInvalid)},
+		{"quantity over max", []Reward{{MinRating: 0, Bundle: reward.Bundle{Items: []reward.ItemLine{{ItemID: 1, Quantity: inventory.MaxQuantity + 1}}}}}, fmt.Sprintf(RewardInvalid, inventory.QuantityInvalid)},
 	}
 	for _, c := range cases {
 		if _, err := NormalizeRewards(c.rewards); err == nil || err.Error() != c.want {

@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import {Search, X} from 'lucide-react';
 import {toast} from 'sonner';
@@ -9,12 +9,11 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useAdminList} from '@/hooks/use-admin-list';
 import {MODES, modeLabel, parseMode, type ModeKind} from '@/lib/auction';
 import services from '@/lib/services';
-import {toErrorMessage} from '@/lib/services/core';
-import {MATCH_STATUS, type AdminMatch, type ListAdminMatchesData} from '@/lib/services/match';
+import {MATCH_STATUS, type AdminMatch} from '@/lib/services/match';
 import type {AdminVenue} from '@/lib/services/venue';
 import type {Currency} from '@/lib/services/wallet';
 import {formatDateTime, parseID} from '@/lib/utils';
@@ -30,7 +29,6 @@ const VENUE_LIMIT = 100;
  * 可从可疑名单带 ?user_id=&other_id= 跳转过来, 查看两个人一起打的对局
  */
 export function MatchesMain() {
-  const isAdmin = !!useAuth().user?.is_admin;
   const searchParams = useSearchParams();
   const [status, setStatus] = useState(ALL);
   const [kind, setKind] = useState(ALL);
@@ -38,13 +36,23 @@ export function MatchesMain() {
   const [userID, setUserID] = useState(() => parseID(searchParams.get('user_id')));
   const [userInput, setUserInput] = useState(userID?.toString() ?? '');
   const [otherID, setOtherID] = useState(() => parseID(searchParams.get('other_id')));
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListAdminMatchesData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [venues, setVenues] = useState<AdminVenue[]>([]);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [viewing, setViewing] = useState<AdminMatch | null>(null);
   const [cancelling, setCancelling] = useState<AdminMatch | null>(null);
+
+  const {isAdmin, data, loading, current, setCurrent, reload} = useAdminList(
+      ({current}) => services.matchAdmin.listMatches({
+        current,
+        size: PAGE_SIZE,
+        status: status === ALL ? undefined : status,
+        prefix: kind === ALL ? undefined : kind,
+        suffix: venue === ALL ? undefined : venue,
+        user_id: userID,
+        other_id: otherID,
+      }),
+      [status, kind, venue, userID, otherID],
+  );
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -59,32 +67,6 @@ export function MatchesMain() {
           // 只影响金额的小数位, 失败时按整数展示
         });
   }, [isAdmin]);
-
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(await services.matchAdmin.listMatches({
-        current,
-        size: PAGE_SIZE,
-        status: status === ALL ? undefined : status,
-        prefix: kind === ALL ? undefined : kind,
-        suffix: venue === ALL ? undefined : venue,
-        user_id: userID,
-        other_id: otherID,
-      }));
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, status, kind, venue, userID, otherID, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 翻页和筛选时重新拉取
-    void load();
-  }, [load]);
 
   const handleUserSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -220,7 +202,7 @@ export function MatchesMain() {
         onClose={() => setCancelling(null)}
         onSaved={() => {
           setViewing(null);
-          void load();
+          void reload();
         }}
       />
     </div>

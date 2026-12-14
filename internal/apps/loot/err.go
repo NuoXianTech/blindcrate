@@ -34,5 +34,4 @@ const (
 	EntryTargetInvalid = "每个条目需要选择一种物品或货币"
 	EntryRangeInvalid  = "最小数量不能大于最大数量"
 	EntryTooMany       = "掉落池条目过多"
-	RollTimesInvalid   = "抽取次数不合法"
 )

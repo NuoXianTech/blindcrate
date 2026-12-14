@@ -108,6 +108,7 @@ func cachedEnabledSetByCode(tx *gorm.DB, code string) (Set, bool, error) {
 
 func init() {
 	reward.RegisterBizType(BizReward, "图鉴奖励")
+	reward.RegisterBundleUsage("codex_sets", "reward")
 	audit.RegisterAction(ActionCreate, "新建收集组")
 	audit.RegisterAction(ActionUpdate, "修改收集组")
 	audit.RegisterAction(ActionDelete, "删除收集组")
@@ -382,6 +383,7 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 		if collected < int64(len(ids)) {
 			return fault.Conflict(NotCompleted)
 		}
+
 		// 奖励发不出时不记领取, 奖励改好后还可以领
 		delivery, err = reward.Deliver(tx, &reward.ApplyRequest{
 			UserID:         userID,
@@ -391,13 +393,7 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 			IdempotencyKey: fmt.Sprintf("codex:%d:%d", s.ID, userID),
 			Remark:         s.Name,
 		})
-		switch reward.FailureOf(err) {
-		case reward.Unavailable:
-			return fault.Forbidden(RewardUnavailable)
-		case reward.TooLarge:
-			return fault.Forbidden(RewardTooLarge)
-		}
-		return err
+		return reward.MapFailure(err, fault.Forbidden(RewardUnavailable), fault.Forbidden(RewardTooLarge))
 	})
 	if err != nil {
 		return nil, err
@@ -408,4 +404,150 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 		return nil, err
 	}
 	return &ClaimResult{Received: received}, nil
+}
+
+// ClaimAllResult 一键领取的结果
+type ClaimAllResult struct {
+	ClaimedCount int           `json:"claimed_count"` // 本次成功领取的收集组数
+	Received     []reward.Line `json:"received"`      // 合并后的实际获得货币和物品
+}
+
+// ClaimAll 一键领取当前所有已集齐且未领取的收集组奖励
+//
+// 单个收集组奖励暂时无法发放时通过及时释放的保存点跳过该组继续领取其余收集组; 若全部可领收集组都无法发放则返回对应错误。
+func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
+	var batch *reward.BatchDelivery
+	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		sets, err := cachedEnabledSets(tx)
+		if err != nil {
+			return err
+		}
+		if len(sets) == 0 {
+			return fault.Conflict(NoClaimableSet)
+		}
+		claimed, err := queryClaimed(tx, userID, sets)
+		if err != nil {
+			return err
+		}
+
+		unclaimed := make([]Set, 0, len(sets))
+		var allItemIDs []uint64
+		for _, s := range sets {
+			if claimed[s.ID] || len(s.ItemIDs) == 0 {
+				continue
+			}
+			unclaimed = append(unclaimed, s)
+			allItemIDs = append(allItemIDs, s.ItemIDs...)
+		}
+		if len(unclaimed) == 0 {
+			return fault.Conflict(NoClaimableSet)
+		}
+
+		resolved, err := item.Resolve(tx, allItemIDs)
+		if err != nil {
+			return err
+		}
+
+		type setCandidate struct {
+			set       Set
+			memberIDs []uint64
+		}
+		candidates := make([]setCandidate, 0, len(unclaimed))
+		needIDs := make(map[uint64]struct{})
+		for _, s := range unclaimed {
+			memberIDs := make([]uint64, 0, len(s.ItemIDs))
+			for _, id := range s.ItemIDs {
+				if it := resolved[id]; it != nil && !it.IsPlaceholder && it.Category == item.CategoryCollectible && it.IsEnabled {
+					memberIDs = append(memberIDs, id)
+					needIDs[id] = struct{}{}
+				}
+			}
+			if len(memberIDs) > 0 {
+				candidates = append(candidates, setCandidate{set: s, memberIDs: memberIDs})
+			}
+		}
+		if len(candidates) == 0 {
+			return fault.Conflict(NoClaimableSet)
+		}
+
+		queryIDs := make([]uint64, 0, len(needIDs))
+		for id := range needIDs {
+			queryIDs = append(queryIDs, id)
+		}
+		var ownedRows []uint64
+		if err := tx.Model(&inventory.UserItem{}).
+			Where("user_id = ? AND item_id IN ?", userID, queryIDs).
+			Pluck("item_id", &ownedRows).Error; err != nil {
+			return err
+		}
+		owned := make(map[uint64]struct{}, len(ownedRows))
+		for _, id := range ownedRows {
+			owned[id] = struct{}{}
+		}
+
+		items := make([]reward.BatchItem, 0, len(candidates))
+		for _, c := range candidates {
+			completed := true
+			for _, id := range c.memberIDs {
+				if _, ok := owned[id]; !ok {
+					completed = false
+					break
+				}
+			}
+			if !completed {
+				continue
+			}
+			s := c.set
+			items = append(items, reward.BatchItem{
+				Request: reward.ApplyRequest{
+					Bundle:         s.Reward,
+					BizType:        BizReward,
+					BizID:          strconv.FormatUint(s.ID, 10),
+					IdempotencyKey: fmt.Sprintf("codex:%d:%d", s.ID, userID),
+					Remark:         s.Name,
+				},
+				BeforeDeliver: func(tx *gorm.DB) error {
+					inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ClaimRecord{
+						SetID:  s.ID,
+						UserID: userID,
+					})
+					if inserted.Error != nil {
+						return inserted.Error
+					}
+					if inserted.RowsAffected == 0 {
+						return reward.ErrSkipItem
+					}
+					return nil
+				},
+			})
+		}
+		if len(items) == 0 {
+			return fault.Conflict(NoClaimableSet)
+		}
+
+		batch, err = reward.DeliverBatch(tx, userID, claimAllSavePoint, items)
+		if err != nil {
+			return err
+		}
+		if len(batch.Claimed) == 0 {
+			if failure := batch.FirstFailure.Map(fault.Forbidden(RewardUnavailable), fault.Forbidden(RewardTooLarge)); failure != nil {
+				return failure
+			}
+			return fault.Conflict(NoClaimableSet)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	batch.Push(ctx)
+	received, err := batch.Received(db.DB(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return &ClaimAllResult{
+		ClaimedCount: len(batch.Claimed),
+		Received:     received,
+	}, nil
 }

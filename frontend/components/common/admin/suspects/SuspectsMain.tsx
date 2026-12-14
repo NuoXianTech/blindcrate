@@ -1,17 +1,15 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useState} from 'react';
 import Link from 'next/link';
-import {toast} from 'sonner';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {useAuth} from '@/components/common/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
-import {toErrorMessage} from '@/lib/services/core';
-import type {ListSuspectsData, Suspect, SuspectUser} from '@/lib/services/ranked';
+import type {Suspect, SuspectUser} from '@/lib/services/ranked';
 import {formatDateTime} from '@/lib/utils';
 import {
   PAGE_SIZE,
@@ -29,30 +27,13 @@ import {ReviewSuspectDialog} from './ReviewSuspectDialog';
  * 可疑名单: 排位中经常同局, 或同局时其中一人多次低价成交的两个账号, 查看一起打的对局后标记已处理
  */
 export function SuspectsMain() {
-  const isAdmin = !!useAuth().user?.is_admin;
   const [filter, setFilter] = useState<ReviewFilter>('pending');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListSuspectsData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [reviewing, setReviewing] = useState<Suspect | null>(null);
 
-  const load = useCallback(async () => {
-    // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      setData(await services.rankedAdmin.listSuspects({current, size: PAGE_SIZE, reviewed: reviewedParam(filter)}));
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, filter, isAdmin]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 翻页和筛选时重新拉取
-    void load();
-  }, [load]);
+  const {data, loading, current, setCurrent, reload} = useAdminList(
+      ({current}) => services.rankedAdmin.listSuspects({current, size: PAGE_SIZE, reviewed: reviewedParam(filter)}),
+      [filter],
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -114,7 +95,7 @@ export function SuspectsMain() {
 
       <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
-      <ReviewSuspectDialog suspect={reviewing} onClose={() => setReviewing(null)} onSaved={load} />
+      <ReviewSuspectDialog suspect={reviewing} onClose={() => setReviewing(null)} onSaved={reload} />
     </div>
   );
 }

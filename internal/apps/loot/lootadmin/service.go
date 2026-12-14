@@ -204,6 +204,9 @@ func BuildLootEntries(poolID uint64, reqEntries []LootPoolEntryRequest) ([]loot.
 		if reqEntry.ItemID != 0 && reqEntry.MaxQuantity > inventory.MaxQuantity {
 			return nil, fault.Invalid(inventory.QuantityInvalid)
 		}
+		if reqEntry.Currency != "" && reqEntry.MaxQuantity > wallet.MaxAmount {
+			return nil, fault.Invalid(wallet.AmountInvalid)
+		}
 		entries[i] = loot.Entry{
 			PoolID:      poolID,
 			ItemID:      reqEntry.ItemID,

@@ -57,7 +57,6 @@ const AnySeason = "*"
 // 赛季奖励的限制
 const (
 	maxRewards      = 10      // 最多的档数
-	maxRewardLines  = 8       // 每档最多的行数
 	maxRewardRating = 1000000 // 分数线的上限, 与段位的分数线一致
 )
 

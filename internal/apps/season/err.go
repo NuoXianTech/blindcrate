@@ -41,7 +41,5 @@ const (
 	RewardRatingInvalid = "奖励的分数线需为 0-1000000"
 	RewardRatingTaken   = "奖励的分数线不能重复"
 	RewardEmpty         = "每档奖励至少一项"
-	RewardLinesTooMany  = "每档奖励最多 8 项"
-	RewardAmountInvalid = "奖励的数量需大于 0"
-	RewardNotFound      = "奖励中的货币或物品不存在"
+	RewardInvalid       = "奖励: %s"
 )

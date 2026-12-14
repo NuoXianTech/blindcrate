@@ -130,3 +130,17 @@ func TestDecodeQueuedUsers(t *testing.T) {
 		t.Fatalf("expected error for malformed tuple length")
 	}
 }
+
+func TestCancelMailContent(t *testing.T) {
+	got := cancelMailContent(88, "  节点异常  ", true)
+	want := "你参与的对局 #88 已被管理员取消。原因: 节点异常。已扣除的入场费与冻结资金已自动退还。"
+	if got != want {
+		t.Errorf("with reason & modeFound: got %q, want %q", got, want)
+	}
+
+	got = cancelMailContent(89, "   ", false)
+	want = "你参与的对局 #89 已被管理员取消。该玩法已下线, 如有资金未退还请联系管理员处理。"
+	if got != want {
+		t.Errorf("without reason & unregistered mode: got %q, want %q", got, want)
+	}
+}

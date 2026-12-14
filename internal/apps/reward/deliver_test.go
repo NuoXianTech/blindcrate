@@ -65,6 +65,28 @@ func TestFailureOf(t *testing.T) {
 	}
 }
 
+func TestMapFailure(t *testing.T) {
+	unavailable := errors.New("reward unavailable")
+	tooLarge := errors.New("reward too large")
+	dbErr := errors.New("db timeout")
+
+	if got := MapFailure(nil, unavailable, tooLarge); got != nil {
+		t.Errorf("nil: got %v, want nil", got)
+	}
+	if got := MapFailure(errors.New(item.ItemNotFound), unavailable, tooLarge); got != unavailable {
+		t.Errorf("unavailable: got %v, want %v", got, unavailable)
+	}
+	if got := MapFailure(errors.New(wallet.AmountInvalid), unavailable, tooLarge); got != tooLarge {
+		t.Errorf("tooLarge: got %v, want %v", got, tooLarge)
+	}
+	if got := MapFailure(dbErr, unavailable, tooLarge); got != dbErr {
+		t.Errorf("other: got %v, want %v", got, dbErr)
+	}
+	if got := Delivered.Map(unavailable, tooLarge); got != nil {
+		t.Errorf("Delivered.Map: got %v, want nil", got)
+	}
+}
+
 func TestMergeLines(t *testing.T) {
 	if got := MergeLines(nil); got == nil || len(got) != 0 {
 		t.Fatalf("empty: got %#v, want non-nil empty slice", got)
@@ -149,5 +171,31 @@ func TestReceivedLinesEmpty(t *testing.T) {
 	}
 	if got == nil || len(got) != 0 {
 		t.Errorf("ReceivedLines empty: got %#v, want non-nil empty slice", got)
+	}
+}
+
+func TestDeliverBatchEmptyAndRecordFailure(t *testing.T) {
+	batch, err := DeliverBatch(nil, 1, "sp", nil)
+	if err != nil {
+		t.Fatalf("empty DeliverBatch: %v", err)
+	}
+	if len(batch.Claimed) != 0 || batch.Skipped != 0 || batch.FirstFailure != Delivered {
+		t.Fatalf("unexpected empty batch: %+v", batch)
+	}
+	if got, err := batch.Received(nil); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("empty Received: got %#v, %v", got, err)
+	}
+
+	if batch.recordFailure(errors.New("db down")) {
+		t.Errorf("non-content error should not be recorded as failure")
+	}
+	if !batch.recordFailure(errors.New(wallet.AmountInvalid)) {
+		t.Errorf("too large should be recorded")
+	}
+	if !batch.recordFailure(errors.New(item.ItemDisabled)) {
+		t.Errorf("unavailable should be recorded")
+	}
+	if batch.Skipped != 2 || batch.FirstFailure != TooLarge {
+		t.Errorf("batch = %+v, want Skipped=2 FirstFailure=TooLarge", batch)
 	}
 }

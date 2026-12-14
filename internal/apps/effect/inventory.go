@@ -346,10 +346,7 @@ func useInInventory(tx *gorm.DB, userID, itemID uint64, req *InventoryUseRequest
 	if !granted.IsEmpty() {
 		// 已下架的物品按回收价折成货币, 与其他奖励一致; 什么也发不出时不能使用
 		if granted, err = reward.Prepare(tx, granted); err != nil {
-			if reward.FailureOf(err) != reward.Delivered {
-				return nil, Unusable(ItemUnavailable)
-			}
-			return nil, err
+			return nil, reward.MapFailure(err, Unusable(ItemUnavailable), Unusable(ItemUnavailable))
 		}
 	}
 
@@ -397,10 +394,7 @@ func useInInventory(tx *gorm.DB, userID, itemID uint64, req *InventoryUseRequest
 			IdempotencyKey: "item_use:" + bizID + ":reward",
 			Remark:         target.Name,
 		})
-		if reward.FailureOf(err) != reward.Delivered {
-			return nil, Unusable(ItemUnavailable)
-		}
-		if err != nil {
+		if err = reward.MapFailure(err, Unusable(ItemUnavailable), Unusable(ItemUnavailable)); err != nil {
 			return nil, err
 		}
 		results = append(results, result)

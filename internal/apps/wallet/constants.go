@@ -27,26 +27,9 @@ package wallet
 // SourceCurrency 可选值来源: 全部启用的货币, 值为货币代码; 参数字段用 input:"currency" 引用, 设置组用 ref:"currency"
 const SourceCurrency = "currency"
 
-// 业务类型, 每种会变动余额的业务一个
+// 业务类型, 本模块自身产生的流水类型; 其他模块在各自的 constants.go 中定义并在 init 中登记
 const (
-	BizAdminAdjust = "admin_adjust"  // 管理员调账
-	BizItemSell    = "item_sell"     // 出售物品入账, biz_id 为出售单 ID
-	BizItemSellFee = "item_sell_fee" // 出售物品的手续费, 入账后扣除, biz_id 为出售单 ID
-	BizSignupGrant = "signup_grant"  // 新用户注册时发放的新手资金, biz_id 为用户 ID
-
-	BizMatchEntryFee     = "match_entry_fee"     // 对局的入场费和入场代价, biz_id 为对局 ID
-	BizMatchCarryFreeze  = "match_carry_freeze"  // 开局时冻结带入资金, biz_id 为对局 ID
-	BizMatchCarryRelease = "match_carry_release" // 结算或取消时解冻剩余的带入资金, biz_id 为对局 ID
-	BizMatchBidSettle    = "match_bid_settle"    // 成交时从冻结的带入资金中扣除成交价, biz_id 为对局 ID
-	BizMatchRefund       = "match_refund"        // 流拍或取消时退还入场费和入场代价, biz_id 为对局 ID
-	BizMatchReward       = "match_reward"        // 成交者获得的藏品, 已下架的藏品按回收价折成货币, biz_id 为对局 ID
-	BizMatchPoolShare    = "match_pool_share"    // 已取消的奖池分红, 不再产生, 保留名称用于展示旧流水, biz_id 为对局 ID
-
-	BizItemUseRefund = "item_use_refund" // 退还用掉的物品时, 已下架或已删除的物品按回收价折成货币, biz_id 由场景决定
-
-	BizShopBuy    = "shop_buy"    // 商城购买时扣除的价格, biz_id 为订单 ID
-	BizShopGrant  = "shop_grant"  // 商城购买得到的商品, biz_id 为订单 ID
-	BizShopRefund = "shop_refund" // 管理员退款: 退还价格并收回商品, biz_id 为订单 ID
+	BizAdminAdjust = "admin_adjust" // 管理员调账
 )
 
 // 推送给客户端的消息类型

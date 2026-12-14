@@ -79,6 +79,7 @@ func init() {
 	audit.RegisterAction(ActionLootPoolDelete, "删除掉落池")
 	audit.RegisterAction(ActionLootPoolEntriesUpdate, "修改掉落池条目")
 	params.RegisterSource(SourcePool, params.Source{Options: poolOptions})
+	wallet.RegisterCurrencyColumn("loot_pool_entries", "currency")
 }
 
 // poolOptions 可以选的掉落池, 按代码排列; 已停用的也可以选, 启用后生效
@@ -236,41 +237,6 @@ func drawWith(entries []EntryDetail, weights []int64, randN func(int64) int64) D
 	entry := entries[PickIndexWith(weights, randN)]
 	quantity := entry.MinQuantity + randN(entry.MaxQuantity-entry.MinQuantity+1)
 	return Drop{EntryID: entry.ID, ItemID: entry.ItemID, Currency: entry.Currency, Quantity: quantity}
-}
-
-// RollResult 从掉落池中抽取的结果
-type RollResult struct {
-	PoolID uint64        `json:"pool_id"`
-	Drops  []Drop        `json:"drops"`  // 按抽取顺序
-	Bundle reward.Bundle `json:"bundle"` // 合并后的掉落, 交给 reward.Apply 发放
-}
-
-// Roll 从已启用的掉落池中按权重独立抽取 times 次, 只抽取不发放
-//
-// 抽取范围和概率与 QueryEntries 一致; 抽取时不加锁, 发放前物品被下架时 reward.Apply 返回 item.ItemDisabled。
-// 抽取结果不会自动保存, 需要可追溯的玩法应把结果和发放写在同一个事务里。
-// 同一物品或货币的掉落合计超过单笔变动上限时返回 inventory.QuantityInvalid 或 wallet.AmountInvalid, 配置条目时需考虑 times。
-func Roll(tx *gorm.DB, code string, times int) (*RollResult, error) {
-	if times < 1 || times > MaxRollTimes {
-		return nil, fault.Invalid(RollTimesInvalid)
-	}
-	pool, entries, err := QueryAvailable(tx, code)
-	if err != nil {
-		return nil, err
-	}
-
-	weights := entryWeights(entries)
-	randN := NewCryptoRand().Int64N
-	result := &RollResult{PoolID: pool.ID, Drops: make([]Drop, times)}
-	var bundle reward.Bundle
-	for i := range times {
-		result.Drops[i] = drawWith(entries, weights, randN)
-		bundle.Add(result.Drops[i].Bundle())
-	}
-	if result.Bundle, err = bundle.Normalize(); err != nil {
-		return nil, err
-	}
-	return result, nil
 }
 
 // PoolOdds 掉落池的公示概率

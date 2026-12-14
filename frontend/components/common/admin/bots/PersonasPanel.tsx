@@ -1,25 +1,15 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
-import {Copy, LoaderCircle, Pencil, Plus, Search, Trash2} from 'lucide-react';
+import {useEffect, useState} from 'react';
+import {Copy, Pencil, Plus, Search, Trash2} from 'lucide-react';
 import {toast} from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
-import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
-import {useSubmit} from '@/hooks/use-submit';
+import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
+import {useAdminList} from '@/hooks/use-admin-list';
 import services from '@/lib/services';
-import type {BotPersona, BotStrategy, ListBotPersonasData} from '@/lib/services/bot';
+import type {BotPersona, BotStrategy} from '@/lib/services/bot';
 import {toErrorMessage} from '@/lib/services/core';
 import {formatDateTime} from '@/lib/utils';
 import {PersonaDialog, type PersonaTarget} from './PersonaDialog';
@@ -29,31 +19,13 @@ import {PAGE_SIZE} from './constants';
  * 人机风格: 搜索, 新建、编辑、复制、删除; 被地图引用的风格不能删除
  */
 export function PersonasPanel() {
-  const [keywordInput, setKeywordInput] = useState('');
-  const [keyword, setKeyword] = useState('');
-  const [current, setCurrent] = useState(1);
-  const [data, setData] = useState<ListBotPersonasData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [strategies, setStrategies] = useState<BotStrategy[] | null>(null);
   const [editing, setEditing] = useState<PersonaTarget | null>(null);
   const [deleting, setDeleting] = useState<BotPersona | null>(null);
-  const {pending, submit} = useSubmit();
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setData(await services.botAdmin.listPersonas({current, size: PAGE_SIZE, keyword: keyword || undefined}));
-    } catch (err) {
-      toast.error(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [current, keyword]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 筛选条件变化时重新拉取
-    void load();
-  }, [load]);
+  const {data, loading, current, setCurrent, keywordInput, setKeywordInput, keyword, handleSearch, reload} = useAdminList(
+      ({current, keyword}) => services.botAdmin.listPersonas({current, size: PAGE_SIZE, keyword: keyword || undefined}),
+  );
 
   // 决策策略由后端注册, 挂载时拉取一次
   useEffect(() => {
@@ -62,19 +34,12 @@ export function PersonasPanel() {
         .catch((err) => toast.error(toErrorMessage(err)));
   }, []);
 
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCurrent(1);
-    setKeyword(keywordInput.trim());
-  };
-
-  const handleDelete = submit(async () => {
+  const handleDelete = async () => {
     if (!deleting) return;
     await services.botAdmin.deletePersona(deleting.id);
     toast.success(`已删除 ${deleting.name}`);
-    setDeleting(null);
-    await load();
-  });
+    await reload();
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -174,25 +139,16 @@ export function PersonasPanel() {
 
       <Pagination current={current} size={PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
-      <PersonaDialog target={editing} strategies={strategies} onClose={() => setEditing(null)} onSaved={load} />
+      <PersonaDialog target={editing} strategies={strategies} onClose={() => setEditing(null)} onSaved={reload} />
 
-      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && !pending && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除 {deleting?.name}</AlertDialogTitle>
-            <AlertDialogDescription>
-              被地图引用时不能删除, 需先在地图的人机页签中移除; 进行中的对局使用开局时的快照, 不受影响。代码 {deleting?.code} 之后也不能再用。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={pending} onClick={handleDelete}>
-              {pending && <LoaderCircle className="animate-spin" />}
-              删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`删除 ${deleting?.name ?? ''}`}
+        description={`被地图引用时不能删除, 需先在地图的人机页签中移除; 进行中的对局使用开局时的快照, 不受影响。代码 ${deleting?.code ?? ''} 之后也不能再用。`}
+        confirmLabel="删除"
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

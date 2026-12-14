@@ -102,6 +102,20 @@ func CachedUser(tx *gorm.DB, userID uint64) (*User, error) {
 	return loadUser(db.TxContext(tx), tx, userID)
 }
 
+// WhereActive 给已关联 users 表的查询附加有效账号过滤条件: 未停用且在 at 时刻未处于封禁中;
+// at 为零值时按数据库当前时间 NOW() 判断
+func WhereActive(query *gorm.DB, at time.Time) *gorm.DB {
+	if at.IsZero() {
+		return query.Where("users.is_disabled = FALSE AND (users.banned_until IS NULL OR users.banned_until <= NOW())")
+	}
+	return query.Where("users.is_disabled = FALSE AND (users.banned_until IS NULL OR users.banned_until <= ?)", at)
+}
+
+// ActiveUsers 返回有效用户 ID 的子查询, 可用于 Where("user_id IN (?)", auth.ActiveUsers(tx, at))
+func ActiveUsers(tx *gorm.DB, at time.Time) *gorm.DB {
+	return WhereActive(tx.Model(&User{}).Select("users.id"), at)
+}
+
 func loadUser(ctx context.Context, tx *gorm.DB, userID uint64) (*User, error) {
 	u, err := authUsersCache.Get(ctx, userID, func(loadCtx context.Context) (User, error) {
 		var row User

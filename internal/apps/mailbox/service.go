@@ -44,17 +44,19 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
-	"github.com/redis/go-redis/v9"
-	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 func init() {
 	reward.RegisterBizType(BizClaim, "邮件附件")
+	reward.RegisterBundleUsage("mails", "attachments")
+	reward.RegisterBundleUsage("mail_broadcasts", "attachments")
+	condition.RegisterCurrencyUsage("mail_broadcasts", "requirements")
 	audit.RegisterAction(ActionSend, "发送邮件")
 	audit.RegisterAction(ActionBroadcast, "发送全服邮件")
 	audit.RegisterAction(ActionRevoke, "撤回全服邮件")
@@ -81,8 +83,9 @@ type MailboxSettings struct {
 
 // Source 一种邮件来源
 type Source struct {
-	Code  string `json:"code"`
-	Label string `json:"label"` // 后台展示的名称, 如 "全服邮件"
+	Code    string `json:"code"`
+	Label   string `json:"label"` // 后台展示的名称, 如 "全服邮件"
+	bizType string // 领取该来源邮件附件时写入流水的业务类型, 为空时默认 BizClaim
 }
 
 var (
@@ -93,14 +96,31 @@ var (
 )
 
 // RegisterSource 登记一种邮件来源, 需要在启动前调用; 格式不正确或重复时 panic
-func RegisterSource(code, label string) {
-	if !sourcePattern.MatchString(code) || label == "" {
+//
+// bizType 可选, 指定玩家领取该来源邮件附件时写入钱包和背包流水的业务类型;
+// 留空时默认使用 BizClaim, 非空时调用方需先通过 reward.RegisterBizType 或 ledger.RegisterBizType 登记。
+func RegisterSource(code, label string, bizType ...string) {
+	if !sourcePattern.MatchString(code) || label == "" || len(bizType) > 1 {
 		panic(fmt.Sprintf("mailbox: invalid source %q", code))
 	}
 	if slices.ContainsFunc(sources, func(s Source) bool { return s.Code == code }) {
 		panic(fmt.Sprintf("mailbox: source %s already registered", code))
 	}
-	sources = append(sources, Source{Code: code, Label: label})
+	var bt string
+	if len(bizType) == 1 {
+		bt = bizType[0]
+	}
+	sources = append(sources, Source{Code: code, Label: label, bizType: bt})
+}
+
+// bizTypeForSource 返回领取指定来源邮件附件时写入流水的业务类型, 未单独配置时回退到 BizClaim
+func bizTypeForSource(source string) string {
+	for _, s := range sources {
+		if s.Code == source && s.bizType != "" {
+			return s.bizType
+		}
+	}
+	return BizClaim
 }
 
 // Sources 全部邮件来源, 按登记顺序
@@ -108,40 +128,30 @@ func Sources() []Source {
 	return slices.Clone(sources)
 }
 
-// InvalidError 邮件内容不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
 // ValidateLetter 发送前校验邮件内容: 去掉首尾空白, 发件人为空时为 "系统", 合并附件中的同类项
 //
-// 不合法时返回 *InvalidError; 其他错误为查库失败等内部错误。
+// 不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。
 func ValidateLetter(tx *gorm.DB, l *Letter) error {
 	l.Sender = strings.TrimSpace(l.Sender)
 	if l.Sender == "" {
 		l.Sender = defaultSender
 	}
 	if utf8.RuneCountInString(l.Sender) > maxSender {
-		return &InvalidError{Reason: SenderInvalid}
+		return fault.Invalid(SenderInvalid)
 	}
 	l.Title = strings.TrimSpace(l.Title)
 	if n := utf8.RuneCountInString(l.Title); n < 1 || n > maxTitle {
-		return &InvalidError{Reason: TitleInvalid}
+		return fault.Invalid(TitleInvalid)
 	}
 	l.Content = strings.TrimSpace(l.Content)
 	if utf8.RuneCountInString(l.Content) > maxContent {
-		return &InvalidError{Reason: ContentInvalid}
+		return fault.Invalid(ContentInvalid)
 	}
 	attachments, err := reward.Check(tx, l.Attachments)
 	if err != nil {
 		var invalid *reward.InvalidError
 		if errors.As(err, &invalid) {
-			return &InvalidError{Reason: fmt.Sprintf(AttachmentInvalid, invalid.Reason)}
+			return fault.Invalid(AttachmentInvalid, invalid.Reason)
 		}
 		return err
 	}
@@ -152,7 +162,7 @@ func ValidateLetter(tx *gorm.DB, l *Letter) error {
 // Expiry 有效期为 days 天的邮件的过期时间, days 为 0 时使用设置中的默认有效期
 func Expiry(ctx context.Context, days int) (time.Time, error) {
 	if days < 0 || days > MaxExpireDays {
-		return time.Time{}, &InvalidError{Reason: ExpireInvalid}
+		return time.Time{}, fault.Invalid(ExpireInvalid)
 	}
 	if days == 0 {
 		cfg, err := Settings.Get(ctx)
@@ -191,13 +201,13 @@ func NotifyAll(ctx context.Context) {
 //
 // 内容由调用方保证合法, 通常用 ValidateLetter 校验一次后发给多人; 发件人为空时为 "系统", 过期时间为空时按默认有效期。
 // 来源需要用 RegisterSource 登记, 来源单号不能为空。mails 不会被修改。
+// 返回的 Sent 仅包含实际新写入的封数和收件人, 被幂等跳过的收件人不会收到重复推送。
 func Send(tx *gorm.DB, mails []Mail) (*Sent, error) {
 	if len(mails) == 0 {
 		return &Sent{}, nil
 	}
 	var defaultExpiry time.Time
 	rows := make([]Mail, len(mails))
-	users := map[uint64]struct{}{}
 	for i, m := range mails {
 		if !slices.ContainsFunc(sources, func(s Source) bool { return s.Code == m.Source }) {
 			return nil, fmt.Errorf("mailbox: unknown source %q", m.Source)
@@ -211,7 +221,7 @@ func Send(tx *gorm.DB, mails []Mail) (*Sent, error) {
 		if m.ExpiresAt.IsZero() {
 			if defaultExpiry.IsZero() {
 				var err error
-				if defaultExpiry, err = Expiry(tx.Statement.Context, 0); err != nil {
+				if defaultExpiry, err = Expiry(db.TxContext(tx), 0); err != nil {
 					return nil, err
 				}
 			}
@@ -219,21 +229,60 @@ func Send(tx *gorm.DB, mails []Mail) (*Sent, error) {
 		}
 		m.ID, m.ReadAt, m.ClaimedAt, m.DeletedAt = 0, nil, nil, gorm.DeletedAt{}
 		rows[i] = m
-		users[m.UserID] = struct{}{}
 	}
-	// 跳过的行不会返回 ID, rows 中的 ID 不可靠, 只取写入的行数
-	result := tx.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "source"}, {Name: "source_id"}, {Name: "user_id"}},
-		DoNothing: true,
-	}).Omit("id").CreateInBatches(&rows, 500)
-	if result.Error != nil {
-		return nil, result.Error
+
+	var count int64
+	users := map[uint64]struct{}{}
+	for start := 0; start < len(rows); start += sendBatchSize {
+		end := min(start+sendBatchSize, len(rows))
+		inserted, err := insertMailBatch(tx, rows[start:end])
+		if err != nil {
+			return nil, err
+		}
+		count += int64(len(inserted))
+		for _, uid := range inserted {
+			users[uid] = struct{}{}
+		}
 	}
-	return &Sent{Count: result.RowsAffected, userIDs: slices.Sorted(maps.Keys(users))}, nil
+	return &Sent{Count: count, userIDs: slices.Sorted(maps.Keys(users))}, nil
+}
+
+// insertMailBatch 批量写入邮件并通过 RETURNING user_id 精确收回实际插入的收件人
+func insertMailBatch(tx *gorm.DB, batch []Mail) ([]uint64, error) {
+	query, args, err := buildInsertMailBatchSQL(batch)
+	if err != nil {
+		return nil, err
+	}
+	var inserted []uint64
+	if err := tx.Raw(query, args...).Scan(&inserted).Error; err != nil {
+		return nil, err
+	}
+	return inserted, nil
+}
+
+// buildInsertMailBatchSQL 构造带幂等跳过和 RETURNING user_id 的批量写入语句
+func buildInsertMailBatchSQL(batch []Mail) (string, []any, error) {
+	var b strings.Builder
+	b.WriteString("INSERT INTO mails (user_id, source, source_id, sender, title, content, attachments, expires_at) VALUES ")
+	args := make([]any, 0, len(batch)*8)
+	for i, m := range batch {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString("(?, ?, ?, ?, ?, ?, ?::jsonb, ?)")
+		raw, err := json.Marshal(m.Attachments)
+		if err != nil {
+			return "", nil, err
+		}
+		args = append(args, m.UserID, m.Source, m.SourceID, m.Sender, m.Title, m.Content, string(raw), m.ExpiresAt)
+	}
+	b.WriteString(" ON CONFLICT (source, source_id, user_id) DO NOTHING RETURNING user_id")
+	return b.String(), args, nil
 }
 
 // broadcastFlight 合并同一进程内的有效全服邮件缓存回源, 避免全服广播后瞬间击穿数据库
-var broadcastFlight singleflight.Group
+// activeBroadcastsCache 当前有效全服邮件列表的 Redis 共享缓存, 避免并发访问信箱时重复查库
+var activeBroadcastsCache = cache.NewRedis[[]Broadcast]("mailbox:broadcasts", activeBroadcastsCacheTTL, broadcastLoadTimeout)
 
 // BroadcastLockKey 全服邮件展开与撤回互斥使用的事务级咨询锁键
 func BroadcastLockKey(broadcastID uint64) string {
@@ -242,56 +291,20 @@ func BroadcastLockKey(broadcastID uint64) string {
 
 // InvalidateBroadcastCache 主动失效有效全服邮件缓存, 在创建或撤回全服邮件提交后、全服推送前调用
 func InvalidateBroadcastCache(ctx context.Context) {
-	if db.Redis == nil {
-		return
-	}
-	if err := db.Redis.Del(ctx, activeBroadcastsCacheKey).Err(); err != nil {
-		logger.WarnF(ctx, "[Mailbox] invalidate active broadcasts cache failed: %v", err)
-	}
+	activeBroadcastsCache.Delete(ctx, activeBroadcastsCacheKey)
 }
 
 // loadActiveBroadcasts 读取当前未撤回且未过期的全服邮件列表, 优先走 Redis 缓存并以 singleflight 合并回源
 func loadActiveBroadcasts(ctx context.Context, now time.Time) ([]Broadcast, error) {
-	if db.Redis != nil {
-		raw, err := db.Redis.Get(ctx, activeBroadcastsCacheKey).Bytes()
-		if err == nil {
-			var broadcasts []Broadcast
-			if err := json.Unmarshal(raw, &broadcasts); err == nil {
-				return broadcasts, nil
-			}
-		} else if !errors.Is(err, redis.Nil) {
-			logger.WarnF(ctx, "[Mailbox] read active broadcasts cache failed: %v", err)
-		}
-	}
-
-	ch := broadcastFlight.DoChan("active", func() (any, error) {
-		sfCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), broadcastLoadTimeout)
-		defer cancel()
-
+	return activeBroadcastsCache.Get(ctx, activeBroadcastsCacheKey, func(sfCtx context.Context) ([]Broadcast, error) {
 		var broadcasts []Broadcast
 		if err := db.DB(sfCtx).
 			Where("revoked_at IS NULL AND expires_at > ?", now).
 			Order("id").Find(&broadcasts).Error; err != nil {
 			return nil, err
 		}
-		if db.Redis != nil {
-			if raw, err := json.Marshal(broadcasts); err == nil {
-				if err := db.Redis.Set(sfCtx, activeBroadcastsCacheKey, raw, activeBroadcastsCacheTTL).Err(); err != nil {
-					logger.WarnF(sfCtx, "[Mailbox] write active broadcasts cache failed: %v", err)
-				}
-			}
-		}
 		return broadcasts, nil
 	})
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case res := <-ch:
-		if res.Err != nil {
-			return nil, res.Err
-		}
-		return res.Val.([]Broadcast), nil
-	}
 }
 
 // filterEligibleBroadcasts 筛出在 now 仍有效且覆盖用户注册时间的全服邮件
@@ -584,13 +597,10 @@ func Claim(ctx context.Context, userID, mailID uint64) (*ClaimResult, error) {
 
 // ClaimAll 领取信箱中全部可以领取的附件, 从旧到新, 一次最多 maxClaimAll 封
 //
-// 在单个事务内按邮件 ID 顺序锁定待领邮件, 一次性预处理附件并按统一顺序锁齐用户背包与余额行;
-// 单封邮件附件暂时无法领取时通过及时释放的保存点跳过, 其余邮件批量更新状态并在提交后合并推送。
+// 在单个事务内按邮件 ID 顺序锁定待领邮件, 通过 reward.DeliverBatch 批量预处理、统一加锁并跳过暂时无法领取的邮件,
+// 其余邮件批量更新状态并在提交后合并推送。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
-	var (
-		deliveries []*reward.Delivery
-		skipped    int
-	)
+	var batch *reward.BatchDelivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		var mails []Mail
@@ -604,70 +614,27 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
 			return nil
 		}
 
-		rawBundles := make([]reward.Bundle, len(mails))
+		items := make([]reward.BatchItem, len(mails))
 		for i, m := range mails {
-			rawBundles[i] = m.Attachments
-		}
-		prepared, prepErrs, err := reward.PrepareBatch(tx, rawBundles)
-		if err != nil {
-			return err
-		}
-
-		type pendingMail struct {
-			mail   Mail
-			bundle reward.Bundle
-		}
-		pending := make([]pendingMail, 0, len(mails))
-		lockBundles := make([]reward.Bundle, 0, len(mails))
-		for i, m := range mails {
-			if prepErrs[i] != nil {
-				if attachmentFailureError(prepErrs[i]) != nil {
-					skipped++
-					continue
-				}
-				return prepErrs[i]
-			}
-			pending = append(pending, pendingMail{mail: m, bundle: prepared[i]})
-			lockBundles = append(lockBundles, prepared[i])
-		}
-		if len(pending) == 0 {
-			return nil
-		}
-
-		// 一次按统一顺序锁齐全部涉及的背包和余额行, 避免循环发放时与并发操作死锁
-		if err := reward.Lock(tx, userID, lockBundles...); err != nil {
-			return err
-		}
-
-		claimedIDs := make([]uint64, 0, len(pending))
-		deliveries = make([]*reward.Delivery, 0, len(pending))
-		for _, entry := range pending {
-			var delivery *reward.Delivery
-			spErr := db.WithSavePoint(tx, claimAllSavePoint, func() error {
-				bizID := strconv.FormatUint(entry.mail.ID, 10)
-				var err error
-				delivery, err = reward.DeliverPrepared(tx, &reward.ApplyRequest{
-					UserID:         userID,
-					Bundle:         entry.bundle,
-					BizType:        BizClaim,
+			bizID := strconv.FormatUint(m.ID, 10)
+			items[i] = reward.BatchItem{
+				Request: reward.ApplyRequest{
+					Bundle:         m.Attachments,
+					BizType:        bizTypeForSource(m.Source),
 					BizID:          bizID,
 					IdempotencyKey: "mail:" + bizID,
-					Remark:         entry.mail.Title,
-				})
-				return err
-			})
-			if spErr != nil {
-				if attachmentFailureError(spErr) != nil {
-					skipped++
-					continue
-				}
-				return spErr
+					Remark:         m.Title,
+				},
 			}
-			claimedIDs = append(claimedIDs, entry.mail.ID)
-			deliveries = append(deliveries, delivery)
 		}
-		if len(claimedIDs) == 0 {
-			return nil
+		var err error
+		batch, err = reward.DeliverBatch(tx, userID, claimAllSavePoint, items)
+		if err != nil || len(batch.Claimed) == 0 {
+			return err
+		}
+		claimedIDs := make([]uint64, len(batch.Claimed))
+		for i, idx := range batch.Claimed {
+			claimedIDs[i] = mails[idx].ID
 		}
 		return tx.Model(&Mail{}).Where("id IN ? AND user_id = ?", claimedIDs, userID).UpdateColumns(map[string]any{
 			"claimed_at": now,
@@ -678,28 +645,19 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
 		return nil, err
 	}
 
-	reward.PushDeliveries(ctx, deliveries...)
-	received, err := reward.ReceivedLines(db.DB(ctx), deliveries...)
+	batch.Push(ctx)
+	received, err := batch.Received(db.DB(ctx))
 	if err != nil {
 		return nil, err
 	}
+	if batch == nil {
+		return &ClaimResult{Received: received}, nil
+	}
 	return &ClaimResult{
-		Claimed:  len(deliveries),
-		Skipped:  skipped,
+		Claimed:  len(batch.Claimed),
+		Skipped:  batch.Skipped,
 		Received: received,
 	}, nil
-}
-
-// attachmentFailureError 将附件内容本身不可发放的错误转换为邮件模块错误, 非附件内容错误返回 nil
-func attachmentFailureError(err error) error {
-	switch reward.FailureOf(err) {
-	case reward.Unavailable:
-		return fault.Forbidden(AttachmentUnavailable)
-	case reward.TooLarge:
-		return fault.Forbidden(AttachmentTooLarge)
-	default:
-		return nil
-	}
 }
 
 // claim 在一个事务中领取一封邮件的附件, 返回实际发放的内容
@@ -719,20 +677,18 @@ func claim(ctx context.Context, userID, mailID uint64) (reward.Bundle, error) {
 		case !now.Before(m.ExpiresAt):
 			return fault.Conflict(MailExpired)
 		}
+
 		// 附件发不出时不记领取, 附件中的物品重新上架后还可以领
 		bizID := strconv.FormatUint(m.ID, 10)
 		delivery, err = reward.Deliver(tx, &reward.ApplyRequest{
 			UserID:         userID,
 			Bundle:         m.Attachments,
-			BizType:        BizClaim,
+			BizType:        bizTypeForSource(m.Source),
 			BizID:          bizID,
 			IdempotencyKey: "mail:" + bizID,
 			Remark:         m.Title,
 		})
-		if failure := attachmentFailureError(err); failure != nil {
-			return failure
-		}
-		if err != nil {
+		if err = reward.MapFailure(err, fault.Forbidden(AttachmentUnavailable), fault.Forbidden(AttachmentTooLarge)); err != nil {
 			return err
 		}
 		return tx.Model(m).UpdateColumns(map[string]any{

@@ -49,26 +49,7 @@ func init() {
 	audit.RegisterAction(ActionCurrencyCreate, "新建货币")
 	audit.RegisterAction(ActionCurrencyUpdate, "修改货币")
 	params.RegisterSource(SourceCurrency, params.Source{Options: currencyOptions, First: true})
-	// 本模块和早期模块的业务类型, 新模块在自己的 init 中登记
-	for _, t := range []ledger.BizType{
-		{Code: BizAdminAdjust, Label: "管理员调整"},
-		{Code: BizItemSell, Label: "出售物品"},
-		{Code: BizItemSellFee, Label: "出售手续费"},
-		{Code: BizItemUseRefund, Label: "道具折现退还"},
-		{Code: BizSignupGrant, Label: "新手资金"},
-		{Code: BizMatchEntryFee, Label: "对局入场费"},
-		{Code: BizMatchCarryFreeze, Label: "冻结带入资金"},
-		{Code: BizMatchCarryRelease, Label: "解冻带入资金"},
-		{Code: BizMatchBidSettle, Label: "竞拍成交"},
-		{Code: BizMatchRefund, Label: "对局退还"},
-		{Code: BizMatchReward, Label: "竞拍所得"},
-		{Code: BizMatchPoolShare, Label: "奖池分红"},
-		{Code: BizShopBuy, Label: "商城购买"},
-		{Code: BizShopGrant, Label: "商城获得"},
-		{Code: BizShopRefund, Label: "商城退款"},
-	} {
-		ledger.RegisterBizType(ledger.KindWallet, t.Code, t.Label)
-	}
+	ledger.RegisterBizType(ledger.KindWallet, BizAdminAdjust, "管理员调整")
 }
 
 // codePattern 货币代码, 小写字母、数字和下划线

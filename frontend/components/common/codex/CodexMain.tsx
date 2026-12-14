@@ -1,13 +1,15 @@
 'use client';
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {Gem, Layers} from 'lucide-react';
+import {CheckCheck, Gem, Layers, LoaderCircle} from 'lucide-react';
 import {toast} from 'sonner';
 import {Badge} from '@/components/ui/badge';
+import {Button} from '@/components/ui/button';
 import {Skeleton} from '@/components/ui/skeleton';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/components/common/auth';
 import {RewardResultDialog} from '@/components/common/reward';
+import {useSubmit} from '@/hooks/use-submit';
 import services from '@/lib/services';
 import type {ClaimCodexSetResult, CodexData, CodexEntry, CodexSet} from '@/lib/services/codex';
 import {toErrorMessage} from '@/lib/services/core';
@@ -28,7 +30,9 @@ export function CodexMain() {
   const [tab, setTab] = useState('');
   const [viewing, setViewing] = useState<CodexEntry | null>(null);
   const [claiming, setClaiming] = useState<string | null>(null);
+  const [claimingAll, setClaimingAll] = useState(false);
   const [result, setResult] = useState<ClaimCodexSetResult | null>(null);
+  const {pending, submit} = useSubmit();
   // 货币名称和小数位, 用于展示售价
   const [currencies, setCurrencies] = useState<BalanceItem[]>([]);
 
@@ -58,17 +62,27 @@ export function CodexMain() {
         });
   }, [user]);
 
-  const claim = async (set: CodexSet) => {
+  const claim = (set: CodexSet) => submit(async () => {
     setClaiming(set.code);
     try {
       setResult(await services.codex.claimSet(set.code));
-    } catch (err) {
-      toast.error(toErrorMessage(err));
     } finally {
       setClaiming(null);
       void load();
     }
-  };
+  })();
+
+  const claimAll = submit(async () => {
+    setClaimingAll(true);
+    try {
+      const res = await services.codex.claimAllSets();
+      toast.success(`已领取 ${res.claimed_count} 个收集组奖励`);
+      setResult({received: res.received});
+    } finally {
+      setClaimingAll(false);
+      void load();
+    }
+  });
 
   const entries = useMemo(() => new Map(data?.items.map((e) => [e.item_id, e])), [data]);
   const sets = useMemo(() => [...(data?.sets ?? [])].sort((a, b) => setRank(a) - setRank(b)), [data]);
@@ -78,7 +92,15 @@ export function CodexMain() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">图鉴</h1>
-        {!!data?.claimable && <Badge>{data.claimable} 个收集奖励待领取</Badge>}
+        {!!data?.claimable && (
+          <div className="flex items-center gap-2">
+            <Badge>{data.claimable} 个收集奖励待领取</Badge>
+            <Button size="sm" disabled={pending} onClick={() => void claimAll()}>
+              {claimingAll ? <LoaderCircle className="animate-spin" /> : <CheckCheck />}
+              一键领取
+            </Button>
+          </div>
+        )}
       </div>
 
       {!data ? (
@@ -131,7 +153,7 @@ export function CodexMain() {
                     set={s}
                     entries={entries}
                     claiming={claiming === s.code}
-                    disabled={claiming !== null}
+                    disabled={pending}
                     onClaim={() => void claim(s)}
                     onView={setViewing}
                   />

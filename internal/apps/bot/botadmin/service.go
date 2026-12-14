@@ -32,7 +32,6 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -195,19 +194,12 @@ func doUpdatePersona(ctx context.Context, personaID uint64, req *PersonaRequest)
 	return updated, changes, nil
 }
 
-// doDeletePersona 软删除人机风格, 返回被删除的风格; 被地图引用时返回 *InUseError
+// doDeletePersona 软删除人机风格, 返回被删除的风格; 仍被其他模块引用时返回 fault.KindConflict 错误
 //
-// 保存地图时会对引用的风格加共享锁, 这里先锁住风格再查地图, 不会漏掉并发保存的地图。
+// 引用方保存配置时会对引用的风格加共享锁, 这里先锁住风格再检查引用, 不会漏掉并发保存的配置。
 func doDeletePersona(ctx context.Context, personaID uint64) (*bot.Persona, error) {
 	deleted, err := admin.Delete(ctx, personaID, bot.PersonaNotFound, func(tx *gorm.DB, target *bot.Persona) error {
-		using, err := venue.UsingPersona(tx, target.Code)
-		if err != nil {
-			return err
-		}
-		if using != "" {
-			return &InUseError{Venue: using}
-		}
-		return nil
+		return bot.CheckPersonaUnused(tx, target.Code)
 	})
 	if err != nil {
 		return nil, err

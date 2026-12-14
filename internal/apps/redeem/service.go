@@ -45,55 +45,38 @@ import (
 )
 
 func init() {
-	mailbox.RegisterSource(SourceRedeem, "兑换码")
+	reward.RegisterBizType(BizRedeem, "兑换码奖励")
+	mailbox.RegisterSource(SourceRedeem, "兑换码", BizRedeem)
+	reward.RegisterBundleUsage("redeem_batches", "reward")
+	condition.RegisterCurrencyUsage("redeem_batches", "requirements")
 	audit.RegisterAction(ActionCreate, "生成兑换码")
 	audit.RegisterAction(ActionUpdate, "修改兑换码批次")
 	audit.RegisterAction(ActionDelete, "删除兑换码批次")
 }
 
-// InvalidError 批次配置不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
-// RejectedError 不能兑换, Error 返回的提示可以直接展示给玩家
-type RejectedError struct {
-	Reason string
-}
-
-func (e *RejectedError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *RejectedError) Kind() fault.Kind { return fault.KindForbidden }
-
 // Validate 保存批次前校验配置, 校验后合并奖励中的同类项
 //
-// 配置不合法时返回 *InvalidError; 其他错误为查库失败等内部错误。名称需要调用方先去掉首尾空白。
+// 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称需要调用方先去掉首尾空白。
 func Validate(tx *gorm.DB, b *Batch) error {
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > maxNameLength {
-		return &InvalidError{Reason: NameInvalid}
+		return fault.Invalid(NameInvalid)
 	}
 	if b.MaxUses < 0 || b.MaxUses > maxCodeUses {
-		return &InvalidError{Reason: MaxUsesInvalid}
+		return fault.Invalid(MaxUsesInvalid)
 	}
 	if b.UserLimit < 0 || b.UserLimit > MaxBatchCodes {
-		return &InvalidError{Reason: UserLimitInvalid}
+		return fault.Invalid(UserLimitInvalid)
 	}
 	bundle, err := reward.Check(tx, b.Reward)
 	if err != nil {
 		var invalid *reward.InvalidError
 		if errors.As(err, &invalid) {
-			return &InvalidError{Reason: fmt.Sprintf(RewardInvalid, invalid.Reason)}
+			return fault.Invalid(RewardInvalid, invalid.Reason)
 		}
 		return err
 	}
 	if bundle.IsEmpty() {
-		return &InvalidError{Reason: RewardEmpty}
+		return fault.Invalid(RewardEmpty)
 	}
 	b.Reward = bundle
 	if b.Requirements == nil {
@@ -102,7 +85,7 @@ func Validate(tx *gorm.DB, b *Batch) error {
 	if err := condition.Validate(tx, b.Requirements); err != nil {
 		var conditionErr *condition.InvalidError
 		if errors.As(err, &conditionErr) {
-			return &InvalidError{Reason: fmt.Sprintf(RequirementInvalid, conditionErr.Error())}
+			return fault.Invalid(RequirementInvalid, conditionErr.Error())
 		}
 		return err
 	}
@@ -254,7 +237,7 @@ func redeemOnce(ctx context.Context, userID uint64, code string, expiresAt time.
 				return err
 			}
 			if count >= int64(batch.UserLimit) {
-				return &RejectedError{Reason: fmt.Sprintf(UserLimitReached, batch.UserLimit)}
+				return fault.Forbidden(UserLimitReached, batch.UserLimit)
 			}
 		}
 		unmet, err := condition.FirstUnmet(tx, userID, batch.Requirements)
@@ -262,7 +245,7 @@ func redeemOnce(ctx context.Context, userID uint64, code string, expiresAt time.
 			return err
 		}
 		if unmet != nil {
-			return &RejectedError{Reason: fmt.Sprintf(RequirementUnmet, unmet.Text)}
+			return fault.Forbidden(RequirementUnmet, unmet.Text)
 		}
 		record := Record{BatchID: batch.ID, CodeID: target.ID, UserID: userID, Reward: batch.Reward}
 		if err := tx.Create(&record).Error; err != nil {

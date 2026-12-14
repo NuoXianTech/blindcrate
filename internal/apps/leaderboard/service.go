@@ -37,13 +37,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 )
@@ -295,8 +296,27 @@ type window struct {
 	season *season.Season // 赛季榜单对应的赛季, 段位分榜单按它查询; 其他榜单为空
 }
 
-// cacheFlight 合并同一进程内的并发缓存回源, 避免缓存过期瞬间击穿数据库
-var cacheFlight singleflight.Group
+var (
+	// topCache 前 N 名榜单结果的 Redis 共享缓存
+	topCache = cache.NewRedis[[]rankedRow]("leaderboard:top", CacheTTL, singleflightTimeout)
+
+	// mineCache 快照外个人名次的 Redis 共享缓存, 采用紧凑字符串编码
+	mineCache = cache.NewRedisWithCodec("leaderboard:mine", CacheTTL, singleflightTimeout, cache.RedisCodec[Mine]{
+		Encode: func(m Mine) ([]byte, error) {
+			return []byte(encodeMine(m)), nil
+		},
+		Decode: func(raw []byte) (Mine, error) {
+			mine, ok := decodeMine(string(raw))
+			if !ok {
+				return Mine{}, errors.New("leaderboard: invalid cached mine")
+			}
+			return mine, nil
+		},
+	})
+
+	// cacheFlight 合并同一进程内的并发名次快照构建, 避免缓存过期瞬间击穿数据库
+	cacheFlight singleflight.Group
+)
 
 // doSingleflight 合并相同 key 的并发回源; 回源使用脱离调用方取消信号的超时上下文, 避免首个请求中断拖累其他等待者
 func doSingleflight[T any](ctx context.Context, key string, fn func(context.Context) (T, error)) (T, error) {
@@ -423,33 +443,9 @@ func isAfterCutoff(value int64, updatedAt time.Time, userID uint64, cutoff rankC
 
 // loadTop 获取前 N 名, 优先读缓存并用 singleflight 合并并发回源; 缓存读写失败时直接查库, 不影响结果
 func loadTop(ctx context.Context, b *Board, w window) ([]rankedRow, error) {
-	tag := boardCacheTag(b, w.period)
-	key := topCacheKeyPrefix + tag
-	if db.Redis != nil {
-		raw, err := db.Redis.Get(ctx, key).Bytes()
-		if err == nil {
-			var rows []rankedRow
-			if err := json.Unmarshal(raw, &rows); err == nil {
-				return rows, nil
-			}
-		} else if !errors.Is(err, redis.Nil) {
-			logger.WarnF(ctx, "[Leaderboard] read cache %s failed: %v", key, err)
-		}
-	}
-
-	return doSingleflight(ctx, "top:"+tag, func(sfCtx context.Context) ([]rankedRow, error) {
-		rows, err := queryTop(db.DB(sfCtx), b, w)
-		if err != nil {
-			return nil, err
-		}
-		if db.Redis != nil {
-			if raw, err := json.Marshal(rows); err == nil {
-				if err := db.Redis.Set(sfCtx, key, raw, CacheTTL).Err(); err != nil {
-					logger.WarnF(sfCtx, "[Leaderboard] write cache %s failed: %v", key, err)
-				}
-			}
-		}
-		return rows, nil
+	key := topCacheKeyPrefix + boardCacheTag(b, w.period)
+	return topCache.Get(ctx, key, func(sfCtx context.Context) ([]rankedRow, error) {
+		return queryTop(db.DB(sfCtx), b, w)
 	})
 }
 
@@ -553,39 +549,15 @@ func writeRankSnapshot(ctx context.Context, ranksKey string, snap *rankSnapshot)
 
 // loadMineOutsideSnapshot 获取未出现在名次快照中的用户个人名次: 快照完整时直接点查原始值(Rank=0), 否则按截断点范围回退并缓存
 func loadMineOutsideSnapshot(ctx context.Context, b *Board, w window, tag string, userID uint64, meta rankSnapshotMeta) (Mine, error) {
-	key := mineCacheKey(tag, userID)
-	if db.Redis != nil {
-		raw, err := db.Redis.Get(ctx, key).Result()
-		if err == nil {
-			if mine, ok := decodeMine(raw); ok {
-				return mine, nil
-			}
-		} else if !errors.Is(err, redis.Nil) {
-			logger.WarnF(ctx, "[Leaderboard] read mine cache %s failed: %v", key, err)
-		}
-	}
-
-	return doSingleflight(ctx, fmt.Sprintf("mine:%s:%d", tag, userID), func(sfCtx context.Context) (Mine, error) {
-		var mine Mine
+	return mineCache.Get(ctx, mineCacheKey(tag, userID), func(sfCtx context.Context) (Mine, error) {
 		if meta.Complete {
 			val, err := queryUserValue(db.DB(sfCtx), b, w, userID)
 			if err != nil {
 				return Mine{}, err
 			}
-			mine = Mine{Value: val}
-		} else {
-			var err error
-			mine, err = queryMine(db.DB(sfCtx), b, w, userID, &meta)
-			if err != nil {
-				return Mine{}, err
-			}
+			return Mine{Value: val}, nil
 		}
-		if db.Redis != nil {
-			if err := db.Redis.Set(sfCtx, key, encodeMine(mine), CacheTTL).Err(); err != nil {
-				logger.WarnF(sfCtx, "[Leaderboard] write mine cache %s failed: %v", key, err)
-			}
-		}
-		return mine, nil
+		return queryMine(db.DB(sfCtx), b, w, userID, &meta)
 	})
 }
 
@@ -621,9 +593,11 @@ func source(tx *gorm.DB, b *Board, w window, qualified bool) *gorm.DB {
 
 // rankedQuery 能上榜的行, 别名为 r: 完成了足够的局数, 账号未停用、未封禁
 func rankedQuery(tx *gorm.DB, b *Board, w window) *gorm.DB {
-	return tx.Table("(?) AS r", source(tx, b, w, true)).
-		Joins("JOIN users ON users.id = r.user_id").
-		Where("users.is_disabled = FALSE AND (users.banned_until IS NULL OR users.banned_until <= NOW())")
+	return auth.WhereActive(
+		tx.Table("(?) AS r", source(tx, b, w, true)).
+			Joins("JOIN users ON users.id = r.user_id"),
+		time.Time{},
+	)
 }
 
 // queryTop 查询前 N 名, 按数值从大到小, 同分时先达到的在前

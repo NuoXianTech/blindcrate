@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
-	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/redeem"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -102,18 +101,18 @@ func doCreateBatch(ctx context.Context, operatorID uint64, req *CreateBatchReque
 	applyBatch(target, &req.BatchRequest)
 	// 修改时不检查, 把到期时间改到过去可以让批次立即到期
 	if target.ExpiresAt != nil && !target.ExpiresAt.After(time.Now()) {
-		return nil, false, &redeem.InvalidError{Reason: redeem.ExpiresInvalid}
+		return nil, false, fault.Invalid(redeem.ExpiresInvalid)
 	}
 	var codes []string
 	if strings.TrimSpace(req.Code) != "" {
 		code := redeem.Normalize(req.Code)
 		if !redeem.ValidCode(code) {
-			return nil, false, &redeem.InvalidError{Reason: redeem.CodeInvalid}
+			return nil, false, fault.Invalid(redeem.CodeInvalid)
 		}
 		codes = []string{code}
 	} else {
 		if req.Count < 1 || req.Count > redeem.MaxBatchCodes {
-			return nil, false, &redeem.InvalidError{Reason: redeem.CountInvalid}
+			return nil, false, fault.Invalid(redeem.CountInvalid)
 		}
 		codes = redeem.Generate(req.Count)
 	}
@@ -122,22 +121,14 @@ func doCreateBatch(ctx context.Context, operatorID uint64, req *CreateBatchReque
 		if err := redeem.Validate(tx, target); err != nil {
 			return err
 		}
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "idempotency_key"}}, DoNothing: true}).Create(target)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			replayed = true
-			requested, count := batchFields(target), target.CodeCount
-			*target = redeem.Batch{}
-			// 已有的批次之后被删除了也返回它, 不再生成一次
-			if err := tx.Unscoped().Where("idempotency_key = ?", req.IdempotencyKey).First(target).Error; err != nil {
-				return err
-			}
-			if target.CodeCount != count || len(audit.Changes(batchFields(target), requested)) > 0 {
-				return fault.Conflict(redeem.IdempotencyConflict)
-			}
-			return nil
+		var err error
+		replayed, err = admin.CreateIdempotent(tx, target, req.IdempotencyKey, redeem.IdempotencyConflict, func(b *redeem.Batch) map[string]any {
+			f := batchFields(b)
+			f["code_count"] = b.CodeCount
+			return f
+		})
+		if err != nil || replayed {
+			return err
 		}
 		rows := make([]redeem.Code, len(codes))
 		for i, code := range codes {
@@ -173,11 +164,6 @@ func doDeleteBatch(ctx context.Context, batchID uint64) (*redeem.Batch, error) {
 	return admin.Delete[redeem.Batch](ctx, batchID, redeem.BatchNotFound, nil)
 }
 
-// lockBatch 锁定批次, 防止并发修改、删除和兑换互相覆盖
-func lockBatch(tx *gorm.DB, target *redeem.Batch, batchID uint64) error {
-	return admin.LockByID(tx, target, batchID, redeem.BatchNotFound)
-}
-
 // applyBatch 写入批次可修改的字段, 由 redeem.Validate 校验; 到期时间精确到分钟
 func applyBatch(target *redeem.Batch, req *BatchRequest) {
 	target.Name = strings.TrimSpace(req.Name)
@@ -185,17 +171,8 @@ func applyBatch(target *redeem.Batch, req *BatchRequest) {
 	target.Requirements = req.Requirements
 	target.MaxUses = req.MaxUses
 	target.UserLimit = req.UserLimit
-	target.ExpiresAt = truncateMinute(req.ExpiresAt)
+	target.ExpiresAt = admin.TruncateMinute(req.ExpiresAt)
 	target.IsEnabled = req.IsEnabled
-}
-
-// truncateMinute 去掉时间中的秒, 为空时返回空
-func truncateMinute(t *time.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-	truncated := t.Truncate(time.Minute)
-	return &truncated
 }
 
 // batchFields 批次可修改的字段, 用于操作日志; 到期时间统一为 UTC 的 RFC3339 格式, 便于比较

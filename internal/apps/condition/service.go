@@ -192,6 +192,22 @@ func Evaluate(tx *gorm.DB, userID uint64, conditions []Condition) ([]Progress, e
 	return result, nil
 }
 
+// EvaluateAll 检查用户对每个条件的达成情况, 同时返回是否全部满足
+func EvaluateAll(tx *gorm.DB, userID uint64, conditions []Condition) ([]Progress, bool, error) {
+	progress, err := Evaluate(tx, userID, conditions)
+	if err != nil {
+		return nil, false, err
+	}
+	allMet := true
+	for _, p := range progress {
+		if !p.Met {
+			allMet = false
+			break
+		}
+	}
+	return progress, allMet, nil
+}
+
 // FirstUnmet 返回第一个未满足的条件, 全部满足时返回 nil, 用于入场等需要拦截的地方
 func FirstUnmet(tx *gorm.DB, userID uint64, conditions []Condition) (*Progress, error) {
 	// 尚未绑定 EvalContext 时附加惰性上下文用于去重同请求记忆项, 保留短路特性不提前查后续未触发条件

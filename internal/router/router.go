@@ -318,6 +318,7 @@ func userRoutes(r *gin.RouterGroup) {
 	codexRouter := r.Group("/codex")
 	{
 		codexRouter.GET("", codex.GetCodex)
+		codexRouter.POST("/sets/claim-all", ratelimit.ByUser("codex:claim_all", ratelimit.PerMinute(30)), codex.ClaimAllCodexSets)
 		codexRouter.POST("/sets/:code/claim", ratelimit.ByUser("codex:claim", ratelimit.PerMinute(60)), codex.ClaimCodexSet)
 	}
 

@@ -38,6 +38,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
@@ -123,32 +124,25 @@ func init() {
 	audit.RegisterAction(ActionShopItemUpdate, "修改商品")
 	audit.RegisterAction(ActionShopItemDelete, "删除商品")
 	audit.RegisterAction(ActionShopOrderRefund, "订单退款")
+	reward.RegisterBizType(BizBuy, "商城购买")
+	reward.RegisterBizType(BizGrant, "商城获得")
+	reward.RegisterBizType(BizRefund, "商城退款")
+	mailbox.RegisterSource(SourceRefund, "商城退款")
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("shop_items", "image_url")
+	reward.RegisterBundleUsage("shop_items", "goods")
+	reward.RegisterBundleUsage("shop_items", "price")
+	reward.RegisterBundleUsage("shop_items", "original_price")
+	condition.RegisterCurrencyUsage("shop_items", "requirements")
+}
+
+// userLockKey 同一用户购买与退款共用的事务级咨询锁名称
+func userLockKey(userID uint64) string {
+	return fmt.Sprintf("shop:%d", userID)
 }
 
 // codePattern 商品代码, 小写字母、数字和下划线; 拼上前缀后不能超过 stats.metric 的长度
 var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
-
-// InvalidError 商品配置不合法, Error 返回的提示可以直接展示给管理员
-type InvalidError struct {
-	Reason string
-}
-
-func (e *InvalidError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *InvalidError) Kind() fault.Kind { return fault.KindInvalid }
-
-// RejectedError 不能购买, Error 返回的提示可以直接展示给玩家
-type RejectedError struct {
-	Reason string
-}
-
-func (e *RejectedError) Error() string { return e.Reason }
-
-// Kind 错误的类别, 见 fault
-func (e *RejectedError) Kind() fault.Kind { return fault.KindForbidden }
 
 // Metric 商品的限购计数指标, 如 shop_buy:potion; 范围为 stats.ScopeAll
 func Metric(code string) string {
@@ -157,23 +151,23 @@ func Metric(code string) string {
 
 // Validate 保存商品前校验配置, 校验后合并价格和商品中的同类项
 //
-// 配置不合法时返回 *InvalidError; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
+// 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
 func Validate(tx *gorm.DB, it *Item) error {
 	if !codePattern.MatchString(it.Code) {
-		return &InvalidError{Reason: CodeInvalid}
+		return fault.Invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(it.Name); n < 1 || n > 64 {
-		return &InvalidError{Reason: NameInvalid}
+		return fault.Invalid(NameInvalid)
 	}
 	if utf8.RuneCountInString(it.Tab) > maxTabLength {
-		return &InvalidError{Reason: TabInvalid}
+		return fault.Invalid(TabInvalid)
 	}
 	var err error
 	if it.Goods, err = checkBundle(tx, it.Goods); err != nil {
 		return err
 	}
 	if it.Goods.IsEmpty() {
-		return &InvalidError{Reason: GoodsEmpty}
+		return fault.Invalid(GoodsEmpty)
 	}
 	if it.Price, err = checkBundle(tx, it.Price); err != nil {
 		return err
@@ -183,14 +177,14 @@ func Validate(tx *gorm.DB, it *Item) error {
 	}
 	for _, limit := range []int64{it.Limits.Total, it.Limits.Daily, it.Limits.Season} {
 		if limit < 0 || limit > maxLimit {
-			return &InvalidError{Reason: LimitInvalid}
+			return fault.Invalid(LimitInvalid)
 		}
 	}
 	if it.Stock != nil && (*it.Stock < 0 || *it.Stock > maxLimit) {
-		return &InvalidError{Reason: LimitInvalid}
+		return fault.Invalid(LimitInvalid)
 	}
 	if it.StartsAt != nil && it.EndsAt != nil && !it.EndsAt.After(*it.StartsAt) {
-		return &InvalidError{Reason: TimeInvalid}
+		return fault.Invalid(TimeInvalid)
 	}
 	if it.Requirements == nil {
 		it.Requirements = []condition.Condition{}
@@ -198,7 +192,7 @@ func Validate(tx *gorm.DB, it *Item) error {
 	if err := condition.Validate(tx, it.Requirements); err != nil {
 		var conditionErr *condition.InvalidError
 		if errors.As(err, &conditionErr) {
-			return &InvalidError{Reason: fmt.Sprintf(RequirementInvalid, conditionErr.Error())}
+			return fault.Invalid(RequirementInvalid, conditionErr.Error())
 		}
 		return err
 	}
@@ -219,9 +213,9 @@ func checkBundle(tx *gorm.DB, b reward.Bundle) (reward.Bundle, error) {
 	var invalid *reward.InvalidError
 	if errors.As(err, &invalid) {
 		if reason, ok := bundleReasons[invalid.Reason]; ok {
-			return reward.Bundle{}, &InvalidError{Reason: reason}
+			return reward.Bundle{}, fault.Invalid(reason)
 		}
-		return reward.Bundle{}, &InvalidError{Reason: invalid.Reason}
+		return reward.Bundle{}, fault.Invalid(invalid.Reason)
 	}
 	return normalized, err
 }
@@ -237,7 +231,7 @@ type PurchaseRequest struct {
 // Purchase 购买商品, 返回订单; 同一个幂等键重复提交时返回原订单, replayed 为 true
 //
 // 一个事务内检查上架时间、库存、购买条件和限购, 扣价格、发商品、写订单、累加限购计数、扣库存, 任何一步失败整体回滚;
-// 不能购买时返回 *RejectedError, 余额或物品不足时返回 wallet.InsufficientBalance 或 inventory.InsufficientQuantity。
+// 不能购买时返回 fault.KindForbidden 错误, 余额或物品不足时返回 wallet.InsufficientBalance 或 inventory.InsufficientQuantity。
 func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderView, bool, error) {
 	if req.Quantity < 1 || req.Quantity > MaxQuantity {
 		return nil, false, fault.Invalid(QuantityInvalid)
@@ -248,8 +242,8 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 		results  []*reward.Result
 	)
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
-		// 同一用户的购买在咨询锁上排队, 幂等键和限购计数都不会被并发请求绕过
-		if err := db.Lock(tx, fmt.Sprintf("shop:%d", userID)); err != nil {
+		// 同一用户的购买和退款在咨询锁上排队, 幂等键、限购计数都不会被并发请求绕过
+		if err := db.Lock(tx, userLockKey(userID)); err != nil {
 			return err
 		}
 		if err := tx.Where("user_id = ? AND idempotency_key = ?", userID, req.IdempotencyKey).Limit(1).Find(&order).Error; err != nil {
@@ -267,13 +261,7 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 		results, err = purchase(tx, userID, req, &order)
 		return err
 	})
-	switch reward.FailureOf(err) {
-	case reward.Unavailable:
-		return nil, false, &RejectedError{Reason: GoodsUnavailable}
-	case reward.TooLarge:
-		return nil, false, fault.Invalid(AmountTooLarge)
-	}
-	if err != nil {
+	if err = reward.MapFailure(err, fault.Forbidden(GoodsUnavailable), fault.Invalid(AmountTooLarge)); err != nil {
 		return nil, false, err
 	}
 	reward.PushResults(ctx, results...)
@@ -298,7 +286,7 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	}
 	now := time.Now()
 	if !it.OnShelf(now) {
-		return nil, &RejectedError{Reason: OffShelf}
+		return nil, fault.Forbidden(OffShelf)
 	}
 	if req.Price != nil {
 		seen, err := req.Price.Normalize()
@@ -307,14 +295,14 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 		}
 	}
 	if it.Stock != nil && *it.Stock < req.Quantity {
-		return nil, &RejectedError{Reason: SoldOut}
+		return nil, fault.Forbidden(SoldOut)
 	}
 	unmet, err := condition.FirstUnmet(tx, userID, it.Requirements)
 	if err != nil {
 		return nil, err
 	}
 	if unmet != nil {
-		return nil, &RejectedError{Reason: fmt.Sprintf(RequirementUnmet, unmet.Text)}
+		return nil, fault.Forbidden(RequirementUnmet, unmet.Text)
 	}
 	if err := checkLimits(tx, userID, &it, req.Quantity, now); err != nil {
 		return nil, err
@@ -347,7 +335,7 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	paid, _, err := reward.Apply(tx, &reward.ApplyRequest{
 		UserID:         userID,
 		Bundle:         order.Price.Negate(),
-		BizType:        wallet.BizShopBuy,
+		BizType:        BizBuy,
 		BizID:          bizID,
 		IdempotencyKey: "shop:" + bizID + ":pay",
 		Remark:         order.Name,
@@ -358,7 +346,7 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	granted, _, err := reward.Apply(tx, &reward.ApplyRequest{
 		UserID:         userID,
 		Bundle:         order.Goods,
-		BizType:        wallet.BizShopGrant,
+		BizType:        BizGrant,
 		BizID:          bizID,
 		IdempotencyKey: "shop:" + bizID + ":grant",
 		Remark:         order.Name,
@@ -415,10 +403,10 @@ func classifyPurchaseConflict(current *Item, quantity int64, now time.Time) erro
 		return fault.NotFound(ItemNotFound)
 	}
 	if !current.OnShelf(now) {
-		return &RejectedError{Reason: OffShelf}
+		return fault.Forbidden(OffShelf)
 	}
 	if current.Stock != nil && *current.Stock < quantity {
-		return &RejectedError{Reason: SoldOut}
+		return fault.Forbidden(SoldOut)
 	}
 	return fault.Conflict(PriceChanged)
 }
@@ -459,7 +447,7 @@ func checkLimits(tx *gorm.DB, userID uint64, it *Item, quantity int64, at time.T
 			return err
 		}
 		if current == nil {
-			return &RejectedError{Reason: SeasonRequired}
+			return fault.Forbidden(SeasonRequired)
 		}
 	}
 	periods := limitPeriods(it, at, current)
@@ -478,7 +466,7 @@ func checkLimits(tx *gorm.DB, userID uint64, it *Item, quantity int64, at time.T
 	for i, lp := range periods {
 		bought := boughtMap[keys[i]]
 		if bought+quantity > lp.Limit {
-			return &RejectedError{Reason: fmt.Sprintf(LimitReached, lp.Label, lp.Limit, bought)}
+			return fault.Forbidden(LimitReached, lp.Label, lp.Limit, bought)
 		}
 	}
 	return nil
@@ -496,15 +484,27 @@ func scale(b reward.Bundle, quantity int64) reward.Bundle {
 	return scaled
 }
 
-// Refund 管理员退款: 退还价格并收回商品, 恢复库存和购买时所在周期的限购数量, 返回退款后的订单
+// Refund 管理员退款: 退还价格并收回商品, 恢复库存和购买时所在周期的限购数量, 并发送退款通知邮件, 返回退款后的订单
 //
 // 价格中已下架或已删除的物品按回收价折成货币退还; 用户的货币或物品不足以收回商品时返回 RefundInsufficient。
 func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 	var (
 		order  Order
 		result *reward.Result
+		sent   *mailbox.Sent
 	)
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		// 先无锁查询订单所属用户, 再按与 Purchase 一致的顺序先拿用户咨询锁、后锁订单行, 防止与并发购买互相死锁
+		var userIDs []uint64
+		if err := tx.Model(&Order{}).Where("id = ?", orderID).Pluck("user_id", &userIDs).Error; err != nil {
+			return err
+		}
+		if len(userIDs) == 0 {
+			return fault.NotFound(OrderNotFound)
+		}
+		if err := db.Lock(tx, userLockKey(userIDs[0])); err != nil {
+			return err
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", orderID).First(&order).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return fault.NotFound(OrderNotFound)
@@ -518,12 +518,13 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		if err != nil {
 			return err
 		}
+		refundedPrice := bundle.Clone()
 		bundle.Add(order.Goods.Negate())
 		bizID := strconv.FormatUint(order.ID, 10)
 		if result, _, err = reward.Apply(tx, &reward.ApplyRequest{
 			UserID:         order.UserID,
 			Bundle:         bundle,
-			BizType:        wallet.BizShopRefund,
+			BizType:        BizRefund,
 			BizID:          bizID,
 			IdempotencyKey: "shop:" + bizID + ":refund",
 			OperatorID:     operatorID,
@@ -546,8 +547,26 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		if err := tx.Save(&order).Error; err != nil {
 			return err
 		}
+
 		// 按购买时间减去这一单的份数, 退还的是下单当天、当周和当时赛季的限购
 		if err := stats.Add(tx, order.UserID, []string{stats.ScopeAll}, order.CreatedAt, stats.Values{Metric(order.ItemCode): -order.Quantity}); err != nil {
+			return err
+		}
+		var refundedText string
+		if !refundedPrice.IsEmpty() {
+			lines, err := reward.Lines(tx, refundedPrice)
+			if err != nil {
+				return err
+			}
+			refundedText = reward.FormatLines(lines[0])
+		}
+		if sent, err = mailbox.Send(tx, []mailbox.Mail{{
+			UserID:   order.UserID,
+			Source:   SourceRefund,
+			SourceID: bizID,
+			Title:    refundMailTitle,
+			Content:  refundMailContent(&order, refundedText),
+		}}); err != nil {
 			return err
 		}
 
@@ -559,7 +578,18 @@ func Refund(ctx context.Context, operatorID, orderID uint64) (*Order, error) {
 		return nil, err
 	}
 	result.Push(ctx)
+	sent.Push(ctx)
 	return &order, nil
+}
+
+// refundMailContent 构造管理员退款通知邮件正文
+func refundMailContent(order *Order, refundedText string) string {
+	if refundedText == "" {
+		return fmt.Sprintf("你在商城购买的「%s」×%d(订单 #%d)已由管理员办理退款, 对应商品已收回。",
+			order.Name, order.Quantity, order.ID)
+	}
+	return fmt.Sprintf("你在商城购买的「%s」×%d(订单 #%d)已由管理员办理退款, 退还 %s, 对应商品已收回。",
+		order.Name, order.Quantity, order.ID, refundedText)
 }
 
 // ItemView 玩家看到的商品
@@ -638,17 +668,18 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 
 	for i := range items {
 		it := &items[i]
-		progress, err := condition.Evaluate(evalTx, userID, it.Requirements)
+		progress, eligible, err := condition.EvaluateAll(evalTx, userID, it.Requirements)
 		if err != nil {
 			return nil, err
 		}
-		eligible := true
-		for _, p := range progress {
-			eligible = eligible && p.Met
-		}
 		limits := []LimitView{}
+		metric := Metric(it.Code)
 		for _, lp := range limitPeriods(it, now, current) {
-			limits = append(limits, LimitView{Type: lp.Type, Limit: lp.Limit, Bought: bought[boughtKey{Metric(it.Code), lp.Period}]})
+			limits = append(limits, LimitView{
+				Type:   lp.Type,
+				Limit:  lp.Limit,
+				Bought: bought[stats.StatKey{Scope: stats.ScopeAll, Period: lp.Period, Metric: metric}],
+			})
 		}
 		views[i] = ItemView{
 			Code:          it.Code,
@@ -670,37 +701,18 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 	return views, nil
 }
 
-// boughtKey 已购买份数的索引
-type boughtKey struct {
-	metric, period string
-}
-
 // queryBought 一次查出用户对设置了限购的商品在累计、at 当天和当前赛季已购买的份数
-func queryBought(tx *gorm.DB, userID uint64, items []Item, at time.Time, current *season.Season) (map[boughtKey]int64, error) {
-	metrics := make([]string, 0, len(items))
-	for _, it := range items {
-		if it.Limits != (Limits{}) {
-			metrics = append(metrics, Metric(it.Code))
+func queryBought(tx *gorm.DB, userID uint64, items []Item, at time.Time, current *season.Season) (map[stats.StatKey]int64, error) {
+	keys := make([]stats.StatKey, 0, len(items))
+	for i := range items {
+		metric := Metric(items[i].Code)
+		for _, lp := range limitPeriods(&items[i], at, current) {
+			if lp.Period != "" {
+				keys = append(keys, stats.StatKey{Scope: stats.ScopeAll, Period: lp.Period, Metric: metric})
+			}
 		}
 	}
-	bought := map[boughtKey]int64{}
-	if len(metrics) == 0 {
-		return bought, nil
-	}
-	periods := []string{stats.PeriodTotal, stats.PeriodDay(at)}
-	if current != nil {
-		periods = append(periods, season.Period(current.Code))
-	}
-	var rows []stats.Stat
-	if err := tx.Select("period, metric, value").
-		Where("user_id = ? AND scope = ? AND period IN ? AND metric IN ?", userID, stats.ScopeAll, periods, metrics).
-		Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		bought[boughtKey{row.Metric, row.Period}] = row.Value
-	}
-	return bought, nil
+	return stats.GetBatch(tx, userID, keys)
 }
 
 // OrderView 玩家看到的订单, 价格和商品带名称

@@ -115,3 +115,11 @@ func TestBuiltinTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestCurrencyUsageSQL(t *testing.T) {
+	got := currencyUsageSQL("venues", "requirements")
+	want := `SELECT EXISTS (SELECT 1 FROM venues WHERE jsonb_path_exists(requirements, '$.** ? (@.type == "min_balance" && @.params.currency == $code)', jsonb_build_object('code', ?::text)))`
+	if got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

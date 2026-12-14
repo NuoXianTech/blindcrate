@@ -6,12 +6,11 @@ import {cn} from 'cn';
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 import {useAuth} from '@/components/common/auth';
 import {TierName} from '@/components/common/ranked';
-import {CurrencyIcon} from '@/components/common/wallet';
+import {RewardList} from '@/components/common/reward';
 import services from '@/lib/services';
 import {tierOf} from '@/lib/ranked';
 import type {Tier} from '@/lib/services/ranked';
 import type {CurrentSeasonData, SeasonRewardView} from '@/lib/services/season';
-import {formatAmount} from '@/lib/utils';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -77,7 +76,7 @@ export function SeasonBadge() {
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-0.5">
             <h3 className="text-sm font-medium">{data.current.name}奖励</h3>
-            <p className="text-xs text-muted-foreground">赛季结束后按本赛季的最高段位分发放满足条件的最高一档, 需打过排位</p>
+            <p className="text-xs text-muted-foreground">赛季结束后按本赛季的最高段位分通过邮件发放满足条件的最高一档, 需打过排位</p>
           </div>
           <ul className="flex flex-col gap-2">
             {[...data.rewards].reverse().map((r) => (
@@ -95,22 +94,12 @@ export function SeasonBadge() {
  */
 function RewardRow({reward: r, tier}: { reward: SeasonRewardView; tier: Tier | null }) {
   return (
-    <li className="flex flex-col gap-1 rounded-lg border p-2">
+    <li className="flex flex-col gap-2 rounded-lg border p-2.5">
       <div className="flex items-center gap-2 text-sm">
         {tier && <TierName tier={tier} />}
         <span className="text-muted-foreground tabular-nums">≥ {r.min_rating} 分</span>
       </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-        {r.lines.map((line) => (
-          <span key={line.currency ?? `item:${line.item_id}`} className="flex items-center gap-1">
-            {line.currency && <CurrencyIcon currency={line.currency} className="size-4" />}
-            <span className="font-mono tabular-nums">
-              {line.currency ? formatAmount(line.amount, line.decimals) : `×${line.amount}`}
-            </span>
-            <span className="text-muted-foreground">{line.name}</span>
-          </span>
-        ))}
-      </div>
+      <RewardList lines={r.lines} />
     </li>
   );
 }
