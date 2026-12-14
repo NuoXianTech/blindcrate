@@ -3230,7 +3230,7 @@
                 }
             },
             "post": {
-                "description": "一次最多 1000 人, 用户不存在时整体不发送; 幂等键相同的重复提交不会重复发送",
+                "description": "一次最多 1000 人, 用户不存在时整体不发送; 幂等键相同的重复提交不会重复发送, 收件人或内容与已发送的不同时返回 409",
                 "consumes": [
                     "application/json"
                 ],
@@ -3285,6 +3285,12 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/reply.Response"
                         }
@@ -9045,6 +9051,62 @@
                 }
             }
         },
+        "/api/v1/codex/sets/claim-all": {
+            "post": {
+                "description": "领取当前所有已集齐且未领取的收集组奖励; 单个收集组奖励暂时无法发放时跳过并继续领取其余收集组, 若无任何可领收集组返回 409, 全部无法发放返回 403",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "codex"
+                ],
+                "summary": "一键领取全部可领收集组奖励",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/codex.ClaimAllResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/codex/sets/{code}/claim": {
             "post": {
                 "description": "集齐组内全部启用的藏品后领取, 每个收集组只能领取一次; 已下架的物品按回收价折成货币发放。奖励暂时无法发放时返回 403",
@@ -13920,6 +13982,22 @@
                 }
             }
         },
+        "codex.ClaimAllResult": {
+            "type": "object",
+            "properties": {
+                "claimed_count": {
+                    "description": "本次成功领取的收集组数",
+                    "type": "integer"
+                },
+                "received": {
+                    "description": "合并后的实际获得货币和物品",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/reward.Line"
+                    }
+                }
+            }
+        },
         "codex.ClaimResult": {
             "type": "object",
             "properties": {
@@ -17780,32 +17858,6 @@
                 }
             }
         },
-        "season.RewardLine": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "description": "货币金额或物品数量",
-                    "type": "integer"
-                },
-                "currency": {
-                    "description": "与 item_id 二选一",
-                    "type": "string"
-                },
-                "decimals": {
-                    "description": "货币的展示用小数位, 物品为 0",
-                    "type": "integer"
-                },
-                "image_url": {
-                    "type": "string"
-                },
-                "item_id": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
         "season.RewardView": {
             "type": "object",
             "properties": {
@@ -17813,7 +17865,7 @@
                     "description": "货币在前, 物品在后",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/season.RewardLine"
+                        "$ref": "#/definitions/reward.Line"
                     }
                 },
                 "min_rating": {

@@ -1233,6 +1233,17 @@ definitions:
     required:
     - days
     type: object
+  codex.ClaimAllResult:
+    properties:
+      claimed_count:
+        description: 本次成功领取的收集组数
+        type: integer
+      received:
+        description: 合并后的实际获得货币和物品
+        items:
+          $ref: '#/definitions/reward.Line'
+        type: array
+    type: object
   codex.ClaimResult:
     properties:
       received:
@@ -3907,30 +3918,12 @@ definitions:
         description: 分数线, 包含
         type: integer
     type: object
-  season.RewardLine:
-    properties:
-      amount:
-        description: 货币金额或物品数量
-        type: integer
-      currency:
-        description: 与 item_id 二选一
-        type: string
-      decimals:
-        description: 货币的展示用小数位, 物品为 0
-        type: integer
-      image_url:
-        type: string
-      item_id:
-        type: integer
-      name:
-        type: string
-    type: object
   season.RewardView:
     properties:
       lines:
         description: 货币在前, 物品在后
         items:
-          $ref: '#/definitions/season.RewardLine'
+          $ref: '#/definitions/reward.Line'
         type: array
       min_rating:
         type: integer
@@ -7641,7 +7634,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 一次最多 1000 人, 用户不存在时整体不发送; 幂等键相同的重复提交不会重复发送
+      description: 一次最多 1000 人, 用户不存在时整体不发送; 幂等键相同的重复提交不会重复发送, 收件人或内容与已发送的不同时返回 409
       parameters:
       - description: request body
         in: body
@@ -7671,6 +7664,10 @@ paths:
             $ref: '#/definitions/reply.Response'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/reply.Response'
         "500":
@@ -11354,6 +11351,41 @@ paths:
           schema:
             $ref: '#/definitions/reply.Response'
       summary: 领取收集组奖励
+      tags:
+      - codex
+  /api/v1/codex/sets/claim-all:
+    post:
+      description: 领取当前所有已集齐且未领取的收集组奖励; 单个收集组奖励暂时无法发放时跳过并继续领取其余收集组, 若无任何可领收集组返回 409,
+        全部无法发放返回 403
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/codex.ClaimAllResult'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 一键领取全部可领收集组奖励
       tags:
       - codex
   /api/v1/health:
