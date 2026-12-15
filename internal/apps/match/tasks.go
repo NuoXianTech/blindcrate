@@ -61,9 +61,9 @@ type botFillPayload struct {
 	Mode string `json:"mode"`
 }
 
-// phaseTimeoutTaskID 每个阶段一个超时任务, 版本区分同一局的不同阶段
-func phaseTimeoutTaskID(m *Match) string {
-	return fmt.Sprintf("match:timeout:%d:%d", m.ID, m.Version)
+// taskID 每个阶段一个超时任务, 版本区分同一局的不同阶段
+func (p phaseTimeoutPayload) taskID() string {
+	return fmt.Sprintf("match:timeout:%d:%d", p.MatchID, p.Version)
 }
 
 // ceilSecond asynq 按秒记录定时任务的执行时间并向下取整, 向上取整到秒才能保证任务不会提前执行
@@ -77,14 +77,15 @@ func ceilSecond(t time.Time) time.Time {
 
 // enqueuePhaseTimeout 投递当前阶段的超时任务, 到期时执行; 已到期时立即执行
 func enqueuePhaseTimeout(ctx context.Context, m *Match) error {
-	payload, err := json.Marshal(phaseTimeoutPayload{MatchID: m.ID, Version: m.Version})
+	timeout := phaseTimeoutPayload{MatchID: m.ID, Version: m.Version}
+	payload, err := json.Marshal(timeout)
 	if err != nil {
 		return err
 	}
 	return schedule.EnqueueOnce(
 		ctx,
 		asynq.NewTask(task.TypeMatchPhaseTimeout, payload),
-		phaseTimeoutTaskID(m),
+		timeout.taskID(),
 		asynq.Queue(task.QueueCritical),
 		asynq.ProcessAt(ceilSecond(*m.PhaseEndsAt)),
 	)
@@ -92,9 +93,30 @@ func enqueuePhaseTimeout(ctx context.Context, m *Match) error {
 
 // cancelPhaseTimeout 阶段提前结束时删除它的超时任务, 失败只记录日志, 任务执行时会因版本不符而作废
 func cancelPhaseTimeout(ctx context.Context, m *Match) {
-	if err := schedule.Cancel(task.QueueCritical, phaseTimeoutTaskID(m)); err != nil {
+	timeout := phaseTimeoutPayload{MatchID: m.ID, Version: m.Version}
+	if err := schedule.Cancel(task.QueueCritical, timeout.taskID()); err != nil {
 		logger.WarnF(ctx, "[Match] cancel phase timeout of match %d failed: %v", m.ID, err)
 	}
+}
+
+// scheduleDeadline 提交后按精确时间推进，进程退出或推进失败时仍由按秒调度的队列任务兜底。
+// 两条路径都在同一行锁下核对版本，只有一次能切换阶段。
+func scheduleDeadline(endsAt time.Time, payload phaseTimeoutPayload) {
+	time.AfterFunc(time.Until(endsAt), func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				logger.ErrorF(ctx, "[Match] deadline of match %d panicked: %v", payload.MatchID, r)
+			}
+		}()
+		if err := payload.advance(ctx); err != nil {
+			logger.ErrorF(ctx, "[Match] advance match %d at deadline failed: %v", payload.MatchID, err)
+			return
+		}
+		// 队列任务可能已开始执行，撤销失败时交给版本校验。
+		_ = schedule.Cancel(task.QueueCritical, payload.taskID())
+	})
 }
 
 // enqueueBotFill 投递补位任务, 在用户等满 delay 时组局; 每次加入队列一个任务, joinedAt 为加入队列的毫秒时间戳
@@ -117,6 +139,10 @@ func HandlePhaseTimeout(ctx context.Context, t *asynq.Task) error {
 	if err := json.Unmarshal(t.Payload(), &payload); err != nil {
 		return fmt.Errorf("decode payload failed: %v: %w", err, asynq.SkipRetry)
 	}
+	return payload.advance(ctx)
+}
+
+func (payload phaseTimeoutPayload) advance(ctx context.Context) error {
 	_, err := Advance(ctx, payload.MatchID, func(tx *gorm.DB, m *Match, players []Player) (*Phase, error) {
 		if m.Version != payload.Version {
 			return nil, nil

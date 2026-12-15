@@ -164,6 +164,38 @@ func TestStateLotCacheAndScanDuration(t *testing.T) {
 	}
 }
 
+func TestRevealPhase(t *testing.T) {
+	const scan = 1050 * time.Millisecond
+	settledAt := time.UnixMilli(123456)
+	for _, tc := range []struct {
+		name       string
+		lot, count int32
+		gap        int32
+		scan, want time.Duration
+		release    bool
+	}{
+		{"between lots", 2, 3, 2, scan, scan + 2*time.Second, false},
+		{"no gap", 1, 2, 0, scan, scan, false},
+		{"no scan or gap", 1, 2, 0, 0, 0, false},
+		{"last lot", 3, 3, 2, scan, scan + 10*time.Second, true},
+		{"only lot", 1, 1, 2, scan, scan + 10*time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := state{
+				auction: Match{Lot: tc.lot, LotCount: tc.count, Venue: Snapshot{
+					GapSeconds: tc.gap,
+					Auction:    venue.AuctionRule{RevealSeconds: 10},
+				}},
+				lot: &Lot{LotNo: tc.lot, SettledAt: &settledAt},
+			}
+			want := match.Phase{Name: PhaseReveal, Round: 7, EndsAt: settledAt.Add(tc.want), Release: tc.release}
+			if got := st.revealPhase(7, tc.scan); *got != want {
+				t.Fatalf("revealPhase() = %+v, want %+v", *got, want)
+			}
+		})
+	}
+}
+
 // TestAfkUsersFromFinals 验证排位挂机判定直接复用 finals 聚合结果, 提交 0 元不加价不算挂机, 练习局/非排位/人机忽略
 func TestAfkUsersFromFinals(t *testing.T) {
 	st := &state{

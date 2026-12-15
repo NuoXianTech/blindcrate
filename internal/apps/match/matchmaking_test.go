@@ -28,7 +28,63 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
+
+func TestEnterPhaseDeadline(t *testing.T) {
+	tx, err := gorm.Open(postgres.Open("host=localhost"), &gorm.Config{
+		DryRun: true, DisableAutomaticPing: true, SkipDefaultTransaction: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := tx.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	now := time.Now().Truncate(time.Second)
+	for _, tc := range []struct {
+		name     string
+		endsAt   time.Time
+		duration time.Duration
+	}{
+		{"exact", now.Add(5*time.Second + 315*time.Millisecond), 0},
+		{"overdue", now.Add(-time.Second), 0},
+		{"relative", time.Time{}, 10 * time.Second},
+		{"unlimited", time.Time{}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, hooks := withCommitHooks(t.Context())
+			m := &Match{ID: 42, PhaseEndsAt: &now}
+			phase := &Phase{Name: "next", EndsAt: tc.endsAt, Duration: tc.duration}
+			before := time.Now()
+			if err := enterPhase(tx.WithContext(ctx), m, phase); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.endsAt.IsZero() {
+				if m.PhaseEndsAt == nil || !m.PhaseEndsAt.Equal(tc.endsAt) || hooks.len() != 1 {
+					t.Fatalf("deadline = %v, want %v and one post-commit timer, hooks = %d", m.PhaseEndsAt, tc.endsAt, hooks.len())
+				}
+				return
+			}
+			if hooks.len() != 0 {
+				t.Fatal("unexpected deadline timer")
+			}
+			if tc.duration == 0 {
+				if m.PhaseEndsAt != nil {
+					t.Fatalf("unlimited phase has deadline %v", m.PhaseEndsAt)
+				}
+			} else if m.PhaseEndsAt == nil || m.PhaseEndsAt.Before(before.Add(tc.duration)) || m.PhaseEndsAt.After(time.Now().Add(tc.duration)) {
+				t.Fatalf("wrong relative deadline %v", m.PhaseEndsAt)
+			}
+		})
+	}
+}
 
 func TestQueueKeys(t *testing.T) {
 	got := queueKeys("ranked:dock")
