@@ -60,7 +60,7 @@ export function AuctionTab({form, onChange, disabled, currency, derived, stale, 
           <InputField
             id="venue-reveal-seconds"
             label="开箱后停留时长"
-            help="全部藏品扫描完后再停留 3-60 秒; 扫描时长在品质管理中按品质配置"
+            help="最后一个拍品扫描完后展示结算结果 3-60 秒。扫描时长在品质管理中配置"
             suffix="秒"
             inputMode="numeric"
             value={form.revealSeconds}

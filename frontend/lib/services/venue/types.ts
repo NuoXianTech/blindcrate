@@ -64,6 +64,7 @@ export interface LotsView {
 export interface AuctionRule {
   rounds: number;
   round_seconds: number;
+  /** 最后一个拍品扫描完后的停留秒数，其他拍品只等 gap_seconds */
   reveal_seconds: number;
   /** 前 rounds-1 轮的速胜倍率, 基点; 第一名不低于第二名的这么多倍且不低于速胜下限时直接成交 */
   quick_win: number[];

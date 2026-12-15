@@ -4577,7 +4577,7 @@ definitions:
         description: '再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率公开占的格子'
         type: integer
       reveal_seconds:
-        description: 全部藏品扫描完后再停留的时长, 扫描时长见品质的 scan_ms
+        description: 最后一个拍品扫描完后的停留秒数，其他拍品只等 gap_seconds
         maximum: 60
         minimum: 3
         type: integer

@@ -1,11 +1,11 @@
 'use client';
 
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {Ban, Eye, Megaphone} from 'lucide-react';
 import {motion, useReducedMotion} from 'motion/react';
 import {cn} from 'cn';
 import {ItemImage} from '@/components/common/item';
-import {CollectibleInspectModal, shouldAutoInspect, type InspectableCollectible} from '@/components/common/inspect';
+import {CollectibleInspectModal, resolveInspectPreset, shouldAutoInspect, type InspectableCollectible} from '@/components/common/inspect';
 import {CurrencyIcon} from '@/components/common/wallet';
 import {useQualities} from '@/components/common/site';
 import type {Scan} from '@/hooks/use-scan';
@@ -21,8 +21,10 @@ const CELL_SWEEP_S = 0.6;
 const GOLD_SWEEP_S = 0.9;
 /** 播放过的货仓扫描(对局:拍品:轮次), 存在 sessionStorage, 刷新和重连后不再播放 */
 const SWEPT_KEY = 'auction:outline-swept';
-/** 播放过自动检视的货仓(对局:拍品), 存在 sessionStorage, 刷新和重连后不再自动弹出 */
+/** 玩家完成或主动关闭自动检视的拍品 */
 const INSPECTED_KEY = 'auction:inspected-lot';
+/** 自动检视时，每件藏品在入场动画后至少留一秒查看 */
+const INSPECT_VIEW_MS = 1000;
 
 /** 格子在货仓中的位置, 按百分比 */
 function cellStyle(c: { x: number; y: number; width: number; height: number }, grid: { width: number; height: number }) {
@@ -197,6 +199,7 @@ export function Depot({view, lot, decimals, scan, intel}: {
   const currency = view.venue.bid_currency;
   const result = lot.outcome !== '';
   const [inspectQueue, setInspectQueue] = useState<InspectableCollectible[]>([]);
+  const autoQueue = useRef<InspectableCollectible[] | null>(null);
   const cells = seenCells(view, lot, intel);
   const {rescan_every: every, rescan_rate: rescanRate} = view.venue;
   const rescans = every > 0 && rescanRate > 0;
@@ -230,11 +233,11 @@ export function Depot({view, lot, decimals, scan, intel}: {
 
   // 开箱扫描完成后, 自动将本仓所有高品质藏品按品质/售价降序排入检视队列
   useEffect(() => {
+    if (autoQueue.current || inspectQueue.length > 0) return;
     if (!result || !scan.complete || pieces.length === 0 || qualities.length === 0) return;
     try {
       const done = (sessionStorage.getItem(INSPECTED_KEY) ?? '').split(',').filter(Boolean);
       if (done.includes(inspectKey)) return;
-      sessionStorage.setItem(INSPECTED_KEY, [...done.slice(-19), inspectKey].join(','));
     } catch {
       // 无痕模式等不能写 sessionStorage 时仍正常播放
     }
@@ -251,11 +254,30 @@ export function Depot({view, lot, decimals, scan, intel}: {
           width: p.width,
           height: p.height,
         }));
-    if (queue.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setInspectQueue(queue);
+    if (queue.length === 0) return;
+    // 下一件开拍会卸载当前货仓。时间不够时留到回看再播放，重连也只看实际剩余时间。
+    if (view.phase === AUCTION_PHASE.reveal && view.lot < view.lot_count && view.phase_ends_at) {
+      const needed = queue.reduce((sum, item) =>
+        sum + INSPECT_VIEW_MS + (reduced ? 0 : resolveInspectPreset(item, qualityOf).introMs), 0);
+      if (Date.parse(view.phase_ends_at) - Date.now() < needed) return;
     }
-  }, [result, scan.complete, pieces, qualities, inspectKey, currency, decimals]);
+    autoQueue.current = queue;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setInspectQueue(queue);
+  }, [result, scan.complete, pieces, qualities, inspectKey, currency, decimals, inspectQueue.length,
+    view.phase, view.lot, view.lot_count, view.phase_ends_at, reduced, qualityOf]);
+
+  const closeInspect = () => {
+    if (inspectQueue === autoQueue.current) {
+      try {
+        const done = (sessionStorage.getItem(INSPECTED_KEY) ?? '').split(',').filter(Boolean);
+        sessionStorage.setItem(INSPECTED_KEY, [...done.slice(-19), inspectKey].join(','));
+      } catch {
+        // 存储不可用时，autoQueue 仍可避免本次查看重复弹出。
+      }
+    }
+    setInspectQueue([]);
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -444,7 +466,7 @@ export function Depot({view, lot, decimals, scan, intel}: {
           件数、品质和名称开箱前都不公开, 道具扫出的只有你看得到
         </span>
       )}
-      <CollectibleInspectModal items={inspectQueue} onClose={() => setInspectQueue([])} />
+      <CollectibleInspectModal items={inspectQueue} onClose={closeInspect} />
     </div>
   );
 }

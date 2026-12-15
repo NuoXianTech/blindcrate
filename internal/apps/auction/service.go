@@ -606,6 +606,19 @@ func biddingPhase(rule *venue.AuctionRule, round int32) *match.Phase {
 	return &match.Phase{Name: PhaseBidding, Round: round, Duration: time.Duration(rule.RoundSeconds) * time.Second}
 }
 
+// revealPhase 扫描完后只等拍品间隔，最后一个拍品改用结算展示时长并释放玩家。
+func (st *state) revealPhase(round int32, scan time.Duration) *match.Phase {
+	a := &st.auction
+	last := st.lot.LotNo >= a.LotCount
+	wait := a.Venue.GapSeconds
+	if last {
+		wait = a.Venue.Auction.RevealSeconds
+	}
+	// 与客户端的 scan_from 使用同一起点，结算写库耗时不延长开箱。
+	endsAt := st.lot.SettledAt.Add(scan + time.Duration(wait)*time.Second)
+	return &match.Phase{Name: PhaseReveal, Round: round, EndsAt: endsAt, Release: last}
+}
+
 // state 一局暗拍的当前状态, 在锁定对局的事务中读出后修改
 type state struct {
 	match      *match.Match
@@ -813,12 +826,12 @@ func (st *state) resolveRound(tx *gorm.DB, waited bool) (*match.Phase, error) {
 
 // advance 按 s 结束本轮(人机出价并判定, 见 warehouse.closeRound)并写入结果: 当前拍品成交或流拍时结算并进入开箱, 否则进入下一轮
 //
-// 开箱阶段的时长为这个拍品的扫描时长之和加上停留时长, 还有下一个拍品时再加上拍品间隔; 最后一个拍品开箱时仓库已结算, 对局随即释放,
-// 玩家可以离开去排下一局。没有真人可以出价的轮次(只有人机并列的加轮、真人的剩余资金都不够起拍价)不等待超时, 直接结束下一轮。
+// 最后一个拍品开箱时结算仓库，玩家可以离开去排下一局。
+// 没有真人可以出价的轮次(只有人机并列的加轮、真人的剩余资金都不够起拍价)不等待超时, 直接结束下一轮。
 // waited 为本轮是否等待过真人出价: 是时人机的出价时间见 botBidAt; 否则没有真人可比, 为现在。
 func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, error) {
 	st.prepareBots(s)
-	a, lot := &st.auction, st.lot
+	lot := st.lot
 	rule := st.rule()
 	matchID, callerID, callerView := st.match.ID, st.callerID, st.callerView
 	match.AfterCommit(tx, func(ctx context.Context) {
@@ -854,15 +867,12 @@ func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, 
 			if err != nil {
 				return nil, err
 			}
-			phase := &match.Phase{Name: PhaseReveal, Round: res.Round, Duration: scan + time.Duration(rule.RevealSeconds)*time.Second}
-			if lot.LotNo < a.LotCount {
-				phase.Duration += time.Duration(a.Venue.GapSeconds) * time.Second
-				return phase, nil
+			phase := st.revealPhase(res.Round, scan)
+			if phase.Release {
+				if err := st.settleWarehouse(tx); err != nil {
+					return nil, err
+				}
 			}
-			if err := st.settleWarehouse(tx); err != nil {
-				return nil, err
-			}
-			phase.Release = true
 			return phase, nil
 		}
 

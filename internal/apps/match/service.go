@@ -283,13 +283,18 @@ func enterPhase(tx *gorm.DB, m *Match, phase *Phase) error {
 		updates["phase_ends_at"] = nil
 		updates["finished_at"] = now
 	} else {
-		if phase.Name == "" || len(phase.Name) > 32 || phase.Duration < 0 {
+		if phase.Name == "" || len(phase.Name) > 32 || phase.Duration < 0 || (phase.Duration > 0 && !phase.EndsAt.IsZero()) {
 			return errors.New("match: invalid phase")
 		}
 		m.Phase = phase.Name
 		m.Round = phase.Round
 		m.PhaseEndsAt = nil
-		if phase.Duration > 0 {
+		if !phase.EndsAt.IsZero() {
+			endsAt := phase.EndsAt
+			m.PhaseEndsAt = &endsAt
+			payload := phaseTimeoutPayload{MatchID: m.ID, Version: m.Version}
+			AfterCommit(tx, func(context.Context) { scheduleDeadline(endsAt, payload) })
+		} else if phase.Duration > 0 {
 			endsAt := now.Add(phase.Duration)
 			m.PhaseEndsAt = &endsAt
 		}
@@ -306,7 +311,7 @@ func enterPhase(tx *gorm.DB, m *Match, phase *Phase) error {
 
 // afterChange 对局状态变化并提交后, 取消上一阶段未到期的超时任务, 设置新阶段的超时任务并推送
 func afterChange(ctx context.Context, previous, m *Match, players []Player) {
-	// 上一阶段已到期时超时任务就是当前正在执行的任务, 不需要也无法取消
+	// 提前切换时撤销旧任务，已到期的任务可能正在执行。
 	if previous != nil && previous.PhaseEndsAt != nil && time.Now().Before(*previous.PhaseEndsAt) {
 		cancelPhaseTimeout(ctx, previous)
 	}

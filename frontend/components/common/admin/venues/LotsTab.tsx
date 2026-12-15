@@ -75,7 +75,7 @@ export function LotsTab({form, onChange, disabled, pools, currency, savedTiers, 
           <InputField
             id="venue-gap-seconds"
             label="拍品间隔"
-            help={`一个拍品开箱后停留多久进入下一个, 0-${MAX_GAP_SECONDS} 秒`}
+            help={`当前拍品扫描完后，等待 0-${MAX_GAP_SECONDS} 秒开拍下一件。设为 0 则不额外等待`}
             suffix="秒"
             inputMode="numeric"
             value={form.gapSeconds}

@@ -18835,7 +18835,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "reveal_seconds": {
-                    "description": "全部藏品扫描完后再停留的时长, 扫描时长见品质的 scan_ms",
+                    "description": "最后一个拍品扫描完后的停留秒数，其他拍品只等 gap_seconds",
                     "type": "integer",
                     "maximum": 60,
                     "minimum": 3
