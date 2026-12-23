@@ -1,0 +1,237 @@
+name: Release
+
+on:
+  push:
+    tags:
+      # 支持正式版 (v0.1.0) 与预发布版 (v0.1.0-rc.1)
+      - "v[0-9]*.[0-9]*.[0-9]*"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare Version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.meta.outputs.commit }}
+      build_time: ${{ steps.meta.outputs.build_time }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      previous_tag: ${{ steps.meta.outputs.previous_tag }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          commit="${GITHUB_SHA::7}"
+          build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            {
+              echo "tag="
+              echo "version=dev-${commit}"
+              echo "commit=${commit}"
+              echo "build_time=${build_time}"
+              echo "is_prerelease=false"
+              echo "previous_tag="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ ! "$REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::不支持的发布标签格式: ${REF_NAME}（请使用 v0.1.0 或 v0.1.0-rc.1 格式）"
+            exit 1
+          fi
+
+          version="${REF_NAME#v}"
+          is_prerelease="false"
+          prev_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          if [ -n "${BASH_REMATCH[2]}" ]; then
+            is_prerelease="true"
+            prev_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+          fi
+
+          # 正式版对比上一个正式版, 预发布版对比上一个相邻发布标签
+          previous_tag=""
+          seen=0
+          while IFS= read -r t; do
+            if [ "$t" = "$REF_NAME" ]; then
+              seen=1
+              continue
+            fi
+            if [ "$seen" -eq 1 ] && [[ "$t" =~ $prev_pattern ]]; then
+              previous_tag="$t"
+              break
+            fi
+          done < <(git -c versionsort.suffix=- tag --sort=-version:refname)
+
+          {
+            echo "tag=${REF_NAME}"
+            echo "version=${version}"
+            echo "commit=${commit}"
+            echo "build_time=${build_time}"
+            echo "is_prerelease=${is_prerelease}"
+            echo "previous_tag=${previous_tag}"
+          } >> "$GITHUB_OUTPUT"
+
+  verify-backend:
+    name: Verify Backend
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check license headers
+        run: make check_license
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+
+      - name: Verify Swagger docs
+        run: |
+          go mod download
+          go install github.com/swaggo/swag/cmd/swag@latest
+          make swagger
+          if ! git diff --exit-code; then
+            echo "::error::Swagger 文档存在未提交变更，请先在本地运行 make swagger。"
+            exit 1
+          fi
+
+  verify-frontend:
+    name: Verify Frontend
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.10.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.1"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        working-directory: frontend
+        run: npx eslint . --max-warnings 0
+
+      - name: Build
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_APP_VERSION: ${{ needs.prepare.outputs.version }}
+          NEXT_PUBLIC_APP_COMMIT: ${{ needs.prepare.outputs.commit }}
+          NEXT_PUBLIC_APP_BUILD_TIME: ${{ needs.prepare.outputs.build_time }}
+        run: pnpm build
+
+  build-backend:
+    name: Build Backend Binaries
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+
+      - name: Build and package archives
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          BUILD_TIME: ${{ needs.prepare.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          VERSION_PKG="github.com/NuoXianTech/blindcrate/internal/version"
+          LDFLAGS="-s -w -X '${VERSION_PKG}.Version=${VERSION}' -X '${VERSION_PKG}.Commit=${COMMIT}' -X '${VERSION_PKG}.BuildTime=${BUILD_TIME}'"
+
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            bin="blindcrate"
+            [ "$goos" = "windows" ] && bin="blindcrate.exe"
+
+            stage="$(mktemp -d)"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build \
+              -trimpath \
+              -ldflags "$LDFLAGS" \
+              -o "${stage}/${bin}" .
+
+            cp config.example.yaml LICENSE "${stage}/"
+
+            archive="blindcrate_${VERSION}_${goos}_${goarch}"
+            if [ "$goos" = "windows" ]; then
+              (cd "$stage" && zip -q "${GITHUB_WORKSPACE}/dist/${archive}.zip" "$bin" config.example.yaml LICENSE)
+            else
+              tar -C "$stage" -czf "dist/${archive}.tar.gz" "$bin" config.example.yaml LICENSE
+            fi
+            rm -rf "$stage"
+          done
+
+          (cd dist && sha256sum blindcrate_* > checksums.txt)
+          ls -lh dist/
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/*
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, verify-backend, verify-frontend, build-backend]
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: ${{ needs.prepare.outputs.tag }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.is_prerelease != 'true' }}
+          generate_release_notes: true
+          previous_tag: ${{ needs.prepare.outputs.previous_tag }}
+          body: ${{ needs.prepare.outputs.is_prerelease == 'true' && '> ⚠️ 当前为预发布测试版本（Release Candidate），请勿直接用于生产环境。' || '' }}
+          fail_on_unmatched_files: true
+          files: dist/*

@@ -33,4 +33,8 @@ jobs:
       
       - name: Build
         working-directory: frontend
-        run: pnpm build
+        run: |
+          NEXT_PUBLIC_APP_VERSION="${{ github.ref_type == 'tag' && github.ref_name || '' }}" \
+          NEXT_PUBLIC_APP_COMMIT="${GITHUB_SHA::7}" \
+          NEXT_PUBLIC_APP_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+          pnpm build

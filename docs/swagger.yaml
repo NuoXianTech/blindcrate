@@ -5378,6 +5378,15 @@ definitions:
     - code
     - name
     type: object
+  version.Info:
+    properties:
+      build_time:
+        type: string
+      commit:
+        type: string
+      version:
+        type: string
+    type: object
   wallet.BalanceItem:
     properties:
       balance:
@@ -10609,6 +10618,32 @@ paths:
           schema:
             $ref: '#/definitions/reply.Response'
       summary: 试算地图
+      tags:
+      - admin
+  /api/v1/admin/version:
+    get:
+      description: 返回后端版本号、Git 提交和构建时间
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/version.Info'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 获取后端版本信息
       tags:
       - admin
   /api/v1/admin/wallet/transactions:

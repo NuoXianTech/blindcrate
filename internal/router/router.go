@@ -28,7 +28,7 @@ import (
 	"context"
 	"log"
 
-	_ "github.com/NuoXianTech/blindcrate/docs"
+	"github.com/NuoXianTech/blindcrate/docs"
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction/auctionadmin"
@@ -83,6 +83,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
 	"github.com/NuoXianTech/blindcrate/internal/storage"
+	"github.com/NuoXianTech/blindcrate/internal/version"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
@@ -148,6 +149,7 @@ func Serve() {
 	{
 		if config.Config.App.Env == "development" {
 			// Swagger
+			docs.SwaggerInfo.Version = version.Version
 			apiGroup.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 		}
 
@@ -557,6 +559,9 @@ func adminRoutes(r *gin.RouterGroup) {
 		packAdminRouter.GET("/imports", pack.ListPackImports)
 		packAdminRouter.GET("/imports/:id", pack.GetPackImport)
 	}
+
+	// Version
+	r.GET("/version", health.Version)
 
 	// Audit Log
 	r.GET("/audit-logs", auditadmin.ListAuditLogs)
