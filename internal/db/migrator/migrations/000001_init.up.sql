@@ -138,15 +138,16 @@ CREATE TABLE IF NOT EXISTS settings
 -- 物品品质, 没有内置数据, 由管理员在品质管理中新建或从配置包导入; 等级越大越稀有, 物品和货仓藏品按等级引用
 CREATE TABLE IF NOT EXISTS qualities
 (
-    level      SMALLINT PRIMARY KEY,
-    code       VARCHAR(32) NOT NULL,             -- 自然键, 导入导出时用来对应
-    name       VARCHAR(32) NOT NULL,
-    color      VARCHAR(7)  NOT NULL,             -- #rrggbb
-    effect     VARCHAR(16) NOT NULL DEFAULT '',  -- 特效, 空表示纯色, rainbow 为流动渐变
-    scan_ms    INTEGER     NOT NULL DEFAULT 0,   -- 开箱时扫描这一品质藏品的时长, 毫秒
-    sort_order INTEGER     NOT NULL DEFAULT 0,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    level           SMALLINT PRIMARY KEY,
+    code            VARCHAR(32) NOT NULL,               -- 自然键, 导入导出时用来对应
+    name            VARCHAR(32) NOT NULL,
+    color           VARCHAR(7)  NOT NULL,               -- #rrggbb
+    effect          VARCHAR(16) NOT NULL DEFAULT '',    -- 特效, 空表示纯色, rainbow 为流动渐变
+    inspect_enabled BOOLEAN     NOT NULL DEFAULT FALSE, -- 开箱获得该品质藏品时是否自动播放检视动画
+    scan_ms         INTEGER     NOT NULL DEFAULT 0,     -- 开箱时扫描这一品质藏品的时长, 毫秒
+    sort_order      INTEGER     NOT NULL DEFAULT 0,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_qualities_code ON qualities (code);

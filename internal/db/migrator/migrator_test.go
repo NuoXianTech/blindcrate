@@ -29,9 +29,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"gorm.io/gorm/schema"
 )
 
 func TestInitMigrationEmbeddedAndConsistent(t *testing.T) {
@@ -144,4 +146,130 @@ func TestInitMigrationEmbeddedAndConsistent(t *testing.T) {
 			t.Errorf("obsolete index %s should be replaced in 000001_init.up.sql", obsolete)
 		}
 	}
+}
+
+func TestModelsMatchInitMigration(t *testing.T) {
+	upRaw, err := migrationFS.ReadFile("migrations/000001_init.up.sql")
+	if err != nil {
+		t.Fatalf("read 000001 up failed: %v", err)
+	}
+	sqlTables := parseCreateTableColumns(string(upRaw))
+
+	cache := &sync.Map{}
+	ns := schema.NamingStrategy{}
+	modelTables := make(map[string]map[string]bool, len(allModels))
+
+	for _, m := range allModels {
+		s, err := schema.Parse(m, cache, ns)
+		if err != nil {
+			t.Fatalf("parse model %T failed: %v", m, err)
+		}
+		cols := make(map[string]bool)
+		for _, f := range s.Fields {
+			if f.DBName != "" {
+				cols[f.DBName] = true
+			}
+		}
+		modelTables[s.Table] = cols
+
+		sqlCols, ok := sqlTables[s.Table]
+		if !ok {
+			t.Errorf("model %T table %q is missing from 000001_init.up.sql", m, s.Table)
+			continue
+		}
+		for col := range cols {
+			if !sqlCols[col] {
+				t.Errorf("model %T column %s.%s is missing from 000001_init.up.sql", m, s.Table, col)
+			}
+		}
+		for col := range sqlCols {
+			if !cols[col] {
+				t.Errorf("SQL column %s.%s has no matching field in model %T", s.Table, col, m)
+			}
+		}
+	}
+
+	for table := range sqlTables {
+		if _, ok := modelTables[table]; !ok {
+			t.Errorf("SQL table %q in 000001_init.up.sql is missing from allModels", table)
+		}
+	}
+}
+
+func parseCreateTableColumns(sql string) map[string]map[string]bool {
+	// 先去掉行注释, 避免注释中的括号或逗号干扰解析
+	lines := strings.Split(sql, "\n")
+	for i, line := range lines {
+		if idx := strings.Index(line, "--"); idx >= 0 {
+			lines[i] = line[:idx]
+		}
+	}
+	clean := strings.Join(lines, "\n")
+
+	re := regexp.MustCompile(`(?i)CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z0-9_]+)\s*\(`)
+	tables := make(map[string]map[string]bool)
+	matches := re.FindAllStringSubmatchIndex(clean, -1)
+
+	for _, m := range matches {
+		name := strings.ToLower(clean[m[2]:m[3]])
+		bodyStart := m[1]
+		depth := 1
+		bodyEnd := -1
+		for i := bodyStart; i < len(clean); i++ {
+			switch clean[i] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					bodyEnd = i
+				}
+			}
+			if bodyEnd >= 0 {
+				break
+			}
+		}
+		if bodyEnd < 0 {
+			continue
+		}
+
+		cols := make(map[string]bool)
+		for _, item := range splitTopLevelCSV(clean[bodyStart:bodyEnd]) {
+			fields := strings.Fields(item)
+			if len(fields) == 0 {
+				continue
+			}
+			first := strings.ToLower(strings.Trim(fields[0], `"`))
+			switch first {
+			case "constraint", "primary", "unique", "check", "foreign", "exclude":
+				continue
+			}
+			cols[first] = true
+		}
+		tables[name] = cols
+	}
+	return tables
+}
+
+func splitTopLevelCSV(s string) []string {
+	var parts []string
+	depth := 0
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				parts = append(parts, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if start < len(s) {
+		parts = append(parts, s[start:])
+	}
+	return parts
 }
