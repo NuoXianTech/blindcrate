@@ -89,34 +89,8 @@ jobs:
             echo "previous_tag=${previous_tag}"
           } >> "$GITHUB_OUTPUT"
 
-  verify-backend:
-    name: Verify Backend
-    needs: prepare
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Check license headers
-        run: make check_license
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: "go.mod"
-
-      - name: Verify Swagger docs
-        run: |
-          go mod download
-          go install github.com/swaggo/swag/cmd/swag@latest
-          make swagger
-          if ! git diff --exit-code; then
-            echo "::error::Swagger 文档存在未提交变更，请先在本地运行 make swagger。"
-            exit 1
-          fi
-
-  verify-frontend:
-    name: Verify Frontend
+  build-frontend:
+    name: Build Frontend
     needs: prepare
     runs-on: ubuntu-latest
     steps:
@@ -151,18 +125,59 @@ jobs:
           NEXT_PUBLIC_APP_BUILD_TIME: ${{ needs.prepare.outputs.build_time }}
         run: pnpm build
 
+      - name: Package standalone archive
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          stage="$(mktemp -d)"
+
+          cp -a frontend/.next/standalone/. "${stage}/"
+          mkdir -p "${stage}/.next/static"
+          cp -a frontend/.next/static/. "${stage}/.next/static/"
+          if [ -d frontend/public ]; then
+            mkdir -p "${stage}/public"
+            cp -a frontend/public/. "${stage}/public/"
+          fi
+          cp LICENSE "${stage}/"
+
+          tar -C "${stage}" -czf "dist/blindcrate-web_${VERSION}_standalone.tar.gz" .
+          rm -rf "${stage}"
+          ls -lh dist/
+
+      - name: Upload frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-release-assets
+          path: dist/*
+          retention-days: 7
+
   build-backend:
-    name: Build Backend Binaries
+    name: Build Backend
     needs: prepare
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Check license headers
+        run: make check_license
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: "go.mod"
+
+      - name: Verify Swagger docs
+        run: |
+          go mod download
+          go install github.com/swaggo/swag/cmd/swag@latest
+          make swagger
+          if ! git diff --exit-code; then
+            echo "::error::Swagger 文档存在未提交变更，请先在本地运行 make swagger。"
+            exit 1
+          fi
 
       - name: Build and package archives
         env:
@@ -199,19 +214,18 @@ jobs:
             rm -rf "$stage"
           done
 
-          (cd dist && sha256sum blindcrate_* > checksums.txt)
           ls -lh dist/
 
-      - name: Upload release artifacts
+      - name: Upload backend artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-assets
+          name: backend-release-assets
           path: dist/*
           retention-days: 7
 
   release:
     name: Publish GitHub Release
-    needs: [prepare, verify-backend, verify-frontend, build-backend]
+    needs: [prepare, build-frontend, build-backend]
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
@@ -220,8 +234,16 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: release-assets
+          pattern: "*-release-assets"
+          merge-multiple: true
           path: dist
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum blindcrate* > checksums.txt)
+          ls -lh dist/
+          cat dist/checksums.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
