@@ -47,7 +47,7 @@ type purposeSpec struct {
 // purposes 已登记的用途, 只在启动前写入, 见 RegisterPurpose
 var purposes = map[string]purposeSpec{}
 
-// 保存的图片格式, 原图有透明通道或为 png 时保存为 png, 其他保存为 jpeg
+// 允许上传的图片格式; 保存时带透明通道的存为无损 WebP, 不透明的(含不透明 PNG)存为 JPEG
 const (
 	contentTypePNG  = "image/png"
 	contentTypeJPEG = "image/jpeg"
@@ -58,7 +58,7 @@ const (
 	// maxPixels 原图最多的像素数, 解码前按图片头检查, 避免解码超大图片耗尽内存
 	maxPixels = 40_000_000
 	// jpegQuality 保存为 jpeg 时的质量
-	jpegQuality = 90
+	jpegQuality = 85
 	// multipartOverhead 请求体除图片外允许的大小, 用于 multipart 的分隔符和其他字段
 	multipartOverhead = 64 << 10
 	// cleanupBatch 清理时每批检查的上传数

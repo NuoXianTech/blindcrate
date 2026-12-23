@@ -45,7 +45,6 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
@@ -100,77 +99,11 @@ type pack struct {
 	digest   string
 	size     int64
 	contents map[string]Content   // 按配置种类, 只有 manifest 中列出的种类
-	images   map[string]*zip.File // 按包中的路径, 如 images/item/ab/abcd.png
+	images   map[string]*zip.File // 按包中的路径, 如 images/item/ab/abcd.webp
 }
 
 func packErrorf(format string, args ...any) error {
 	return fault.Invalid(format, args...)
-}
-
-// packUpgrades 把旧格式版本的文件升级到下一个版本, 按版本号; 参数为包中各配置种类的 JSON
-var packUpgrades = map[int]func(files map[string][]byte) error{
-	1: dropFinale,
-	2: dropPool,
-}
-
-// dropFinale 版本 1 升到 2: 去掉已经取消的压轴揭示, 即玩法平衡设置的 finale_enabled 和地图拍卖参数的 finale
-func dropFinale(files map[string][]byte) error {
-	return dropFields(files, []string{"finale_enabled"}, []string{"finale"})
-}
-
-// dropPool 版本 2 升到 3: 去掉已经取消的奖池分红和按比例计算的入场费, 即玩法平衡设置的奖池开关、奖池比例和入场费比例,
-// 以及地图拍卖参数的奖池比例; 入场费改为按真人盈亏目标求出, 导入后按当前设置重新推导
-func dropPool(files map[string][]byte) error {
-	return dropFields(files,
-		[]string{"pool_enabled", "entry_rate", "flat_entry_rate", "flat_cv", "pool_rate", "rebate_rate", "rebate_cap_rate"},
-		[]string{"pool_rate", "rebate_rate", "rebate_cap"})
-}
-
-// dropFields 去掉玩法平衡设置中的 balance 字段和每张地图拍卖参数中的 auction 字段, 包中没有的配置种类不处理
-func dropFields(files map[string][]byte, balance, auction []string) error {
-	if raw := files[PackSettings]; raw != nil {
-		var groups map[string]map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &groups); err != nil {
-			return packErrorf(PackFileInvalid, PackSettings+".json")
-		}
-		for _, key := range balance {
-			delete(groups[settings.KeyBalance], key)
-		}
-		data, err := json.Marshal(groups)
-		if err != nil {
-			return err
-		}
-		files[PackSettings] = data
-	}
-	if raw := files[PackVenues]; raw != nil {
-		var venues []map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &venues); err != nil {
-			return packErrorf(PackFileInvalid, PackVenues+".json")
-		}
-		for _, v := range venues {
-			if v["auction"] == nil {
-				continue
-			}
-			var rule map[string]json.RawMessage
-			if err := json.Unmarshal(v["auction"], &rule); err != nil {
-				return packErrorf(PackFileInvalid, PackVenues+".json")
-			}
-			for _, key := range auction {
-				delete(rule, key)
-			}
-			data, err := json.Marshal(rule)
-			if err != nil {
-				return err
-			}
-			v["auction"] = data
-		}
-		data, err := json.Marshal(venues)
-		if err != nil {
-			return err
-		}
-		files[PackVenues] = data
-	}
-	return nil
 }
 
 // packLockKey 导入和预览在这个咨询锁上排队, 同一时间只有一个导入
@@ -394,7 +327,7 @@ func decodePackJSON(data []byte, v any) error {
 	return nil
 }
 
-// readPack 解析配置包, 校验格式版本并把旧版本升级到当前版本; 包不符合要求时返回可以直接展示的错误
+// readPack 解析配置包并校验格式版本; 包不符合要求时返回可以直接展示的错误
 func readPack(data []byte) (*pack, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil || len(zr.File) > maxPackFiles {
@@ -431,7 +364,7 @@ func readPack(data []byte) (*pack, error) {
 	if p.manifest.Format != packFormat {
 		return nil, packErrorf(PackInvalid)
 	}
-	if p.manifest.Version < 1 || p.manifest.Version > packVersion {
+	if p.manifest.Version != packVersion {
 		return nil, packErrorf(PackVersionUnsupported, p.manifest.Version)
 	}
 	if p.manifest.Name, p.manifest.Author, err = checkPackNames(p.manifest.Name, p.manifest.Author); err != nil {
@@ -441,26 +374,19 @@ func readPack(data []byte) (*pack, error) {
 		return nil, err
 	}
 
-	raws := map[string][]byte{}
+	p.contents = make(map[string]Content, len(p.manifest.Sections))
 	for _, section := range p.manifest.Sections {
 		name := section + ".json"
 		if files[name] == nil {
 			return nil, packErrorf(PackFileInvalid, name)
 		}
-		if raws[section], err = readPackFile(files[name], maxPackJSONSize); err != nil {
-			return nil, err
-		}
-	}
-	for v := p.manifest.Version; v < packVersion; v++ {
-		if err := packUpgrades[v](raws); err != nil {
-			return nil, err
-		}
-	}
-	p.contents = make(map[string]Content, len(p.manifest.Sections))
-	for _, section := range p.manifest.Sections {
-		content, err := sectionOf(section).Decode(raws[section])
+		raw, err := readPackFile(files[name], maxPackJSONSize)
 		if err != nil {
-			return nil, packErrorf(PackFileInvalid, section+".json")
+			return nil, err
+		}
+		content, err := sectionOf(section).Decode(raw)
+		if err != nil {
+			return nil, packErrorf(PackFileInvalid, name)
 		}
 		if content.Len() > maxPackEntries {
 			return nil, packErrorf(PackTooMany, sectionLabel(section), maxPackEntries)
