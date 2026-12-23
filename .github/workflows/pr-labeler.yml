@@ -1,0 +1,72 @@
+name: Auto Label PR
+
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  label:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.title != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Label PR by title prefix
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const typeMap = {
+              feat: 'enhancement',
+              fix: 'bug',
+              perf: 'perf',
+              refactor: 'refactor',
+              docs: 'docs',
+              chore: 'chore',
+              ci: 'ci',
+              build: 'chore',
+              test: 'chore',
+              style: 'chore',
+            };
+
+            const pr = context.payload.pull_request;
+            const match = (pr.title || '').trim().match(/^([a-zA-Z]+)(?:\([^)]*\))?!?:/);
+            if (!match) return;
+
+            const target = typeMap[match[1].toLowerCase()];
+            if (!target) return;
+
+            const managed = new Set(Object.values(typeMap));
+            const current = (pr.labels || []).map((l) => l.name);
+
+            for (const label of current) {
+              if (managed.has(label) && label !== target) {
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: pr.number,
+                    name: label,
+                  });
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+              }
+            }
+
+            if (!current.includes(target)) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                labels: [target],
+              });
+            }
