@@ -38,7 +38,7 @@ type Upload struct {
 	ID          uint64         `gorm:"primaryKey" json:"id"`
 	UserID      uint64         `gorm:"not null;index" json:"user_id"`                                                      // 第一次上传的用户
 	Purpose     string         `gorm:"size:16;not null" json:"purpose"`                                                    // 用途, 见 Purpose 开头的常量
-	Key         string         `gorm:"size:255;not null;uniqueIndex:uniq_uploads_key,where:deleted_at IS NULL" json:"key"` // 存储中的 key, 如 item/ab/abcd….png
+	Key         string         `gorm:"size:255;not null;uniqueIndex:uniq_uploads_key,where:deleted_at IS NULL" json:"key"` // 存储中的 key, 如 item/ab/abcd….webp
 	ContentType string         `gorm:"size:32;not null" json:"content_type"`                                               // 保存后的格式
 	Size        int64          `gorm:"not null" json:"size"`                                                               // 保存后的字节数
 	Width       int32          `gorm:"not null" json:"width"`

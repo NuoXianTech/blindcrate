@@ -144,13 +144,19 @@ func Check(ctx context.Context, req *SaveRequest) (string, error) {
 	return store.URL(key), nil
 }
 
+// isStoredKey key 是否为当前保存格式(.webp / .jpg)且与用途、内容哈希匹配
+func isStoredKey(purpose, key, hash string) bool {
+	prefix := fmt.Sprintf("%s/%s/%s", purpose, hash[:2], hash)
+	return key == prefix+".webp" || key == prefix+".jpg"
+}
+
 // Stored 同一用途的这张图片已经保存过时返回访问地址, data 为保存后的文件内容, 如导出后再导入的配置包中的图片
 //
-// 文件按内容命名, 内容与 key 一致且记录和文件都在时直接复用; 重新编码 JPEG 会得到不同的文件, 因此不能再按原图保存。
+// 文件按内容命名, 内容与 key 一致且为当前保存格式、记录和文件都在时直接复用; 重新编码 JPEG 会得到不同的文件, 因此不能再按原图保存。
 func Stored(ctx context.Context, purpose, key string, data []byte) (string, bool, error) {
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
-	if !strings.HasPrefix(key, fmt.Sprintf("%s/%s/%s.", purpose, hash[:2], hash)) {
+	if !isStoredKey(purpose, key, hash) {
 		return "", false, nil
 	}
 	var count int64

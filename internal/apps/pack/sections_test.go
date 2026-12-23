@@ -111,11 +111,11 @@ func manifestJSON(version int, sections ...string) string {
 
 func TestReadPack(t *testing.T) {
 	data := buildPack(t, map[string]string{
-		pack.PackManifestFile:     manifestJSON(1, pack.PackLeaderboards, pack.PackCurrencies),
-		"currencies.json":         `[{"code":"chip","name":"筹码","decimals":0,"sort_order":0,"is_enabled":true}]`,
-		"leaderboards.json":       `[]`,
-		"items.json":              `[{"id":1}]`, // 没有列在 sections 中, 不读取
-		"images/item/ab/abcd.png": "png",
+		pack.PackManifestFile:      manifestJSON(pack.PackVersion, pack.PackLeaderboards, pack.PackCurrencies),
+		"currencies.json":          `[{"code":"chip","name":"筹码","decimals":0,"sort_order":0,"is_enabled":true}]`,
+		"leaderboards.json":        `[]`,
+		"items.json":               `[{"id":1}]`, // 没有列在 sections 中, 不读取
+		"images/item/ab/abcd.webp": "webp",
 	})
 	p, err := pack.ReadPack(data)
 	if err != nil {
@@ -130,7 +130,7 @@ func TestReadPack(t *testing.T) {
 	if currencies := itemsOf[walletadmin.CurrencyPack](p.Content(pack.PackCurrencies)); len(currencies) != 1 || currencies[0].Code != "chip" || p.Content(pack.PackItems) != nil {
 		t.Errorf("currencies = %+v, items = %v", currencies, p.Content(pack.PackItems))
 	}
-	if !p.HasImage("images/item/ab/abcd.png") || len(p.Digest()) != 64 {
+	if !p.HasImage("images/item/ab/abcd.webp") || len(p.Digest()) != 64 {
 		t.Errorf("image missing or digest = %q", p.Digest())
 	}
 }
@@ -144,12 +144,13 @@ func TestReadPackInvalid(t *testing.T) {
 	}{
 		{"no manifest", map[string]string{"currencies.json": `[]`}, pack.PackInvalid},
 		{"wrong format", map[string]string{manifest: `{"format":"other","version":1,"name":"a","sections":["settings"]}`}, pack.PackInvalid},
+		{"older version", map[string]string{manifest: manifestJSON(pack.PackVersion-1, pack.PackSettings)}, fmt.Sprintf(pack.PackVersionUnsupported, pack.PackVersion-1)},
 		{"newer version", map[string]string{manifest: manifestJSON(pack.PackVersion+1, pack.PackSettings)}, fmt.Sprintf(pack.PackVersionUnsupported, pack.PackVersion+1)},
-		{"unknown section", map[string]string{manifest: manifestJSON(1, "no_such_section")}, fmt.Sprintf(pack.PackSectionInvalid, "no_such_section")},
-		{"missing file", map[string]string{manifest: manifestJSON(1, pack.PackItems)}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
-		{"unknown field", map[string]string{manifest: manifestJSON(1, pack.PackItems), "items.json": `[{"id":1,"price":3}]`}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
-		{"bad image path", map[string]string{manifest: manifestJSON(1, pack.PackSettings), "settings.json": `{}`, "images/../a.png": "x"}, fmt.Sprintf(pack.PackFileInvalid, "images/../a.png")},
-		{"too many", map[string]string{manifest: manifestJSON(1, pack.PackLeaderboards), "leaderboards.json": "[" + strings.Repeat("{},", pack.MaxPackEntries) + "{}]"},
+		{"unknown section", map[string]string{manifest: manifestJSON(pack.PackVersion, "no_such_section")}, fmt.Sprintf(pack.PackSectionInvalid, "no_such_section")},
+		{"missing file", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackItems)}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
+		{"unknown field", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackItems), "items.json": `[{"id":1,"price":3}]`}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
+		{"bad image path", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackSettings), "settings.json": `{}`, "images/../a.webp": "x"}, fmt.Sprintf(pack.PackFileInvalid, "images/../a.webp")},
+		{"too many", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackLeaderboards), "leaderboards.json": "[" + strings.Repeat("{},", pack.MaxPackEntries) + "{}]"},
 			fmt.Sprintf(pack.PackTooMany, pack.SectionLabel(pack.PackLeaderboards), pack.MaxPackEntries)},
 	}
 	for _, c := range cases {

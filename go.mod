@@ -3,6 +3,7 @@ module github.com/NuoXianTech/blindcrate
 go 1.26.10
 
 require (
+	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/coder/websocket v1.8.15
 	github.com/gin-contrib/sessions v1.1.2
 	github.com/gin-gonic/gin v1.12.0

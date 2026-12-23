@@ -39,7 +39,7 @@ import (
 // errCompareRollback 试跑设置导入后用于触发保存点回滚的内部标记错误
 var errCompareRollback = errors.New("pack: rollback compare savepoint")
 
-// 设置是这里唯一自己注册的配置种类: 它不是一张表, 旧版本的包升级时还要改它的内容, 见 packUpgrades; 其他配置种类由各模块在自己的 init 中注册
+// 设置是这里唯一自己注册的配置种类: 它不是一张表; 其他配置种类由各模块在自己的 init 中注册
 func init() {
 	audit.RegisterAction(ActionPackExport, "导出配置包")
 	audit.RegisterAction(ActionPackImport, "导入配置包")

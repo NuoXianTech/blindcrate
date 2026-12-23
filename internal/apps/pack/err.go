@@ -29,7 +29,7 @@ const (
 	PackRequired           = "请选择配置包"
 	PackTooLarge           = "配置包不能超过 %d MB"
 	PackInvalid            = "配置包格式不正确"
-	PackVersionUnsupported = "不支持格式版本为 %d 的配置包, 请升级后再导入"
+	PackVersionUnsupported = "不支持格式版本为 %d 的配置包"
 	PackSectionInvalid     = "配置包中有未知的配置种类 %s"
 	PackFileInvalid        = "配置包中的 %s 格式不正确"
 	PackTooMany            = "配置包中的%s超过 %d 项"

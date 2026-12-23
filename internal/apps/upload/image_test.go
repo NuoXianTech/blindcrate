@@ -31,8 +31,10 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"net/http"
 	"testing"
 
+	"github.com/HugoSmits86/nativewebp"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 )
 
@@ -50,9 +52,12 @@ func encode(t *testing.T, w, h int, format string, alpha bool) []byte {
 	}
 	var buf bytes.Buffer
 	var err error
-	if format == "png" {
+	switch format {
+	case "png":
 		err = png.Encode(&buf, img)
-	} else {
+	case "webp":
+		err = nativewebp.Encode(&buf, img, nil)
+	default:
 		err = jpeg.Encode(&buf, img, nil)
 	}
 	if err != nil {
@@ -84,27 +89,68 @@ func TestProcess(t *testing.T) {
 		data          []byte
 		spec          purposeSpec
 		contentType   string
+		ext           string
 		width, height int
+		expectAlpha   bool
 	}{
-		{"png kept as png", encode(t, 40, 20, "png", false), purposeSpec{maxSide: 512}, contentTypePNG, 40, 20},
-		{"jpeg resized", encode(t, 200, 100, "jpeg", false), purposeSpec{maxSide: 64}, contentTypeJPEG, 64, 32},
-		{"tall resized", encode(t, 50, 200, "png", true), purposeSpec{maxSide: 100}, contentTypePNG, 25, 100},
-		{"jpeg rotated", withOrientation(encode(t, 60, 30, "jpeg", false), 6), purposeSpec{maxSide: 512}, contentTypeJPEG, 30, 60},
-		{"jpeg rotated and resized", withOrientation(encode(t, 200, 100, "jpeg", false), 8), purposeSpec{maxSide: 50}, contentTypeJPEG, 25, 50},
-		{"square cropped", encode(t, 90, 30, "png", false), purposeSpec{square: true, maxSide: 512}, contentTypePNG, 30, 30},
-		{"square cropped and resized", withOrientation(encode(t, 400, 300, "jpeg", false), 6), purposeSpec{square: true, maxSide: 100}, contentTypeJPEG, 100, 100},
+		{"opaque png to jpeg", encode(t, 40, 20, "png", false), purposeSpec{maxSide: 512}, contentTypeJPEG, ".jpg", 40, 20, false},
+		{"alpha png to webp", encode(t, 40, 20, "png", true), purposeSpec{maxSide: 512}, contentTypeWebP, ".webp", 40, 20, true},
+		{"jpeg resized", encode(t, 200, 100, "jpeg", false), purposeSpec{maxSide: 64}, contentTypeJPEG, ".jpg", 64, 32, false},
+		{"tall alpha resized", encode(t, 50, 200, "png", true), purposeSpec{maxSide: 100}, contentTypeWebP, ".webp", 25, 100, true},
+		{"opaque webp to jpeg", encode(t, 60, 40, "webp", false), purposeSpec{maxSide: 512}, contentTypeJPEG, ".jpg", 60, 40, false},
+		{"alpha webp kept as webp", encode(t, 60, 40, "webp", true), purposeSpec{maxSide: 512}, contentTypeWebP, ".webp", 60, 40, true},
+		{"jpeg rotated", withOrientation(encode(t, 60, 30, "jpeg", false), 6), purposeSpec{maxSide: 512}, contentTypeJPEG, ".jpg", 30, 60, false},
+		{"jpeg rotated and resized", withOrientation(encode(t, 200, 100, "jpeg", false), 8), purposeSpec{maxSide: 50}, contentTypeJPEG, ".jpg", 25, 50, false},
+		{"square cropped opaque png to jpeg", encode(t, 90, 30, "png", false), purposeSpec{square: true, maxSide: 512}, contentTypeJPEG, ".jpg", 30, 30, false},
+		{"square cropped removes edge alpha", encode(t, 90, 30, "png", true), purposeSpec{square: true, maxSide: 512}, contentTypeJPEG, ".jpg", 30, 30, false},
+		{"square cropped and resized", withOrientation(encode(t, 400, 300, "jpeg", false), 6), purposeSpec{square: true, maxSide: 100}, contentTypeJPEG, ".jpg", 100, 100, false},
 	}
 	for _, c := range cases {
 		got, err := process(c.data, c.spec)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		if got.contentType != c.contentType || got.width != c.width || got.height != c.height {
-			t.Errorf("%s: got %s %dx%d, want %s %dx%d", c.name, got.contentType, got.width, got.height, c.contentType, c.width, c.height)
+		if got.contentType != c.contentType || got.ext != c.ext || got.width != c.width || got.height != c.height {
+			t.Errorf("%s: got %s (%s) %dx%d, want %s (%s) %dx%d", c.name, got.contentType, got.ext, got.width, got.height, c.contentType, c.ext, c.width, c.height)
 		}
-		decoded, _, err := image.DecodeConfig(bytes.NewReader(got.data))
-		if err != nil || decoded.Width != c.width || decoded.Height != c.height {
-			t.Errorf("%s: saved image is %dx%d, err %v", c.name, decoded.Width, decoded.Height, err)
+		if detected := http.DetectContentType(got.data); detected != c.contentType {
+			t.Errorf("%s: detected %s, want %s", c.name, detected, c.contentType)
+		}
+		decoded, _, err := image.Decode(bytes.NewReader(got.data))
+		if err != nil || decoded.Bounds().Dx() != c.width || decoded.Bounds().Dy() != c.height {
+			t.Errorf("%s: saved image is %v, err %v", c.name, decoded.Bounds(), err)
+			continue
+		}
+		if c.expectAlpha {
+			_, _, _, a := decoded.At(0, 0).RGBA()
+			if a == 0xffff {
+				t.Errorf("%s: top-left pixel lost transparency (alpha=%d)", c.name, a)
+			}
+		}
+	}
+
+	// 同一张原图多次处理必须得到完全一致的字节和 key(预览与导入依赖此确定性), 且无损 WebP 精确保留透明通道
+	for _, alpha := range []bool{false, true} {
+		src := encode(t, 64, 64, "png", alpha)
+		a, err := process(src, purposeSpec{maxSide: 512})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := process(src, purposeSpec{maxSide: 512})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(a.data, b.data) {
+			t.Errorf("process(alpha=%v) is not deterministic", alpha)
+		}
+		if alpha {
+			decoded, _, err := image.Decode(bytes.NewReader(a.data))
+			if err != nil {
+				t.Fatalf("decode lossless webp: %v", err)
+			}
+			if _, _, _, pxA := decoded.At(0, 0).RGBA(); pxA != 0 {
+				t.Errorf("lossless webp altered transparent pixel alpha: got %d, want 0", pxA)
+			}
 		}
 	}
 }
@@ -113,9 +159,35 @@ func TestProcessInvalid(t *testing.T) {
 	if _, err := process([]byte("not an image"), purposeSpec{maxSide: 512}); fault.KindOf(err) != fault.KindInvalid {
 		t.Errorf("garbage: got %v", err)
 	}
-	truncated := encode(t, 100, 100, "png", false)
-	if _, err := process(truncated[:len(truncated)/2], purposeSpec{maxSide: 512}); fault.KindOf(err) != fault.KindInvalid {
-		t.Errorf("truncated: got %v", err)
+	truncatedPNG := encode(t, 100, 100, "png", false)
+	if _, err := process(truncatedPNG[:len(truncatedPNG)/2], purposeSpec{maxSide: 512}); fault.KindOf(err) != fault.KindInvalid {
+		t.Errorf("truncated png: got %v", err)
+	}
+	truncatedWebP := encode(t, 100, 100, "webp", true)
+	if _, err := process(truncatedWebP[:len(truncatedWebP)/2], purposeSpec{maxSide: 512}); fault.KindOf(err) != fault.KindInvalid {
+		t.Errorf("truncated webp: got %v", err)
+	}
+}
+
+func TestIsStoredKey(t *testing.T) {
+	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	cases := []struct {
+		name    string
+		purpose string
+		key     string
+		want    bool
+	}{
+		{"webp", "item", "item/01/" + hash + ".webp", true},
+		{"jpg", "venue", "venue/01/" + hash + ".jpg", true},
+		{"legacy png rejected", "item", "item/01/" + hash + ".png", false},
+		{"wrong purpose", "shop", "item/01/" + hash + ".webp", false},
+		{"wrong prefix", "item", "item/02/" + hash + ".webp", false},
+		{"extra suffix", "item", "item/01/" + hash + ".webp.bak", false},
+	}
+	for _, c := range cases {
+		if got := isStoredKey(c.purpose, c.key, hash); got != c.want {
+			t.Errorf("%s: isStoredKey = %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 

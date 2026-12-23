@@ -32,12 +32,12 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
-	"image/png"
+	_ "image/png"
 	"io"
 
+	"github.com/HugoSmits86/nativewebp"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // 注册 webp 解码
 )
 
 // processed 重新编码后的图片
@@ -61,7 +61,7 @@ func (p *processed) key(purpose string) (key, hash string) {
 // process 解码原图, 按用途裁剪和缩小, 按 EXIF 方向转正后重新编码
 //
 // 裁剪和缩小都以中心对称, 先在原方向上处理再转正, 转正时处理的像素更少;
-// 原图有透明通道或为 png 时保存为 png(保留像素画等图片的清晰边缘), 其他保存为 jpeg;
+// 裁剪缩放后仍有透明像素的保存为无损 WebP(VP8L), 完全不透明的(含不透明 PNG)保存为 JPEG;
 // 重新编码只保留像素, EXIF(含拍摄地点)等元数据和图片之后附带的数据都会去掉。
 func process(data []byte, spec purposeSpec) (*processed, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
@@ -78,7 +78,6 @@ func process(data []byte, spec purposeSpec) (*processed, error) {
 	if err != nil {
 		return nil, fault.Invalid(ImageInvalid)
 	}
-	alpha := !isOpaque(img)
 	if spec.square {
 		img = cropSquare(img)
 	}
@@ -89,9 +88,9 @@ func process(data []byte, spec purposeSpec) (*processed, error) {
 
 	out := &processed{width: img.Bounds().Dx(), height: img.Bounds().Dy()}
 	var buf bytes.Buffer
-	if alpha || format == "png" {
-		err = png.Encode(&buf, img)
-		out.contentType, out.ext = contentTypePNG, ".png"
+	if !isOpaque(img) {
+		err = nativewebp.Encode(&buf, img, nil)
+		out.contentType, out.ext = contentTypeWebP, ".webp"
 	} else {
 		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality})
 		out.contentType, out.ext = contentTypeJPEG, ".jpg"
