@@ -7950,6 +7950,50 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/version": {
+            "get": {
+                "description": "返回后端版本号、Git 提交和构建时间",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "获取后端版本信息",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/version.Info"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/wallet/transactions": {
             "get": {
                 "produces": [
@@ -20016,6 +20060,20 @@ const docTemplate = `{
                     "type": "integer",
                     "maximum": 1000000,
                     "minimum": -1000000
+                }
+            }
+        },
+        "version.Info": {
+            "type": "object",
+            "properties": {
+                "build_time": {
+                    "type": "string"
+                },
+                "commit": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         },

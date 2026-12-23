@@ -36,4 +36,9 @@ jobs:
           fi
 
       - name: Build
-        run: go build main.go
+        run: |
+          LDFLAGS="-X 'github.com/NuoXianTech/blindcrate/internal/version.Commit=${GITHUB_SHA::7}' -X 'github.com/NuoXianTech/blindcrate/internal/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)'"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            LDFLAGS="${LDFLAGS} -X 'github.com/NuoXianTech/blindcrate/internal/version.Version=${GITHUB_REF_NAME#v}'"
+          fi
+          go build -ldflags "${LDFLAGS}" .

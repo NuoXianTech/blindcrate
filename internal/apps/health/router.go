@@ -31,6 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
+	"github.com/NuoXianTech/blindcrate/internal/version"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,6 +43,19 @@ import (
 // @Router /api/v1/health [get]
 func Health(c *gin.Context) {
 	reply.OK(c, nil)
+}
+
+// Version
+// @Tags admin
+// @Summary 获取后端版本信息
+// @Description 返回后端版本号、Git 提交和构建时间
+// @Produce json
+// @Success 200 {object} reply.Response{data=version.Info}
+// @Failure 401 {object} reply.Response
+// @Failure 403 {object} reply.Response
+// @Router /api/v1/admin/version [get]
+func Version(c *gin.Context) {
+	reply.OK(c, version.Get())
 }
 
 // Ready
