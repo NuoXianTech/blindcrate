@@ -19,8 +19,7 @@ import {useAuth} from '@/features/auth';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
 import {ROUTES, matchHref} from '@/lib/access';
 import {modeLabel} from '@/lib/auction';
-import services from '@/lib/services';
-import {MATCH_MESSAGES, MATCH_STATUS, type MatchView} from '@/lib/services/match';
+import {MatchService, MATCH_MESSAGES, MATCH_STATUS, type MatchView} from '@/lib/services/match';
 
 /** 选择过暂不回去的对局 ID, 存在 sessionStorage, 同一个标签页内不再弹出对话框 */
 const DISMISSED_KEY = 'match:rejoin-dismissed';
@@ -63,7 +62,7 @@ export function CurrentMatchBanner() {
     const pending = {prompt: prompt || !!request.current?.prompt};
     request.current = pending;
     try {
-      const current = await services.match.getCurrentMatch();
+      const current = await MatchService.getCurrentMatch();
       if (request.current !== pending) return;
       if (current && isDismissed(current.id)) setDismissed(current.id);
       // 同局推送只保护较新的版本, 不能让上一局的结算推送丢掉新局的查询结果。

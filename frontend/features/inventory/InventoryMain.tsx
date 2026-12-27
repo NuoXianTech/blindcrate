@@ -4,9 +4,8 @@ import {useEffect, useState} from 'react';
 import {Backpack, HandCoins, ScrollText} from 'lucide-react';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
-import services from '@/lib/services';
 import type {UserItem} from '@/lib/services/inventory';
-import type {BalanceItem} from '@/lib/services/wallet';
+import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {ItemGrid} from './ItemGrid';
 import {RecordList} from './RecordList';
 import {SellOrderList} from './SellOrderList';
@@ -24,7 +23,7 @@ export function InventoryMain() {
 
   useEffect(() => {
     if (!user) return;
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((data) => setCurrencies(data.balances))
         .catch(() => {
         // 只影响售价的货币名称, 失败时显示货币代码

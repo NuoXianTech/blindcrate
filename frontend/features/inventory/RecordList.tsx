@@ -7,9 +7,9 @@ import {Badge} from '@/components/ui/badge';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {InventoryRecord, InventoryRecordLine} from '@/lib/services/inventory';
+import {InventoryService, type InventoryRecord, type InventoryRecordLine} from '@/lib/services/inventory';
+import {loadInventoryBiz} from '@/features/inventory/labels';
 import {useLabels} from '@/hooks/use-labels';
 import {formatDateTime} from '@/lib/utils';
 import {RECORD_PAGE_SIZE, type ItemFilter} from './constants';
@@ -18,7 +18,7 @@ import {RECORD_PAGE_SIZE, type ItemFilter} from './constants';
  * 背包记录, 同一次变动的多种物品合并为一行, 如一局拍下的全部藏品; 可只看某个物品
  */
 export function RecordList({itemFilter, onClearFilter}: { itemFilter: ItemFilter | null; onClearFilter: () => void }) {
-  const bizLabels = useLabels('inventoryBiz');
+  const bizLabels = useLabels(loadInventoryBiz);
   const {user} = useAuth();
   const [current, setCurrent] = useState(1);
   const [data, setData] = useState<{ total: number; records: InventoryRecord[] } | null>(null);
@@ -36,7 +36,7 @@ export function RecordList({itemFilter, onClearFilter}: { itemFilter: ItemFilter
     if (!user) return;
     setLoading(true);
     try {
-      setData(await services.inventory.listTransactions({current, size: RECORD_PAGE_SIZE, item_id: itemID}));
+      setData(await InventoryService.listTransactions({current, size: RECORD_PAGE_SIZE, item_id: itemID}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {

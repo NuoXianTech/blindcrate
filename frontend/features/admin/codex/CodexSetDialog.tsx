@@ -11,7 +11,7 @@ import {BundleEditor, fromBundleDrafts, toBundleDrafts} from '@/features/admin/e
 import {FieldGroup, InputField, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {CodexAdminService} from '@/lib/services/codex/admin';
 import type {AdminCodexSet, CodexSetRequest} from '@/lib/services/codex';
 import type {AdminItem} from '@/lib/services/item';
 import type {LootPoolListItem} from '@/lib/services/loot';
@@ -114,10 +114,10 @@ function CodexSetForm({target, options, onClose, onSaved}: Omit<CodexSetDialogPr
     check(body.item_ids.length === 0 ? '收集组至少包含一种藏品' : null);
     check(reward.length === 0 ? '奖励不能为空' : null);
     if (editing) {
-      await services.codexAdmin.updateSet(editing.id, body);
+      await CodexAdminService.updateSet(editing.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
-      await services.codexAdmin.createSet(body);
+      await CodexAdminService.createSet(body);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

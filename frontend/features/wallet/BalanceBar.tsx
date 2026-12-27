@@ -8,8 +8,7 @@ import {useAuth} from '@/features/auth';
 import {useNavigationLocked} from '@/hooks/use-navigation-lock';
 import {useWsEvent} from '@/hooks/use-ws';
 import {ROUTES} from '@/lib/access';
-import services from '@/lib/services';
-import {WALLET_MESSAGES, type BalanceChangedMessage, type BalanceItem} from '@/lib/services/wallet';
+import {WalletService, WALLET_MESSAGES, type BalanceChangedMessage, type BalanceItem} from '@/lib/services/wallet';
 import {formatAmount} from '@/lib/utils';
 import {CurrencyIcon} from './CurrencyIcon';
 
@@ -28,7 +27,7 @@ export function BalanceBar() {
   const load = useCallback(async () => {
     if (!user) return;
     try {
-      setBalances((await services.wallet.listBalances()).balances);
+      setBalances((await WalletService.listBalances()).balances);
     } catch {
       // 余额栏只是展示, 失败时保留上次的数据, 不打扰用户
     }

@@ -6,9 +6,8 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {CurrencyIcon} from '@/features/wallet';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {ListSellOrdersData} from '@/lib/services/inventory';
+import {InventoryService, type ListSellOrdersData} from '@/lib/services/inventory';
 import type {BalanceItem} from '@/lib/services/wallet';
 import {formatAmount, formatDateTime} from '@/lib/utils';
 import {SELL_ORDER_PAGE_SIZE} from './constants';
@@ -27,7 +26,7 @@ export function SellOrderList({currencies}: { currencies: BalanceItem[] }) {
     if (!user) return;
     setLoading(true);
     try {
-      setData(await services.inventory.listSellOrders({current, size: SELL_ORDER_PAGE_SIZE}));
+      setData(await InventoryService.listSellOrders({current, size: SELL_ORDER_PAGE_SIZE}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {

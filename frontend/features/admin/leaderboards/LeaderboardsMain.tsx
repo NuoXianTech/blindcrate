@@ -17,7 +17,8 @@ import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components
 import type {ScopeOption} from '@/features/admin/editors';
 import {MODES} from '@/features/admin/venues/constants';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {LeaderboardAdminService} from '@/lib/services/leaderboard/admin';
+import {VenueAdminService} from '@/lib/services/venue/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminLeaderboard} from '@/lib/services/leaderboard';
 import type {StatMetric} from '@/lib/services/stats';
@@ -47,7 +48,7 @@ export function LeaderboardsMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.leaderboardAdmin.listLeaderboards({
+        LeaderboardAdminService.listLeaderboards({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -65,7 +66,7 @@ export function LeaderboardsMain() {
   // 指标和地图用于展示名称和编辑时的候选项, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    Promise.all([services.leaderboardAdmin.listLeaderboardMetrics(), services.venueAdmin.listVenues({current: 1, size: VENUE_LIMIT})])
+    Promise.all([LeaderboardAdminService.listLeaderboardMetrics(), VenueAdminService.listVenues({current: 1, size: VENUE_LIMIT})])
         .then(([metricData, venueData]) => {
           setMetrics(metricData.metrics);
           setVenues(venueData.venues);
@@ -85,7 +86,7 @@ export function LeaderboardsMain() {
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (board: AdminLeaderboard) => {
     try {
-      await services.leaderboardAdmin.updateLeaderboard(board.id, {...toRequest(board), is_enabled: !board.is_enabled});
+      await LeaderboardAdminService.updateLeaderboard(board.id, {...toRequest(board), is_enabled: !board.is_enabled});
       toast.success(board.is_enabled ? `已停用 ${board.name}` : `已启用 ${board.name}`);
       await load();
     } catch (err) {
@@ -184,7 +185,7 @@ export function LeaderboardsMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          await services.leaderboardAdmin.deleteLeaderboard(deleting.id);
+          await LeaderboardAdminService.deleteLeaderboard(deleting.id);
           toast.success(`已删除 ${deleting.name}`);
           load();
         }}

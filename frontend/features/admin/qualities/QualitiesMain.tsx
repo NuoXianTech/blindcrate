@@ -10,7 +10,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {useAuth} from '@/features/auth';
 import {ConfirmDialog, TableEmpty, TableSkeleton} from '@/components/common';
 import {useQualities} from '@/features/site';
-import services from '@/lib/services';
+import {ItemAdminService} from '@/lib/services/item/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminQuality} from '@/lib/services/item';
 import {refreshQualities} from '@/lib/site-actions';
@@ -36,7 +36,7 @@ export function QualitiesMain() {
     // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
     if (!isAdmin) return;
     try {
-      setQualities((await services.itemAdmin.listQualities()).qualities);
+      setQualities((await ItemAdminService.listQualities()).qualities);
     } catch (err) {
       toast.error(toErrorMessage(err));
     }
@@ -107,7 +107,7 @@ export function QualitiesMain() {
         onConfirm={
           deletingInUse ? undefined : async () => {
             if (!deleting) return;
-            await services.itemAdmin.deleteQuality(deleting.level);
+            await ItemAdminService.deleteQuality(deleting.level);
             toast.success(`已删除 ${deleting.name}`);
             // 已经删除, 浏览器品质和服务端缓存各自刷新, 失败不算删除失败。
             await Promise.allSettled([refreshLiveQualities(), refreshQualities()]);

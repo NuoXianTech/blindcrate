@@ -11,7 +11,8 @@ import {ADMIN_PAGE_SIZE} from '@/features/admin/constants';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {RankedAdminService} from '@/lib/services/ranked/admin';
+import {SeasonAdminService} from '@/lib/services/season/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {Tier} from '@/lib/services/ranked';
 import type {Season} from '@/lib/services/season';
@@ -37,7 +38,7 @@ export function SeasonsMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.seasonAdmin.listSeasons({
+        SeasonAdminService.listSeasons({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -56,7 +57,7 @@ export function SeasonsMain() {
   // 段位只在编辑奖励时用到, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    services.rankedAdmin.listTiers()
+    RankedAdminService.listTiers()
         .then((data) => setTiers(data.tiers))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);

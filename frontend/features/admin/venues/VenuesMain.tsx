@@ -16,7 +16,11 @@ import {
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {BotAdminService} from '@/lib/services/bot/admin';
+import {ConditionAdminService} from '@/lib/services/condition/admin';
+import {ItemAdminService} from '@/lib/services/item/admin';
+import {LootAdminService} from '@/lib/services/loot/admin';
+import {VenueAdminService} from '@/lib/services/venue/admin';
 import type {BotPersona} from '@/lib/services/bot';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
@@ -48,7 +52,7 @@ export function VenuesMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.venueAdmin.listVenues({
+        VenueAdminService.listVenues({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -72,10 +76,10 @@ export function VenuesMain() {
   useEffect(() => {
     if (!isAdmin) return;
     Promise.all([
-      services.lootAdmin.listLootPools({current: 1, size: OPTION_LIMIT}),
-      services.conditionAdmin.listConditionTypes(),
-      services.itemAdmin.listItemEffects(),
-      services.botAdmin.listPersonas({current: 1, size: OPTION_LIMIT}),
+      LootAdminService.listLootPools({current: 1, size: OPTION_LIMIT}),
+      ConditionAdminService.listConditionTypes(),
+      ItemAdminService.listItemEffects(),
+      BotAdminService.listPersonas({current: 1, size: OPTION_LIMIT}),
     ])
         .then(([poolData, typeData, effectData, personaData]) => {
           setPools(poolData.pools);
@@ -102,7 +106,7 @@ export function VenuesMain() {
   // 启停也走修改接口, 需提交全部字段, 后端会重新模拟
   const toggleEnabled = async (venue: AdminVenue) => {
     try {
-      await services.venueAdmin.updateVenue(venue.id, {...toRequest(venue), is_enabled: !venue.is_enabled});
+      await VenueAdminService.updateVenue(venue.id, {...toRequest(venue), is_enabled: !venue.is_enabled});
       toast.success(venue.is_enabled ? `已停用 ${venue.name}` : `已启用 ${venue.name}`);
       await load();
     } catch (err) {
@@ -206,7 +210,7 @@ export function VenuesMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          await services.venueAdmin.deleteVenue(deleting.id);
+          await VenueAdminService.deleteVenue(deleting.id);
           toast.success(`已删除 ${deleting.name}`);
           load();
         }}

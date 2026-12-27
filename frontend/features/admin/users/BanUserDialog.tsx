@@ -9,7 +9,7 @@ import {Label} from '@/components/ui/label';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {AuthAdminService} from '@/lib/services/auth/admin';
 import type {AdminUser} from '@/lib/services/auth';
 import {BAN_CUSTOM, BAN_DURATIONS, DAY_MS, MAX_BAN_DAYS, banUntil} from './constants';
 import type {UserDialogProps} from './EditUserDialog';
@@ -50,7 +50,7 @@ function BanUserForm({user, onClose, onSaved}: UserDialogProps & { user: AdminUs
     } else {
       ms = BAN_DURATIONS.find((d) => d.value === duration)!.ms;
     }
-    await services.authAdmin.banUser(user.id, banUntil(ms), reason.trim());
+    await AuthAdminService.banUser(user.id, banUntil(ms), reason.trim());
     toast.success(`已封禁 ${user.username}`);
     onSaved();
     onClose();

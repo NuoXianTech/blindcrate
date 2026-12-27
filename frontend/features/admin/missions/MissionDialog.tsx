@@ -21,7 +21,7 @@ import {
 import {FieldGroup, InputField, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {MissionAdminService} from '@/lib/services/mission/admin';
 import type {ConditionType} from '@/lib/services/condition';
 import type {CodeLabel} from '@/lib/services/core';
 import type {AdminItem} from '@/lib/services/item';
@@ -153,10 +153,10 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
     check(!body.scope ? '请填写统计范围' : null);
     check(reward.length === 0 ? '奖励不能为空' : null);
     if (editing) {
-      await services.missionAdmin.updateMission(editing.id, body);
+      await MissionAdminService.updateMission(editing.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
-      await services.missionAdmin.createMission(body);
+      await MissionAdminService.createMission(body);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

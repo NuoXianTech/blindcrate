@@ -28,7 +28,7 @@ export class AuctionService extends BaseService {
   }
 
   /** 通过 WebSocket 使用道具, 返回使用后自己的视角; 被拒绝时抛出 ApiError, message 可以直接展示 */
-  static use(body: UseRequest) {
+  static activateItem(body: UseRequest) {
     return wsClient.request<AuctionView>(AUCTION_MESSAGES.use, body);
   }
 

@@ -8,7 +8,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {useAuth} from '@/features/auth';
 import {ConfirmDialog, TableEmpty, TableSkeleton} from '@/components/common';
 import {TierName} from '@/features/ranked';
-import services from '@/lib/services';
+import {RankedAdminService} from '@/lib/services/ranked/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {Tier} from '@/lib/services/ranked';
 import {TierDialog} from './TierDialog';
@@ -28,7 +28,7 @@ export function TiersMain() {
     // 确认是管理员后再拉取, 否则 AdminGuard 会跳走
     if (!isAdmin) return;
     try {
-      setTiers((await services.rankedAdmin.listTiers()).tiers);
+      setTiers((await RankedAdminService.listTiers()).tiers);
     } catch (err) {
       toast.error(toErrorMessage(err));
     }
@@ -94,7 +94,7 @@ export function TiersMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          await services.rankedAdmin.deleteTier(deleting.id);
+          await RankedAdminService.deleteTier(deleting.id);
           toast.success(`已删除 ${deleting.name}`);
           load();
         }}

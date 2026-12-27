@@ -2,8 +2,7 @@
 
 import {useEffect, useSyncExternalStore} from 'react';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
-import services from '@/lib/services';
-import {MAILBOX_MESSAGES, type MailCounts} from '@/lib/services/mailbox';
+import {MailboxService, MAILBOX_MESSAGES, type MailCounts} from '@/lib/services/mailbox';
 
 /** 信箱的未读数, 全局共用一份, 由 useMailCountsSync 刷新 */
 let counts: MailCounts | null = null;
@@ -43,7 +42,7 @@ export function refreshMailCounts(): Promise<void> {
     do {
       again = false;
       try {
-        const data = await services.mailbox.counts();
+        const data = await MailboxService.counts();
         if (current !== generation) return;
         counts = data;
         emit();

@@ -15,9 +15,11 @@ import {matchHref} from '@/lib/access';
 import {modeCode, parseMode, type ModeKind} from '@/lib/auction';
 import {useCaptchaDialog} from '@/features/captcha';
 import {CancelledError} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {AuctionService} from '@/lib/services/auction';
+import {WalletService} from '@/lib/services/wallet';
 import {toErrorMessage} from '@/lib/services/core';
 import {
+  MatchService,
   MATCH_MESSAGES,
   MATCH_STATUS,
   type MatchView,
@@ -26,7 +28,7 @@ import {
   type MatchmakingStatus,
   type QueueUpdatedMessage,
 } from '@/lib/services/match';
-import type {Venue} from '@/lib/services/venue';
+import {VenueService, type Venue} from '@/lib/services/venue';
 import {isDismissed} from './CurrentMatchBanner';
 import {MatchmakingBar} from './MatchmakingBar';
 import {RatingBadge} from './RatingBadge';
@@ -107,7 +109,7 @@ function LobbyContent() {
     refreshRequested.current = false;
     const id = ++statusRead.current;
     try {
-      const next = await services.match.getMatchmaking();
+      const next = await MatchService.getMatchmaking();
       if (id !== statusRead.current) return;
       syncStatus(next);
     } catch (err) {
@@ -124,7 +126,7 @@ function LobbyContent() {
     refreshRequested.current = true;
     const read = statusRead.current;
     try {
-      const next = await services.match.getMatchmaking();
+      const next = await MatchService.getMatchmaking();
       if (read !== statusRead.current || next.match_id !== matchID || !updates.current.get(matchID)?.active) return;
       syncStatus(next);
     } catch {
@@ -133,15 +135,15 @@ function LobbyContent() {
   };
 
   useEffect(() => {
-    services.venue.listVenues()
+    VenueService.listVenues()
         .then((data) => setVenues(data.venues))
         .catch((err) => toast.error(toErrorMessage(err)));
-    services.auction.listCarry()
+    AuctionService.listCarry()
         .then((data) => setCarries(Object.fromEntries(data.preferences.map((p) => [p.venue, p.amount]))))
         .catch(() => {
           // 只影响带入金额的展示, 失败时显示上限, 准入仍按保存的金额
         });
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((data) => setDecimals(Object.fromEntries(data.balances.map((b) => [b.currency, b.decimals]))))
         .catch(() => {
           // 只影响金额的小数位, 失败时按整数展示
@@ -202,7 +204,7 @@ function LobbyContent() {
       // 排位和人机的人机验证分开开关; 在验证冷却内时不弹出
       const token = await captcha.verify(kind === 'ranked' ? 'ranked' : 'match');
       if (id !== statusRead.current) return;
-      const next = await services.match.joinMatchmaking(modeCode(kind, venue.code), token);
+      const next = await MatchService.joinMatchmaking(modeCode(kind, venue.code), token);
       if (id !== statusRead.current) return;
       syncStatus(next, true);
     } catch (err) {
@@ -225,7 +227,7 @@ function LobbyContent() {
     const id = ++statusRead.current;
     setLeaving(true);
     try {
-      await services.match.leaveMatchmaking();
+      await MatchService.leaveMatchmaking();
     } catch (err) {
       if (id === statusRead.current) toast.error(toErrorMessage(err));
     } finally {

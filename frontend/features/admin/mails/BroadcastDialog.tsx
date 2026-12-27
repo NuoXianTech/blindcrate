@@ -10,7 +10,7 @@ import {ConditionEditor, fromConditionDrafts, type ConditionDraft} from '@/featu
 import {FieldGroup, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {MailboxAdminService} from '@/lib/services/mailbox/admin';
 import type {ConditionType} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
@@ -75,7 +75,7 @@ function BroadcastForm({options, onClose, onSaved}: { options: BroadcastOptions;
   const handleSubmit = submit(async () => {
     const key = idempotencyKey ?? nanoid();
     setIdempotencyKey(key);
-    const created = await services.mailboxAdmin.createBroadcast({
+    const created = await MailboxAdminService.createBroadcast({
       ...fromLetterDraft(letter, currencies),
       requirements: fromConditionDrafts(requirements, types, '收件条件', currencies),
       include_new_users: includeNewUsers,

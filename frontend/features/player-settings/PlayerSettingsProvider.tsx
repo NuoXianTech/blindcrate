@@ -3,9 +3,8 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {useAuth} from '@/features/auth';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
-import services from '@/lib/services';
 import {ApiError, toErrorMessage} from '@/lib/services/core';
-import {PLAYER_SETTINGS_CHANGED, type PlayerSettings} from '@/lib/services/player-settings';
+import {PlayerSettingsService, PLAYER_SETTINGS_CHANGED, type PlayerSettings} from '@/lib/services/player-settings';
 
 interface Value {
   settings: PlayerSettings | null;
@@ -58,7 +57,7 @@ function Session({userID, children}: {userID?: number; children: React.ReactNode
     const id = ++readID.current;
     const startedVersion = latest.current?.version;
     try {
-      const next = await services.playerSettings.read();
+      const next = await PlayerSettingsService.read();
       if (!alive.current) throw new ApiError('账号已切换, 请重新操作');
       accept(next);
       return latest.current ?? next;
@@ -74,7 +73,7 @@ function Session({userID, children}: {userID?: number; children: React.ReactNode
     savingRef.current = true;
     setSaving(true);
     try {
-      const next = await services.playerSettings.update({keep_one_collectible: keepOne, version: latest.current.version});
+      const next = await PlayerSettingsService.update({keep_one_collectible: keepOne, version: latest.current.version});
       if (!alive.current) throw new ApiError('账号已切换, 请重新操作');
       accept(next);
     } catch (err) {

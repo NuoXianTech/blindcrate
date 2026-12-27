@@ -8,7 +8,7 @@ import {Input} from '@/components/ui/input';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {BotAdminService} from '@/lib/services/bot/admin';
 import type {BotPersona, BotStrategy} from '@/lib/services/bot';
 import {toErrorMessage} from '@/lib/services/core';
 import {formatDateTime} from '@/lib/utils';
@@ -24,19 +24,19 @@ export function PersonasPanel() {
   const [deleting, setDeleting] = useState<BotPersona | null>(null);
 
   const {data, loading, current, setCurrent, keywordInput, setKeywordInput, keyword, handleSearch, reload} = useAdminList(
-      ({current, keyword}) => services.botAdmin.listPersonas({current, size: PAGE_SIZE, keyword: keyword || undefined}),
+      ({current, keyword}) => BotAdminService.listPersonas({current, size: PAGE_SIZE, keyword: keyword || undefined}),
   );
 
   // 决策策略由后端注册, 挂载时拉取一次
   useEffect(() => {
-    services.botAdmin.listStrategies()
+    BotAdminService.listStrategies()
         .then(setStrategies)
         .catch((err) => toast.error(toErrorMessage(err)));
   }, []);
 
   const handleDelete = async () => {
     if (!deleting) return;
-    await services.botAdmin.deletePersona(deleting.id);
+    await BotAdminService.deletePersona(deleting.id);
     toast.success(`已删除 ${deleting.name}`);
     await reload();
   };

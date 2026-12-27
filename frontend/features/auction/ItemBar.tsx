@@ -17,8 +17,7 @@ import {
 import {ItemImage} from '@/features/item';
 import {useQualities} from '@/features/site';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
-import {AUCTION_PHASE, type AuctionView, type LotView, type UsableItem} from '@/lib/services/auction';
+import {AuctionService, AUCTION_PHASE, type AuctionView, type LotView, type UsableItem} from '@/lib/services/auction';
 import {toErrorMessage} from '@/lib/services/core';
 
 /**
@@ -41,7 +40,7 @@ export function ItemBar({view, lot, onUse}: {
 
   const load = useCallback(async () => {
     try {
-      setItems((await services.auction.listUsableItems(matchId)).items);
+      setItems((await AuctionService.listUsableItems(matchId)).items);
     } catch (err) {
       toast.error(toErrorMessage(err));
     }
@@ -62,7 +61,7 @@ export function ItemBar({view, lot, onUse}: {
 
   const handleConfirm = submit(async () => {
     if (!confirming) return;
-    onUse(await services.auction.use({match_id: matchId, round: view.round, item_id: confirming.item_id}));
+    onUse(await AuctionService.activateItem({match_id: matchId, round: view.round, item_id: confirming.item_id}));
     toast.success(`已使用 ${confirming.name}`);
     setConfirming(null);
     await load();

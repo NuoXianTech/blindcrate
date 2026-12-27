@@ -11,7 +11,7 @@ import {useAuth} from '@/features/auth';
 import {SubmitButton} from '@/components/form';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {CheckinAdminService} from '@/lib/services/checkin/admin';
 import type {AdminCheckinDay} from '@/lib/services/checkin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {Currency} from '@/lib/services/wallet';
@@ -46,7 +46,7 @@ export function CheckinMain() {
     // 确认是管理员后再拉取, 否则 AdminGuard 会跳走; 金额的小数位要等货币加载完
     if (!isAdmin || !catalog.loaded) return;
     try {
-      const data = await services.checkinAdmin.listDays();
+      const data = await CheckinAdminService.listDays();
       setDays(toDayDrafts(data.days, catalog.currencies));
       setMaxDays(data.max_days);
       setDirty(false);
@@ -73,7 +73,7 @@ export function CheckinMain() {
         return {reward: fromBundleDrafts(d.reward, catalog.currencies, `第 ${i + 1} 天的奖励`)};
       }),
     };
-    const data = await services.checkinAdmin.updateDays(body);
+    const data = await CheckinAdminService.updateDays(body);
     setDays(toDayDrafts(data.days, catalog.currencies));
     setDirty(false);
     toast.success(`已保存 ${data.days.length} 天的签到奖励`);

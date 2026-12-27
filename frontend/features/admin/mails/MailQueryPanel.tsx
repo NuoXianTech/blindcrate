@@ -10,7 +10,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {bundleText} from '@/features/admin/editors';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import services from '@/lib/services';
+import {MailboxAdminService} from '@/lib/services/mailbox/admin';
 import {toErrorMessage, type CodeLabel} from '@/lib/services/core';
 import type {AdminItem} from '@/lib/services/item';
 import type {ListAdminMailsData} from '@/lib/services/mailbox';
@@ -40,7 +40,7 @@ export function MailQueryPanel({items, currencies, sources}: {
     setLoading(true);
     try {
       setData(
-          await services.mailboxAdmin.listMails({
+          await MailboxAdminService.listMails({
             current,
             size: PAGE_SIZE,
             user_id: filters.userID,

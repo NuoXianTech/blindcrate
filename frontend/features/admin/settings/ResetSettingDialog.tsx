@@ -2,7 +2,7 @@
 
 import {toast} from 'sonner';
 import {ConfirmDialog} from '@/components/common';
-import services from '@/lib/services';
+import {SettingsAdminService} from '@/lib/services/settings/admin';
 import type {SettingGroup} from '@/lib/services/settings';
 
 /**
@@ -36,7 +36,7 @@ export function ResetSettingDialog({group, open, dirty, onClose, onReset}: Reset
       }
       confirmLabel="恢复默认值"
       onConfirm={async () => {
-        const updated = await services.settingsAdmin.resetSetting(group.key);
+        const updated = await SettingsAdminService.resetSetting(group.key);
         // 没有任何字段变化时后端不保存, 保存时间不变
         toast.success(updated.updated_at === group.updated_at ? '已经是默认值, 没有变化' : `已恢复${group.label}的默认值`);
         onReset(updated);

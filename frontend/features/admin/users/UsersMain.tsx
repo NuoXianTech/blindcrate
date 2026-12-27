@@ -11,7 +11,7 @@ import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/u
 import {ADMIN_PAGE_SIZE} from '@/features/admin/constants';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {AuthAdminService} from '@/lib/services/auth/admin';
 import type {AdminUser} from '@/lib/services/auth';
 import {toErrorMessage} from '@/lib/services/core';
 import {BanUserDialog} from './BanUserDialog';
@@ -42,7 +42,7 @@ export function UsersMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.authAdmin.listUsers({current: page, size: ADMIN_PAGE_SIZE, keyword: kw || undefined, ...statusParams(status)}),
+        AuthAdminService.listUsers({current: page, size: ADMIN_PAGE_SIZE, keyword: kw || undefined, ...statusParams(status)}),
       [status],
       searchParams.get('keyword') ?? '',
   );
@@ -127,9 +127,9 @@ export function UsersMain() {
                   onWallet={() => setWallet(u)}
                   onInventory={() => setInventory(u)}
                   onBan={() => setBanning(u)}
-                  onUnban={() => runAction(() => services.authAdmin.unbanUser(u.id), `已解除 ${u.username} 的封禁`)}
+                  onUnban={() => runAction(() => AuthAdminService.unbanUser(u.id), `已解除 ${u.username} 的封禁`)}
                   onDisable={() => setDisabling(u)}
-                  onEnable={() => runAction(() => services.authAdmin.setUserDisabled(u.id, false), `已启用 ${u.username}`)}
+                  onEnable={() => runAction(() => AuthAdminService.setUserDisabled(u.id, false), `已启用 ${u.username}`)}
                 />
               ))
             ) : (

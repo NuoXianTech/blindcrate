@@ -13,9 +13,8 @@ import {CrateStage} from '@/features/crate';
 import {SubmitButton} from '@/components/form';
 import {RewardList} from '@/features/reward';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import {USE_MODE, type ItemUseResult, type ItemUseView} from '@/lib/services/inventory';
+import {InventoryService, USE_MODE, type ItemUseResult, type ItemUseView} from '@/lib/services/inventory';
 
 /**
  * 使用对话框的Props接口
@@ -57,7 +56,7 @@ function UseContent({item, locked, onClose, onUsed, onLockedChange}: {
 
   useEffect(() => {
     let alive = true;
-    services.inventory.getUse(item.item_id)
+    InventoryService.getUse(item.item_id)
         .then((data) => alive && setView(data))
         .catch((err) => alive && setError(toErrorMessage(err)));
     return () => {
@@ -116,7 +115,7 @@ function UseStage({view, onClose, onUsed}: {
     check(choosing && choice === null ? '请先选择一项' : null);
     const text = input.trim();
     check(view.input && (!text || [...text].length > view.input.max_length) ? `${view.input.label}需为 1-${view.input.max_length} 个字符` : null);
-    const used = await services.inventory.use(view.item_id, {
+    const used = await InventoryService.activateItem(view.item_id, {
       idempotency_key: idempotencyKey,
       choice: choosing ? choice ?? 0 : undefined,
       input: view.input ? text : undefined,

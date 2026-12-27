@@ -17,7 +17,9 @@ import {scopeOptions} from '@/features/admin/editors';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {ConditionAdminService} from '@/lib/services/condition/admin';
+import {MissionAdminService} from '@/lib/services/mission/admin';
+import {VenueAdminService} from '@/lib/services/venue/admin';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminMission, MissionCycle, MissionOptions} from '@/lib/services/mission';
@@ -44,7 +46,7 @@ export function MissionsMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.missionAdmin.listMissions({
+        MissionAdminService.listMissions({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -66,9 +68,9 @@ export function MissionsMain() {
   useEffect(() => {
     if (!isAdmin) return;
     Promise.all([
-      services.missionAdmin.listOptions(),
-      services.conditionAdmin.listConditionTypes(),
-      services.venueAdmin.listVenues({current: 1, size: VENUE_LIMIT}),
+      MissionAdminService.listOptions(),
+      ConditionAdminService.listConditionTypes(),
+      VenueAdminService.listVenues({current: 1, size: VENUE_LIMIT}),
     ])
         .then(([optionData, typeData, venueData]) => {
           setChoices(optionData);
@@ -91,7 +93,7 @@ export function MissionsMain() {
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (mission: AdminMission) => {
     try {
-      await services.missionAdmin.updateMission(mission.id, {...toRequest(mission), is_enabled: !mission.is_enabled});
+      await MissionAdminService.updateMission(mission.id, {...toRequest(mission), is_enabled: !mission.is_enabled});
       toast.success(mission.is_enabled ? `已停用 ${mission.name}` : `已启用 ${mission.name}`);
       await load();
     } catch (err) {
@@ -212,7 +214,7 @@ export function MissionsMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          await services.missionAdmin.deleteMission(deleting.id);
+          await MissionAdminService.deleteMission(deleting.id);
           toast.success(`已删除 ${deleting.name}`);
           load();
         }}

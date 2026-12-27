@@ -7,7 +7,7 @@ import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, Di
 import {InputField, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {BotAdminService} from '@/lib/services/bot/admin';
 import type {BotName} from '@/lib/services/bot';
 import {MAX_NAME_LENGTH} from './constants';
 
@@ -43,7 +43,7 @@ function NameForm({name, onClose, onSaved}: { name: BotName; onClose: () => void
   const handleSubmit = submit(async () => {
     const value = text.trim();
     check(value.length === 0 || [...value].length > MAX_NAME_LENGTH ? `昵称需为 1-${MAX_NAME_LENGTH} 个字符` : null);
-    await services.botAdmin.updateName(name.id, {name: value, is_enabled: isEnabled});
+    await BotAdminService.updateName(name.id, {name: value, is_enabled: isEnabled});
     toast.success(`已保存 ${value}`);
     onSaved();
     onClose();

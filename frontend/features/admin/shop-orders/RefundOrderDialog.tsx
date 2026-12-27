@@ -2,7 +2,7 @@
 
 import {toast} from 'sonner';
 import {ConfirmDialog} from '@/components/common';
-import services from '@/lib/services';
+import {ShopAdminService} from '@/lib/services/shop/admin';
 import type {AdminShopOrder} from '@/lib/services/shop';
 
 /**
@@ -25,7 +25,7 @@ export function RefundOrderDialog({order, price, goods, onClose, onSaved}: {
       confirmLabel="退款"
       onConfirm={async () => {
         if (!order) return;
-        await services.shopAdmin.refundShopOrder(order.id);
+        await ShopAdminService.refundShopOrder(order.id);
         toast.success(`已退款订单 #${order.id}`);
         onSaved();
       }}

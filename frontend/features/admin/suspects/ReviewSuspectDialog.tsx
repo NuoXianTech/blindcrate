@@ -5,7 +5,7 @@ import {toast} from 'sonner';
 import {ConfirmDialog} from '@/components/common';
 import {Label} from '@/components/ui/label';
 import {Textarea} from '@/components/ui/textarea';
-import services from '@/lib/services';
+import {RankedAdminService} from '@/lib/services/ranked/admin';
 import type {Suspect} from '@/lib/services/ranked';
 
 /**
@@ -34,7 +34,7 @@ export function ReviewSuspectDialog({suspect, onClose, onSaved}: {
       confirmLabel="标记已处理"
       onConfirm={async () => {
         if (!suspect) return;
-        await services.rankedAdmin.reviewSuspect({
+        await RankedAdminService.reviewSuspect({
           user_a: suspect.user_a.id,
           user_b: suspect.user_b.id,
           last_match_id: suspect.last_match_id,

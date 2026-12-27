@@ -9,7 +9,7 @@ import {Label} from '@/components/ui/label';
 import {Skeleton} from '@/components/ui/skeleton';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {SeasonAdminService} from '@/lib/services/season/admin';
 import type {AdminItem} from '@/lib/services/item';
 import type {Tier} from '@/lib/services/ranked';
 import {SEASON_STATUS, type Season, type SeasonRequest} from '@/lib/services/season';
@@ -111,12 +111,12 @@ function SeasonForm({season, options, onClose, onSaved}: Omit<SeasonDialogProps,
     check(body.name.length === 0 || [...body.name].length > 64 ? '名称需为 1-64 个字符' : null);
     check(new Date(body.ends_at) <= new Date(body.starts_at) ? '结束时间需晚于开始时间' : null);
     if (season) {
-      await services.seasonAdmin.updateSeason(season.id, body);
+      await SeasonAdminService.updateSeason(season.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
       const created = {...body, code: code.trim()};
       check(CODE_PATTERN.test(created.code) ? null : '代码需为 1-24 个小写字母、数字或下划线');
-      await services.seasonAdmin.createSeason(created);
+      await SeasonAdminService.createSeason(created);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

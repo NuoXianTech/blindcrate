@@ -12,9 +12,8 @@ import {SubmitButton} from '@/components/form';
 import {ItemImage} from '@/features/item';
 import {useQualities} from '@/features/site';
 import {CurrencyIcon} from '@/features/wallet';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {ItemUseResult, ItemUseView} from '@/lib/services/inventory';
+import {InventoryService, type ItemUseResult, type ItemUseView} from '@/lib/services/inventory';
 import type {RewardLine} from '@/lib/services/reward';
 import {CrateReel} from './CrateReel';
 import {
@@ -88,7 +87,7 @@ export function CrateStage({view, onClose, onUsed, onLockedChange}: {
     onLockedChange(true);
     let result: ItemUseResult;
     try {
-      result = await services.inventory.use(view.item_id, {idempotency_key: idempotencyKey});
+      result = await InventoryService.activateItem(view.item_id, {idempotency_key: idempotencyKey});
     } catch (err) {
       toast.error(toErrorMessage(err));
       setPending(false);

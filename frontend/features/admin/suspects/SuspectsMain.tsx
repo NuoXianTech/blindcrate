@@ -8,7 +8,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {RankedAdminService} from '@/lib/services/ranked/admin';
 import type {Suspect, SuspectUser} from '@/lib/services/ranked';
 import {formatDateTime} from '@/lib/utils';
 import {
@@ -31,7 +31,7 @@ export function SuspectsMain() {
   const [reviewing, setReviewing] = useState<Suspect | null>(null);
 
   const {data, loading, current, setCurrent, reload} = useAdminList(
-      ({current}) => services.rankedAdmin.listSuspects({current, size: PAGE_SIZE, reviewed: reviewedParam(filter)}),
+      ({current}) => RankedAdminService.listSuspects({current, size: PAGE_SIZE, reviewed: reviewedParam(filter)}),
       [filter],
   );
 

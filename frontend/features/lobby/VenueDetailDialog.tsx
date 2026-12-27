@@ -8,9 +8,8 @@ import {ItemImage} from '@/features/item';
 import {CurrencyIcon} from '@/features/wallet';
 import {useQualities} from '@/features/site';
 import {BASIS_POINTS, MODES, formatRate, formatRatio} from '@/lib/auction';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {OddsEntry, SlotOdds, Venue, VenueDetail} from '@/lib/services/venue';
+import {VenueService, type OddsEntry, type SlotOdds, type Venue, type VenueDetail} from '@/lib/services/venue';
 import {formatAmount} from '@/lib/utils';
 import {EntryCost, RequirementList} from './VenueInfo';
 
@@ -47,7 +46,7 @@ function DetailContent({code, decimals}: { code: string; decimals: number }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    services.venue.getVenue(code)
+    VenueService.getVenue(code)
         .then(setDetail)
         .catch((err) => setError(toErrorMessage(err)));
   }, [code]);

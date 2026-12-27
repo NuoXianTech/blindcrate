@@ -4,7 +4,7 @@ import {useState} from 'react';
 import {CircleCheck, CircleX} from 'lucide-react';
 import {toast} from 'sonner';
 import {ConfirmDialog} from '@/components/common';
-import services from '@/lib/services';
+import {VenueAdminService} from '@/lib/services/venue/admin';
 import type {RecalibrateData} from '@/lib/services/venue';
 
 /**
@@ -40,7 +40,7 @@ export function RecalibrateDialog({open, onClose, onSaved}: {
       closeOnConfirm={false}
       onConfirm={
         data ? undefined : async () => {
-          const result = await services.venueAdmin.recalibrateVenues();
+          const result = await VenueAdminService.recalibrateVenues();
           const updated = result.results.filter((r) => r.updated).length;
           toast.success(`已按当前的玩法平衡设置重新推导 ${updated}/${result.results.length} 个地图`);
           setData(result);

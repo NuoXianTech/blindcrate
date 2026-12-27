@@ -8,11 +8,10 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {useAuth} from '@/features/auth';
 import {CurrencyIcon} from '@/features/wallet';
 import {MODES, type ModeKind} from '@/lib/auction';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import {PROFIT_METRIC_PREFIX, STATS_METRIC, STATS_SCOPE_ALL, type UserStats} from '@/lib/services/stats';
-import type {Venue} from '@/lib/services/venue';
-import type {BalanceItem} from '@/lib/services/wallet';
+import {StatsService, PROFIT_METRIC_PREFIX, STATS_METRIC, STATS_SCOPE_ALL, type UserStats} from '@/lib/services/stats';
+import {VenueService, type Venue} from '@/lib/services/venue';
+import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {formatAmount} from '@/lib/utils';
 import {DailyChart} from './DailyChart';
 
@@ -37,12 +36,12 @@ export function StatsMain() {
 
   useEffect(() => {
     if (!user) return;
-    services.venue.listVenues()
+    VenueService.listVenues()
         .then((res) => setVenues(res.venues))
         .catch(() => {
           // 只影响地图范围的选项
         });
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((res) => setCurrencies(res.balances))
         .catch(() => {
           // 只影响金额的小数位和货币名称
@@ -52,7 +51,7 @@ export function StatsMain() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    services.stats.getStats(scope)
+    StatsService.getStats(scope)
         .then((res) => {
           if (!cancelled) setData(res);
         })

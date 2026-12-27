@@ -12,7 +12,7 @@ import {Switch} from '@/components/ui/switch';
 import {SubmitButton} from '@/components/form';
 import {useQualities} from '@/features/site';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {ItemAdminService} from '@/lib/services/item/admin';
 import type {AdminQuality, QualityRequest} from '@/lib/services/item';
 import {refreshQualities} from '@/lib/site-actions';
 import {parseAmount} from '@/lib/utils';
@@ -100,12 +100,12 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
     check(body.name.length === 0 || [...body.name].length > 32 ? '名称需为 1-32 个字符' : null);
     check(COLOR_PATTERN.test(body.color) ? null : '颜色需为 #RRGGBB 格式');
     if (quality) {
-      await services.itemAdmin.updateQuality(quality.level, body);
+      await ItemAdminService.updateQuality(quality.level, body);
       toast.success(`已保存 ${body.name}`);
     } else {
       const created = {...body, level: readInteger(level, '等级', 1, MAX_LEVEL), code: code.trim()};
       check(CODE_PATTERN.test(created.code) ? null : '代码需为 1-32 个小写字母、数字或下划线');
-      await services.itemAdmin.createQuality(created);
+      await ItemAdminService.createQuality(created);
       toast.success(`已新建 ${body.name}`);
     }
     // 同时更新浏览器的品质和服务端缓存, 刷新失败不算保存失败。

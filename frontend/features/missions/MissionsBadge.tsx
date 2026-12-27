@@ -7,7 +7,7 @@ import {cn} from 'cn';
 import {useAuth} from '@/features/auth';
 import {useNavigationLocked} from '@/hooks/use-navigation-lock';
 import {ROUTES} from '@/lib/access';
-import services from '@/lib/services';
+import {MissionService} from '@/lib/services/mission';
 
 /**
  * 大厅标题旁的任务入口: 有奖励待领取时显示数量并高亮, 点击进入任务页
@@ -20,7 +20,7 @@ export function MissionsBadge({version = 0}: { version?: number }) {
 
   useEffect(() => {
     if (!user) return;
-    services.mission.list()
+    MissionService.list()
         .then((data) => setClaimable(data.claimable))
         .catch(() => {
           // 只是提示信息, 失败时只显示入口

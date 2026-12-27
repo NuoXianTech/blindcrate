@@ -9,7 +9,7 @@ import {Button} from '@/components/ui/button';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {ItemCombobox, ItemImage} from '@/features/item';
 import {useQualities} from '@/features/site';
-import services from '@/lib/services';
+import {LootAdminService} from '@/lib/services/loot/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminItem} from '@/lib/services/item';
 import type {LootPoolListItem} from '@/lib/services/loot';
@@ -87,7 +87,7 @@ export function SetItemsEditor({value, onChange, items, pools, max, disabled}: S
   const addPool = async (poolID: string) => {
     setLoadingPool(true);
     try {
-      const data = await services.lootAdmin.listLootPoolEntries(Number(poolID));
+      const data = await LootAdminService.listLootPoolEntries(Number(poolID));
       const ids = new Set(data.entries.map((e) => e.item_id).filter((id) => memberStatus(itemMap.get(id)) === 'counted'));
       addMany([...ids]);
     } catch (err) {

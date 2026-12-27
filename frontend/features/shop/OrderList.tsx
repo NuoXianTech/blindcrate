@@ -6,9 +6,8 @@ import {Badge} from '@/components/ui/badge';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import {SHOP_ORDER_STATUS, type ListShopOrdersData} from '@/lib/services/shop';
+import {ShopService, SHOP_ORDER_STATUS, type ListShopOrdersData} from '@/lib/services/shop';
 import {formatDateTime} from '@/lib/utils';
 import {PriceText, RewardList} from '@/features/reward';
 import {ORDER_PAGE_SIZE} from './constants';
@@ -26,7 +25,7 @@ export function OrderList() {
     if (!user) return;
     setLoading(true);
     try {
-      setData(await services.shop.listOrders({current, size: ORDER_PAGE_SIZE}));
+      setData(await ShopService.listOrders({current, size: ORDER_PAGE_SIZE}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {

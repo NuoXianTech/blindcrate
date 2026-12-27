@@ -11,7 +11,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {bundleText} from '@/features/admin/editors';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {RedeemAdminService} from '@/lib/services/redeem/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminRedeemBatch, RedeemBatch} from '@/lib/services/redeem';
 import {formatDateTime} from '@/lib/utils';
@@ -32,7 +32,7 @@ export function BatchesPanel({options}: { options: BatchOptions }) {
 
   const {data, loading, current, setCurrent, keywordInput, setKeywordInput, keyword, handleSearch, reload} = useAdminList(
       async ({current, keyword}) => {
-        const res = await services.redeemAdmin.listBatches({
+        const res = await RedeemAdminService.listBatches({
           current,
           size: PAGE_SIZE,
           keyword: keyword || undefined,
@@ -47,7 +47,7 @@ export function BatchesPanel({options}: { options: BatchOptions }) {
   // 启用和停用也走修改接口, 需提交全部字段
   const toggleEnabled = async (batch: AdminRedeemBatch) => {
     try {
-      await services.redeemAdmin.updateBatch(batch.id, {...toRequest(batch), is_enabled: !batch.is_enabled});
+      await RedeemAdminService.updateBatch(batch.id, {...toRequest(batch), is_enabled: !batch.is_enabled});
       toast.success(batch.is_enabled ? `已停用 ${batch.name}` : `已启用 ${batch.name}`);
       await reload();
     } catch (err) {
@@ -57,7 +57,7 @@ export function BatchesPanel({options}: { options: BatchOptions }) {
 
   const handleDelete = async () => {
     if (!deleting) return;
-    await services.redeemAdmin.deleteBatch(deleting.id);
+    await RedeemAdminService.deleteBatch(deleting.id);
     toast.success(`已删除 ${deleting.name}`);
     await reload();
   };

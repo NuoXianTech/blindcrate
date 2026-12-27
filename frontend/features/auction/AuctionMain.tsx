@@ -13,10 +13,10 @@ import {useScan} from '@/hooks/use-scan';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
 import {ROUTES} from '@/lib/access';
 import {currentLot} from '@/lib/auction';
-import services from '@/lib/services';
-import {AUCTION_MESSAGES, type AuctionView} from '@/lib/services/auction';
+import {WalletService} from '@/lib/services/wallet';
+import {AuctionService, AUCTION_MESSAGES, type AuctionView} from '@/lib/services/auction';
 import {ApiError, toErrorMessage} from '@/lib/services/core';
-import {MATCH_MESSAGES, MATCH_STATUS, type MatchView} from '@/lib/services/match';
+import {MatchService, MATCH_MESSAGES, MATCH_STATUS, type MatchView} from '@/lib/services/match';
 import {formatAmount} from '@/lib/utils';
 import {AuctionHeader} from './AuctionHeader';
 import {BidHistory} from './BidHistory';
@@ -52,7 +52,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
   const load = useCallback(async () => {
     if (!user) return;
     try {
-      const [auction, matchView] = await Promise.all([services.auction.getAuction(matchId), services.match.getMatch(matchId)]);
+      const [auction, matchView] = await Promise.all([AuctionService.getAuction(matchId), MatchService.getMatch(matchId)]);
       setView((prev) => newer(prev, auction));
       setMatch((prev) => newer(prev, matchView));
     } catch (err) {
@@ -72,7 +72,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
   const currency = view?.venue.bid_currency;
   useEffect(() => {
     if (!user || !currency) return;
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((data) => setDecimals(data.balances.find((b) => b.currency === currency)?.decimals ?? 0))
         .catch(() => {
           // 只影响金额的小数位, 失败时按整数展示

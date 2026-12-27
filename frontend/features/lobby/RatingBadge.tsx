@@ -4,8 +4,7 @@ import {useEffect, useState} from 'react';
 import {Trophy} from 'lucide-react';
 import {useAuth} from '@/features/auth';
 import {TierName} from '@/features/ranked';
-import services from '@/lib/services';
-import type {RatingView} from '@/lib/services/ranked';
+import {RankedService, type RatingView} from '@/lib/services/ranked';
 
 /**
  * 大厅标题旁自己在当前赛季的段位和段位分, 悬停显示离下一个段位还差多少分、最高分和本赛季的排位局数
@@ -16,7 +15,7 @@ export function RatingBadge() {
 
   useEffect(() => {
     if (!user) return;
-    services.ranked.getRating()
+    RankedService.getRating()
         .then(setData)
         .catch(() => {
           // 只是提示信息, 失败时不显示

@@ -10,10 +10,9 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
 import {RewardResultDialog} from '@/features/reward';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
-import type {ClaimCodexSetResult, CodexData, CodexEntry, CodexSet} from '@/lib/services/codex';
+import {CodexService, type ClaimCodexSetResult, type CodexData, type CodexEntry, type CodexSet} from '@/lib/services/codex';
 import {toErrorMessage} from '@/lib/services/core';
-import type {BalanceItem} from '@/lib/services/wallet';
+import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {CodexEntryDialog} from './CodexEntryDialog';
 import {CodexGrid} from './CodexGrid';
 import {CodexSetCard} from './CodexSetCard';
@@ -39,7 +38,7 @@ export function CodexMain() {
   const load = useCallback(async () => {
     if (!user) return;
     try {
-      const next = await services.codex.getCodex();
+      const next = await CodexService.getCodex();
       setData(next);
       // 只在第一次加载时自动选择, 之后刷新不切换页签
       setTab((prev) => prev || (next.claimable > 0 ? 'sets' : 'items'));
@@ -55,7 +54,7 @@ export function CodexMain() {
 
   useEffect(() => {
     if (!user) return;
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((res) => setCurrencies(res.balances))
         .catch(() => {
           // 只影响售价的货币名称, 失败时显示货币代码
@@ -65,7 +64,7 @@ export function CodexMain() {
   const claim = (set: CodexSet) => submit(async () => {
     setClaiming(set.code);
     try {
-      setResult(await services.codex.claimSet(set.code));
+      setResult(await CodexService.claimSet(set.code));
     } finally {
       setClaiming(null);
       void load();
@@ -75,7 +74,7 @@ export function CodexMain() {
   const claimAll = submit(async () => {
     setClaimingAll(true);
     try {
-      const res = await services.codex.claimAllSets();
+      const res = await CodexService.claimAllSets();
       toast.success(`已领取 ${res.claimed_count} 个收集组奖励`);
       setResult({received: res.received});
     } finally {

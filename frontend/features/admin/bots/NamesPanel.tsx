@@ -10,7 +10,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {BotAdminService} from '@/lib/services/bot/admin';
 import type {BotName} from '@/lib/services/bot';
 import {toErrorMessage} from '@/lib/services/core';
 import {formatDateTime} from '@/lib/utils';
@@ -29,7 +29,7 @@ export function NamesPanel() {
   const [deleting, setDeleting] = useState<BotName | null>(null);
 
   const {data, loading, current, setCurrent, keywordInput, setKeywordInput, keyword, handleSearch, reload} = useAdminList(
-      ({current, keyword}) => services.botAdmin.listNames({
+      ({current, keyword}) => BotAdminService.listNames({
         current,
         size: PAGE_SIZE,
         keyword: keyword || undefined,
@@ -40,7 +40,7 @@ export function NamesPanel() {
 
   const toggleEnabled = async (name: BotName) => {
     try {
-      await services.botAdmin.updateName(name.id, {name: name.name, is_enabled: !name.is_enabled});
+      await BotAdminService.updateName(name.id, {name: name.name, is_enabled: !name.is_enabled});
       toast.success(name.is_enabled ? `已停用 ${name.name}` : `已启用 ${name.name}`);
       await reload();
     } catch (err) {
@@ -50,7 +50,7 @@ export function NamesPanel() {
 
   const handleDelete = async () => {
     if (!deleting) return;
-    await services.botAdmin.deleteName(deleting.id);
+    await BotAdminService.deleteName(deleting.id);
     toast.success(`已删除 ${deleting.name}`);
     await reload();
   };

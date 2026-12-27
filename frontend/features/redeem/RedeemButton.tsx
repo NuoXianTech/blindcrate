@@ -11,8 +11,7 @@ import {SubmitButton} from '@/components/form';
 import {RewardResultDialog} from '@/features/reward';
 import {useSubmit} from '@/hooks/use-submit';
 import {ROUTES} from '@/lib/access';
-import services from '@/lib/services';
-import type {RedeemResult} from '@/lib/services/redeem';
+import {RedeemService, type RedeemResult} from '@/lib/services/redeem';
 
 interface RedeemValues {
   code: string;
@@ -71,7 +70,7 @@ function RedeemForm({onClose, onRedeemed}: { onClose: () => void; onRedeemed: (r
 
   // 兑换码是否有效由后端判断, 失败的原因以提示框展示
   const handleSubmit = form.handleSubmit(({code}) => submit(async () => {
-    const redeemed = await services.redeem.redeem(code.trim());
+    const redeemed = await RedeemService.redeem(code.trim());
     onClose();
     onRedeemed(redeemed);
   })());

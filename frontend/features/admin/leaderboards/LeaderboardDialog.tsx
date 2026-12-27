@@ -12,7 +12,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {SubmitButton} from '@/components/form';
 import type {ScopeOption} from '@/features/admin/editors';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {LeaderboardAdminService} from '@/lib/services/leaderboard/admin';
 import {
   LEADERBOARD_PERIOD,
   METRIC_RATING,
@@ -108,10 +108,10 @@ function LeaderboardForm({board, metrics, scopes, onClose, onSaved}: Omit<Leader
     check(!body.metric ? '请选择指标' : null);
     check(!body.scope ? '请填写统计范围' : null);
     if (board) {
-      await services.leaderboardAdmin.updateLeaderboard(board.id, body);
+      await LeaderboardAdminService.updateLeaderboard(board.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
-      await services.leaderboardAdmin.createLeaderboard(body);
+      await LeaderboardAdminService.createLeaderboard(body);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

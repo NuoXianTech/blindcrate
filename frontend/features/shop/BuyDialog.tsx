@@ -8,9 +8,8 @@ import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, Di
 import {useCaptchaDialog} from '@/features/captcha';
 import {QuantityStepper, SubmitButton} from '@/components/form';
 import {CancelledError, check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
 import {ApiError} from '@/lib/services/core';
-import type {CreateShopOrderRequest, ShopItem} from '@/lib/services/shop';
+import {ShopService, type CreateShopOrderRequest, type ShopItem} from '@/lib/services/shop';
 import {parseAmount} from '@/lib/utils';
 import {PriceText, RewardList} from '@/features/reward';
 import {scaleLines, toBundle, unavailableReason} from './constants';
@@ -96,7 +95,7 @@ function BuyForm({item, reading, readError, onClose, onRefresh}: Omit<BuyDialogP
     }
     const request = retryRequest ?? {code: item.code, quantity: quantity!, price: toBundle(item.price), idempotency_key: idempotencyKey};
     try {
-      const order = await services.shop.buy(request, token);
+      const order = await ShopService.buy(request, token);
       toast.success(`已购买 ${order.name} ×${order.quantity}`);
     } catch (err) {
       if (!(err instanceof ApiError) || err.status === undefined || err.status >= 500) setRetry((previous) => previous ?? {request, item});

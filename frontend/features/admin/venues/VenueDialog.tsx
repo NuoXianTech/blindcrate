@@ -10,7 +10,7 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {SubmitButton} from '@/components/form';
 import {useSite} from '@/features/site';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {VenueAdminService} from '@/lib/services/venue/admin';
 import type {BotPersona} from '@/lib/services/bot';
 import type {ConditionType} from '@/lib/services/condition';
 import type {AdminItem, ItemEffect} from '@/lib/services/item';
@@ -115,7 +115,7 @@ function VenueEditor({venue, options, onClose, onSaved}: Omit<VenueDialogProps, 
   const handleSimulate = simulate.submit(async () => {
     const body = toVenueRequest(form, currencies, types);
     setTab('simulation');
-    const result = await services.venueAdmin.simulateVenue(body);
+    const result = await VenueAdminService.simulateVenue(body);
     setSimulation(result.simulation);
     setDerived(result.auction);
     setStale(false);
@@ -124,10 +124,10 @@ function VenueEditor({venue, options, onClose, onSaved}: Omit<VenueDialogProps, 
   const handleSubmit = save.submit(async () => {
     const body = toVenueRequest(form, currencies, types);
     if (venue) {
-      await services.venueAdmin.updateVenue(venue.id, body);
+      await VenueAdminService.updateVenue(venue.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
-      await services.venueAdmin.createVenue(body);
+      await VenueAdminService.createVenue(body);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

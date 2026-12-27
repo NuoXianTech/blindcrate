@@ -11,8 +11,7 @@ import {ItemImage} from '@/features/item';
 import {RewardResultDialog} from '@/features/reward';
 import {CurrencyIcon} from '@/features/wallet';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
-import type {CheckinDay, CheckinResult, CheckinStatus} from '@/lib/services/checkin';
+import {CheckinService, type CheckinDay, type CheckinResult, type CheckinStatus} from '@/lib/services/checkin';
 import type {RewardLine} from '@/lib/services/reward';
 import {formatAmount} from '@/lib/utils';
 
@@ -92,7 +91,7 @@ export function CheckinCard({onCheckedIn}: {
 
   const load = useCallback(async () => {
     try {
-      setStatus(await services.checkin.getStatus());
+      setStatus(await CheckinService.getStatus());
       setFailed(false);
     } catch {
       // 只是大厅的附加信息, 失败时不显示卡片
@@ -123,7 +122,7 @@ export function CheckinCard({onCheckedIn}: {
     // 开启人机验证时先弹出验证, 没有完成就关闭弹窗则不签到
     const token = await captcha.verify();
     try {
-      setResult(await services.checkin.checkin(token));
+      setResult(await CheckinService.checkin(token));
       onCheckedIn?.();
     } finally {
       void load();
