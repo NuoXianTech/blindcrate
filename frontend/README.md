@@ -102,6 +102,7 @@ frontend/
 │   └── ...
 ├── hooks/                # 通用 Hooks
 ├── lib/                  # 工具库和配置
+│   ├── audio/            # 音频引擎
 │   ├── services/         # API 服务层
 │   └── utils.ts          # 通用工具函数
 ├── public/               # 静态资源
@@ -115,12 +116,14 @@ frontend/
 |------|------|------|
 | `app/` | Next.js 16 App Router 页面组件 | 使用文件系统路由 |
 | `features/` | 业务模块 | 组件、常量和专用 Hooks 放在同一模块 |
+| `features/audio/` | 音乐和音效 | 通过 `useAudio()` 获取播放器，`playMusic` 播放音乐，`play` 播放音效 |
 | `components/common/` | 通用组件 | 如分页、确认弹窗 |
 | `components/form/` | 表单组件 | 如图片上传、数量选择 |
 | `components/ui/` | Shadcn UI 基础组件 | 不直接修改，通过覆盖样式自定义 |
 | `components/layout/` | 布局相关组件 | 页面结构和导航组件 |
 | `components/icons/` | 自定义图标组件 | 命名导出，SVG 组件形式 |
 | `hooks/` | 通用 Hooks | 如倒计时、表单提交 |
+| `lib/audio/` | 音频引擎 | 音频文件放在 `public/audio/`，在 [registry.ts](lib/audio/registry.ts) 中注册 |
 | `lib/services/` | API 服务层 | 按业务领域划分服务 |
 
 ## 🧑‍💻 开发指南
