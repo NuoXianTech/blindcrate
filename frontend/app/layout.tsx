@@ -1,6 +1,7 @@
 import type {Metadata} from 'next';
 // eslint-disable-next-line camelcase
 import {Inter, JetBrains_Mono, Noto_Sans_SC} from 'next/font/google';
+import {AudioProvider} from '@/features/audio/AudioProvider';
 import {AuthProvider} from '@/features/auth';
 import {GameSettingsDialog} from '@/features/player-settings/GameSettingsDialog';
 import {PlayerSettingsProvider} from '@/features/player-settings/PlayerSettingsProvider';
@@ -56,7 +57,14 @@ export default async function RootLayout({children}: LayoutProps<'/'>) {
       <body className="flex min-h-full flex-col">
         <ThemeProvider>
           <SiteProvider settings={settings} qualities={qualities}>
-            <AuthProvider><PlayerSettingsProvider>{children}<GameSettingsDialog /></PlayerSettingsProvider></AuthProvider>
+            <AuthProvider>
+              <PlayerSettingsProvider>
+                <AudioProvider>
+                  {children}
+                  <GameSettingsDialog />
+                </AudioProvider>
+              </PlayerSettingsProvider>
+            </AuthProvider>
           </SiteProvider>
           <Toaster />
         </ThemeProvider>
