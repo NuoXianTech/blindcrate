@@ -32,6 +32,31 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
+	"github.com/NuoXianTech/blindcrate/internal/apps/checkin"
+	"github.com/NuoXianTech/blindcrate/internal/apps/codex"
+	"github.com/NuoXianTech/blindcrate/internal/apps/effect"
+	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
+	"github.com/NuoXianTech/blindcrate/internal/apps/item"
+	"github.com/NuoXianTech/blindcrate/internal/apps/leaderboard"
+	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mission"
+	"github.com/NuoXianTech/blindcrate/internal/apps/pack"
+	"github.com/NuoXianTech/blindcrate/internal/apps/playersettings"
+	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
+	"github.com/NuoXianTech/blindcrate/internal/apps/redeem"
+	"github.com/NuoXianTech/blindcrate/internal/apps/season"
+	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/apps/shop"
+	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
+	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"gorm.io/gorm/schema"
 )
@@ -158,13 +183,67 @@ func parseIndexes(t *testing.T, sql string) map[string]string {
 	return indexes
 }
 
+var allModels = []any{
+	&auth.User{},
+	&auth.UserIdentity{},
+	&playersettings.Settings{},
+	&audit.Log{},
+	&wallet.Currency{},
+	&wallet.Balance{},
+	&wallet.Transaction{},
+	&settings.Setting{},
+	&item.Quality{},
+	&item.Item{},
+	&inventory.UserItem{},
+	&inventory.Transaction{},
+	&inventory.SellOrder{},
+	&inventory.SellOrderItem{},
+	&loot.Pool{},
+	&loot.Entry{},
+	&match.Match{},
+	&match.Player{},
+	&stats.Stat{},
+	&leaderboard.Board{},
+	&season.Season{},
+	&ranked.Rating{},
+	&ranked.Tier{},
+	&venue.Venue{},
+	&auction.Match{},
+	&auction.Lot{},
+	&auction.Player{},
+	&auction.Bid{},
+	&auction.DepotItem{},
+	&auction.Use{},
+	&auction.HostHint{},
+	&auction.HypeEvent{},
+	&auction.CarryPreference{},
+	&auction.SuspectReview{},
+	&shop.Item{},
+	&shop.Order{},
+	&upload.Upload{},
+	&pack.Import{},
+	&mailbox.Mail{},
+	&mailbox.Broadcast{},
+	&mission.Mission{},
+	&mission.ClaimRecord{},
+	&checkin.Day{},
+	&checkin.Record{},
+	&codex.Set{},
+	&codex.ClaimRecord{},
+	&bot.Name{},
+	&bot.Persona{},
+	&redeem.Batch{},
+	&redeem.Code{},
+	&redeem.Record{},
+	&effect.UseRecord{},
+}
+
 func TestModelsMatchInitMigration(t *testing.T) {
 	upRaw, err := migrationFS.ReadFile("migrations/000001_init.up.sql")
 	if err != nil {
 		t.Fatalf("read 000001 up failed: %v", err)
 	}
 	sqlTables, primaryKeys := parseCreateTableColumns(string(upRaw))
-	// 开发环境会执行 AutoMigrate, 防止模型标签重新创建已删除的索引。
 	indexes := parseIndexes(t, string(upRaw))
 
 	cache := &sync.Map{}
