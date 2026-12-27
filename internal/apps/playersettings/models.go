@@ -29,6 +29,12 @@ import "time"
 type Settings struct {
 	UserID             uint64     `gorm:"primaryKey;autoIncrement:false" json:"-"`
 	KeepOneCollectible bool       `gorm:"not null;default:false" json:"keep_one_collectible"`
+	AudioMuted         bool       `gorm:"not null;default:false" json:"audio_muted"`
+	MasterVolume       int        `gorm:"type:smallint;not null;default:70" json:"master_volume"`
+	MusicVolume        int        `gorm:"type:smallint;not null;default:40" json:"music_volume"`
+	SFXVolume          int        `gorm:"type:smallint;not null;default:80" json:"sfx_volume"`
+	UIVolume           int        `gorm:"type:smallint;not null;default:60" json:"ui_volume"`
+	PauseOnHidden      bool       `gorm:"not null;default:true" json:"pause_on_hidden"`
 	Version            int64      `gorm:"not null;default:0;check:chk_player_game_settings_version,version >= 0" json:"version"`
 	UpdatedAt          *time.Time `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
 }

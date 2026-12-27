@@ -11039,7 +11039,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置",
+                "description": "仅提交需要修改的字段, 音量为 0 到 100 的整数。修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置",
                 "consumes": [
                     "application/json"
                 ],
@@ -17277,8 +17277,26 @@ const docTemplate = `{
         "playersettings.Settings": {
             "type": "object",
             "properties": {
+                "audio_muted": {
+                    "type": "boolean"
+                },
                 "keep_one_collectible": {
                     "type": "boolean"
+                },
+                "master_volume": {
+                    "type": "integer"
+                },
+                "music_volume": {
+                    "type": "integer"
+                },
+                "pause_on_hidden": {
+                    "type": "boolean"
+                },
+                "sfx_volume": {
+                    "type": "integer"
+                },
+                "ui_volume": {
+                    "type": "integer"
                 },
                 "updated_at": {
                     "type": "string"
@@ -17291,12 +17309,37 @@ const docTemplate = `{
         "playersettings.UpdateRequest": {
             "type": "object",
             "required": [
-                "keep_one_collectible",
                 "version"
             ],
             "properties": {
+                "audio_muted": {
+                    "type": "boolean"
+                },
                 "keep_one_collectible": {
                     "type": "boolean"
+                },
+                "master_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "music_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "pause_on_hidden": {
+                    "type": "boolean"
+                },
+                "sfx_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "ui_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
                 },
                 "version": {
                     "type": "integer",
