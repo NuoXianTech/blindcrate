@@ -24,6 +24,22 @@ CREATE INDEX IF NOT EXISTS idx_users_avatar_url_rev ON users (REVERSE(avatar_url
 CREATE INDEX IF NOT EXISTS idx_users_username_lower_pattern ON users (LOWER(username) text_pattern_ops);
 CREATE INDEX IF NOT EXISTS idx_users_email_lower_pattern ON users (LOWER(email) text_pattern_ops) WHERE email <> '';
 
+-- 玩家签发的智能体访问令牌，明文仅在创建时返回
+CREATE TABLE IF NOT EXISTS agent_tokens
+(
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT      NOT NULL,
+    name         VARCHAR(48) NOT NULL,
+    token_hash   BYTEA       NOT NULL,
+    device       CHAR(32)    NOT NULL,
+    ranked       BOOLEAN     NOT NULL DEFAULT FALSE,
+    expires_at   TIMESTAMPTZ NOT NULL,
+    last_used_at TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_agent_tokens_hash ON agent_tokens (token_hash);
+CREATE INDEX IF NOT EXISTS idx_agent_tokens_user ON agent_tokens (user_id);
+
 -- 玩家自己的游戏设置, 未保存过的账号使用默认值; version 用于避免多设备覆盖
 CREATE TABLE IF NOT EXISTS player_game_settings
 (

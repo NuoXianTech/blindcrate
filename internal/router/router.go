@@ -30,6 +30,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/docs"
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent/agentapi"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction/auctionadmin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit/auditadmin"
@@ -197,6 +198,9 @@ func publicRoutes(r *gin.RouterGroup) {
 func userRoutes(r *gin.RouterGroup) {
 	r.GET("/settings/captcha/:scene", captcha.GetStatus)
 	r.GET("/player-settings", playersettings.GetSettings)
+	r.GET("/agent-tokens", agentapi.List)
+	r.POST("/agent-tokens", ratelimit.ByUser("agent:create", ratelimit.PerHour(20)), agentapi.Create)
+	r.DELETE("/agent-tokens/:id", agentapi.Revoke)
 	r.PATCH("/player-settings", ratelimit.ByUser("player_settings:update", ratelimit.PerMinute(60)), playersettings.UpdateSettings)
 	// Auth
 	r.GET("/auth/user-info", auth.UserInfo)

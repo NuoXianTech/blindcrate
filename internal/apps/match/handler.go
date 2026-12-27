@@ -48,8 +48,8 @@ type JoinMatchmakingRequest struct {
 	Mode string `json:"mode" binding:"required,max=32"`
 }
 
-// deviceOf 读取设备标识, 没有或格式不对时生成一个写入 cookie; 同一浏览器中登录的账号共用, 用于防串通
-func deviceOf(c *gin.Context) string {
+// DeviceOf 读取设备标识, 没有或格式不对时生成一个写入 cookie; 同一浏览器中登录的账号共用, 用于防串通
+func DeviceOf(c *gin.Context) string {
 	if device, err := c.Cookie(deviceCookieName); err == nil && devicePattern.MatchString(device) {
 		return device
 	}
@@ -92,7 +92,7 @@ func JoinMatchmaking(c *gin.Context) {
 		return
 	}
 	user := auth.CurrentUser(c)
-	status, err := Join(ctx, user.ID, req.Mode, Origin{IP: c.ClientIP(), Device: deviceOf(c)})
+	status, err := Join(ctx, user.ID, req.Mode, Origin{IP: c.ClientIP(), Device: DeviceOf(c)})
 	if err != nil {
 		reply.Fail(c, err, "[JoinMatchmaking] join failed")
 		return

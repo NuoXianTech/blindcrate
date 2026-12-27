@@ -1,4 +1,52 @@
 definitions:
+  agent.Token:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: integer
+      last_used_at:
+        type: string
+      name:
+        type: string
+      ranked:
+        type: boolean
+    type: object
+  agentapi.Access:
+    properties:
+      settings:
+        $ref: '#/definitions/settings.AgentSettings'
+      tokens:
+        items:
+          $ref: '#/definitions/agent.Token'
+        type: array
+    type: object
+  agentapi.CreateRequest:
+    properties:
+      days:
+        enum:
+        - 1
+        - 7
+        - 30
+        - 90
+        type: integer
+      name:
+        maxLength: 48
+        type: string
+      ranked:
+        type: boolean
+    required:
+    - name
+    type: object
+  agentapi.Created:
+    properties:
+      key:
+        type: string
+      token:
+        $ref: '#/definitions/agent.Token'
+    type: object
   auction.AdminView:
     properties:
       host:
@@ -4067,6 +4115,28 @@ definitions:
     - ends_at
     - name
     - starts_at
+    type: object
+  settings.AgentSettings:
+    properties:
+      ai:
+        type: boolean
+      daily_limit:
+        maximum: 10000
+        minimum: 1
+        type: integer
+      enabled:
+        type: boolean
+      pve:
+        type: boolean
+      ranked:
+        type: boolean
+      round_seconds:
+        maximum: 120
+        minimum: 5
+        type: integer
+      venues:
+        maxLength: 2048
+        type: string
     type: object
   settings.Category:
     properties:
@@ -10759,6 +10829,64 @@ paths:
       summary: 获取全部用户的余额流水
       tags:
       - admin
+  /api/v1/agent-tokens:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/agentapi.Access'
+              type: object
+      summary: 查看智能体接入设置和自己的有效密钥
+      tags:
+      - agent
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 密钥
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/agentapi.CreateRequest'
+      - description: 匹配或排位验证
+        in: header
+        name: X-Captcha-Token
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/agentapi.Created'
+              type: object
+      summary: 创建智能体密钥，明文只返回一次
+      tags:
+      - agent
+  /api/v1/agent-tokens/{id}:
+    delete:
+      parameters:
+      - description: 密钥编号
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 撤销自己的智能体密钥
+      tags:
+      - agent
   /api/v1/auctions/{match_id}:
     get:
       description: 进行中时只公开货仓大小、已经扫出的轮廓和自己的出价、反馈与情报, 结算后公开全部藏品、每个座位的出价和用过的道具; 断线重连后用它恢复,
