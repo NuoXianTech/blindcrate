@@ -7,7 +7,7 @@ import {Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigg
 import {Skeleton} from '@/components/ui/skeleton';
 import {useAuth} from '@/features/auth';
 import {CurrencyIcon} from '@/features/wallet';
-import {MODES, type ModeKind} from '@/lib/auction';
+import {MODES, type ModeKind} from '@/features/auction/mode';
 import {toErrorMessage} from '@/lib/services/core';
 import {StatsService, PROFIT_METRIC_PREFIX, STATS_METRIC, STATS_SCOPE_ALL, type UserStats} from '@/lib/services/stats';
 import {VenueService, type Venue} from '@/lib/services/venue';

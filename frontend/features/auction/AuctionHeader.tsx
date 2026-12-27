@@ -6,7 +6,7 @@ import {cn} from 'cn';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {ROUTES} from '@/lib/access';
-import {modeLabel} from '@/lib/auction';
+import {modeLabel} from '@/features/auction/mode';
 import {AUCTION_PHASE, type AuctionView} from '@/lib/services/auction';
 import {MATCH_STATUS} from '@/lib/services/match';
 

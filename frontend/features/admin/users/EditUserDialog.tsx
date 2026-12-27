@@ -12,7 +12,8 @@ import {UserAvatar} from '@/features/user';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {AuthAdminService} from '@/lib/services/auth/admin';
 import type {AdminUser, UpdateUserRequest} from '@/lib/services/auth';
-import {checkImageURL, checkNickname} from '@/lib/validation';
+import {checkImageURL} from '@/lib/image-url';
+import {checkNickname} from '@/features/auth/validation';
 
 /**
  * 用户对话框的Props接口

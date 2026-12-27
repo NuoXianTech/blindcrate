@@ -18,7 +18,7 @@ import {AuthService} from '@/lib/services/auth';
 import {WalletService} from '@/lib/services/wallet';
 import {ROUTES, loginHref, safeRedirect} from '@/lib/access';
 import {formatAmount} from '@/lib/utils';
-import {checkEmail, checkPassword, checkPasswordConfirm, checkUsername} from '@/lib/validation';
+import {checkEmail, checkPassword, checkPasswordConfirm, checkUsername} from '@/features/auth/validation';
 import {useAuth} from './AuthProvider';
 
 type Mode = 'login' | 'register';

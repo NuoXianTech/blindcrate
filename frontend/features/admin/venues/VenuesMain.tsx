@@ -14,8 +14,8 @@ import {
   type StatusFilter,
 } from '@/features/admin/constants';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {BotAdminService} from '@/lib/services/bot/admin';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {ItemAdminService} from '@/lib/services/item/admin';

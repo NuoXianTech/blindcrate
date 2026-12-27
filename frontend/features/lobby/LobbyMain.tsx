@@ -12,7 +12,7 @@ import {MissionsBadge} from '@/features/missions';
 import {useLockNavigation} from '@/hooks/use-navigation-lock';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
 import {matchHref} from '@/lib/access';
-import {modeCode, parseMode, type ModeKind} from '@/lib/auction';
+import {modeCode, parseMode, type ModeKind} from '@/features/auction/mode';
 import {useCaptchaDialog} from '@/features/captcha';
 import {CancelledError} from '@/hooks/use-submit';
 import {AuctionService} from '@/lib/services/auction';
@@ -29,7 +29,7 @@ import {
   type QueueUpdatedMessage,
 } from '@/lib/services/match';
 import {VenueService, type Venue} from '@/lib/services/venue';
-import {isDismissed} from './CurrentMatchBanner';
+import {isDismissed} from './rejoin';
 import {MatchmakingBar} from './MatchmakingBar';
 import {RatingBadge} from './RatingBadge';
 import {SeasonBadge} from './SeasonBadge';

@@ -10,7 +10,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {ADMIN_PAGE_SIZE} from '@/features/admin/constants';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {AuthAdminService} from '@/lib/services/auth/admin';
 import type {AdminUser} from '@/lib/services/auth';
 import {toErrorMessage} from '@/lib/services/core';

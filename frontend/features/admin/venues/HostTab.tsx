@@ -4,7 +4,7 @@ import {cn} from 'cn';
 import {Label} from '@/components/ui/label';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {useQualities} from '@/features/site';
-import {HOST_PERSONAS} from '@/lib/auction';
+import {HOST_PERSONAS} from '@/features/auction/host';
 import {FieldGroup, InputField, SwitchField} from './Fields';
 import type {FormTabProps} from './form';
 

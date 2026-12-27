@@ -3,7 +3,7 @@ import {cn} from 'cn';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {CurrencyIcon} from '@/features/wallet';
-import {MODES, type ModeKind} from '@/lib/auction';
+import {MODES, type ModeKind} from '@/features/auction/mode';
 import type {ProfitCap, Venue, ValueRange} from '@/lib/services/venue';
 import {formatAmount} from '@/lib/utils';
 import {CarryPicker} from './CarryPicker';

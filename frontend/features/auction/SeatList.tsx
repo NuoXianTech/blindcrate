@@ -2,7 +2,7 @@ import {Crown} from 'lucide-react';
 import {cn} from 'cn';
 import {Badge} from '@/components/ui/badge';
 import {UserAvatar} from '@/features/user';
-import {seatSpent} from '@/lib/auction';
+import {seatSpent} from '@/features/auction/lot';
 import type {AuctionView, LotView} from '@/lib/services/auction';
 import type {MatchPlayer} from '@/lib/services/match';
 import {formatAmount} from '@/lib/utils';

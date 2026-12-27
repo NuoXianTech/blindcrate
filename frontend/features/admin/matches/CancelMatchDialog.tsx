@@ -6,7 +6,7 @@ import {ConfirmDialog} from '@/components/common';
 import {Label} from '@/components/ui/label';
 import {Textarea} from '@/components/ui/textarea';
 import {check} from '@/hooks/use-submit';
-import {modeLabel} from '@/lib/auction';
+import {modeLabel} from '@/features/auction/mode';
 import {MatchAdminService} from '@/lib/services/match/admin';
 import type {AdminMatch} from '@/lib/services/match';
 

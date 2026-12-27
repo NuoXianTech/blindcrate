@@ -8,7 +8,7 @@ import {Button} from '@/components/ui/button';
 import {useAuth} from '@/features/auth';
 import {ConfirmDialog, Pagination} from '@/components/common';
 import {RewardResultDialog} from '@/features/reward';
-import {afterJitter, refreshMailCounts, useMailCounts} from '@/hooks/use-mail-counts';
+import {afterJitter, refreshMailCounts, useMailCounts} from '@/features/mailbox/hooks/use-mail-counts';
 import {useSubmit} from '@/hooks/use-submit';
 import {useWsEvent} from '@/hooks/use-ws';
 import {ApiError, toErrorMessage} from '@/lib/services/core';

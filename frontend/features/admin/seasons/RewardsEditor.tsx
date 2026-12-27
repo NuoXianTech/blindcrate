@@ -8,7 +8,7 @@ import {TierName} from '@/features/ranked';
 import type {AdminItem} from '@/lib/services/item';
 import type {Tier} from '@/lib/services/ranked';
 import type {Currency} from '@/lib/services/wallet';
-import {tierOf} from '@/lib/ranked';
+import {tierOf} from '@/features/ranked/tiers';
 import {parseAmount} from '@/lib/utils';
 import {MAX_REWARD_LINES, MAX_REWARDS} from './constants';
 import {newRewardDraft, type RewardDraft} from './rewards';

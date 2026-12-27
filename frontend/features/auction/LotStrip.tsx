@@ -1,6 +1,6 @@
 import {cn} from 'cn';
-import type {Scan} from '@/hooks/use-scan';
-import {OUTCOMES} from '@/lib/auction';
+import type {Scan} from '@/features/auction/hooks/use-scan';
+import {OUTCOMES} from '@/features/auction/constants';
 import {AUCTION_OUTCOME, type AuctionPublicView} from '@/lib/services/auction';
 import type {MatchPlayer} from '@/lib/services/match';
 import {formatAmount} from '@/lib/utils';

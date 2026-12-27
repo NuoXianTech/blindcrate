@@ -14,7 +14,7 @@ import {
   type StatusFilter,
 } from '@/features/admin/constants';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {LootAdminService} from '@/lib/services/loot/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {LootPoolListItem} from '@/lib/services/loot';

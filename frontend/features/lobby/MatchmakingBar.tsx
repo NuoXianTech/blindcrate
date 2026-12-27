@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {LoaderCircle, Swords, Users} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {matchHref} from '@/lib/access';
-import {modeLabel} from '@/lib/auction';
+import {modeLabel} from '@/features/auction/mode';
 import type {MatchmakingStatus} from '@/lib/services/match';
 
 /** 排队时长, 如 0:07 */

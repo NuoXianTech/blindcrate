@@ -13,7 +13,8 @@ import {useSite} from '@/features/site';
 import {ImageUploadField, SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {AuthService, type UserInfo} from '@/lib/services/auth';
-import {checkEmail, checkImageURL, checkNickname, checkPassword, checkPasswordConfirm} from '@/lib/validation';
+import {checkEmail, checkNickname, checkPassword, checkPasswordConfirm} from '@/features/auth/validation';
+import {checkImageURL} from '@/lib/image-url';
 import {UserAvatar} from './UserAvatar';
 
 /** 发送验证码的冷却秒数, 与后端一致 */

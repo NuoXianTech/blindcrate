@@ -8,8 +8,9 @@ import {ItemImage} from '@/features/item';
 import {CollectibleInspectModal, resolveInspectPreset, shouldAutoInspect, type InspectableCollectible} from '@/features/inspect';
 import {CurrencyIcon} from '@/features/wallet';
 import {useQualities} from '@/features/site';
-import type {Scan} from '@/hooks/use-scan';
-import {cellKey, formatRate} from '@/lib/auction';
+import type {Scan} from '@/features/auction/hooks/use-scan';
+import {cellKey} from '@/features/auction/scan';
+import {formatRate} from '@/features/auction/format';
 import {AUCTION_PHASE, HOST_HINT, type AuctionAdminView, type AuctionPublicView, type AuctionView, type LotView, type PieceIntel} from '@/lib/services/auction';
 import {formatAmount} from '@/lib/utils';
 

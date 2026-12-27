@@ -12,7 +12,7 @@ import {check, useSubmit} from '@/hooks/use-submit';
 import {PackAdminService} from '@/lib/services/pack/admin';
 import type {PackSection} from '@/lib/services/pack';
 import {MAX_NAME_LENGTH, formatSize} from './constants';
-import {usePackSections} from './use-pack-sections';
+import {usePackSections} from './hooks/use-pack-sections';
 
 /**
  * 导出配置包: 填写名称和作者, 选择配置种类后下载 zip

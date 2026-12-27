@@ -15,8 +15,8 @@ import {
 } from '@/features/admin/constants';
 import {scopeOptions} from '@/features/admin/editors';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {MissionAdminService} from '@/lib/services/mission/admin';
 import {VenueAdminService} from '@/lib/services/venue/admin';

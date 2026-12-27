@@ -15,8 +15,8 @@ import {
 } from '@/features/admin/constants';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useQualities} from '@/features/site';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {ItemAdminService} from '@/lib/services/item/admin';
 import {WalletAdminService} from '@/lib/services/wallet/admin';
 import {toErrorMessage} from '@/lib/services/core';

@@ -8,7 +8,7 @@ import {toast} from 'sonner';
 import {FloatingDock, type DockEntry} from '@/components/ui/floating-dock';
 import {useAuth} from '@/features/auth';
 import {ProfileDialog, UserAvatar} from '@/features/user';
-import {useMailCounts, useMailCountsSync} from '@/hooks/use-mail-counts';
+import {useMailCounts, useMailCountsSync} from '@/features/mailbox/hooks/use-mail-counts';
 import {useNavigationLocked} from '@/hooks/use-navigation-lock';
 import {usePlayerSettings} from '@/features/player-settings/PlayerSettingsProvider';
 import {ROUTES} from '@/lib/access';

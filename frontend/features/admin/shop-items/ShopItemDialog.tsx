@@ -26,7 +26,7 @@ import type {AdminItem} from '@/lib/services/item';
 import type {AdminShopItem, ShopItemRequest} from '@/lib/services/shop';
 import type {Currency} from '@/lib/services/wallet';
 import {fromLocalInput, parseAmount, toLocalInput} from '@/lib/utils';
-import {checkImageURL} from '@/lib/validation';
+import {checkImageURL} from '@/lib/image-url';
 import {CODE_PATTERN, MAX_BUNDLE_LINES, MAX_LIMIT, MAX_REQUIREMENTS, MAX_TAB_LENGTH} from './constants';
 
 /** 编辑商品用到的物品、货币、条件类型和已有页签 */

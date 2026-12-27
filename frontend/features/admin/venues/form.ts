@@ -15,7 +15,7 @@ import type {ConditionType} from '@/lib/services/condition';
 import type {BotWeight, VenueRequest, DepotRule} from '@/lib/services/venue';
 import type {Currency} from '@/lib/services/wallet';
 import {amountInput, parseAmount} from '@/lib/utils';
-import {checkImageURL} from '@/lib/validation';
+import {checkImageURL} from '@/lib/image-url';
 import {
   CODE_PATTERN,
   MAX_ALLOWED_ITEMS,
