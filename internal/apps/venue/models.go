@@ -84,7 +84,7 @@ func (v *Venue) ExactCode(tx *gorm.DB, code string) error {
 // ModeEnabled 地图启用且开放了这个模式
 func (v *Venue) ModeEnabled(mode string) bool {
 	switch mode {
-	case ModePve:
+	case ModePve, ModeAI:
 		return v.IsEnabled && v.PveEnabled
 	case ModeRanked:
 		return v.IsEnabled && v.RankedEnabled

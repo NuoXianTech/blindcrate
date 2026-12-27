@@ -49,6 +49,7 @@ var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,24}$`)
 // modeNames 模式的展示名称
 var modeNames = map[string]string{
 	ModePve:    "人机",
+	ModeAI:     "AI",
 	ModeRanked: "排位",
 }
 

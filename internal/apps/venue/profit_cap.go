@@ -45,6 +45,19 @@ func (c ProfitCap) Reached() bool {
 	return c.Profit >= c.Limit
 }
 
+// PracticeOnly 地图只能练习，或任一每日收益上限已达到。
+func PracticeOnly(only bool, caps []ProfitCap) bool {
+	if only {
+		return true
+	}
+	for _, cap := range caps {
+		if cap.Reached() {
+			return true
+		}
+	}
+	return false
+}
+
 // PveProfitCaps 用户在 at 当天的人机每日收益上限: 全局的上限和这张地图的上限, 按地图的出价货币计算; 为 0 的上限不限制, 不返回
 func PveProfitCaps(tx *gorm.DB, userID uint64, v *Venue, at time.Time) ([]ProfitCap, error) {
 	batch, err := pveProfitCapsBatch(tx, userID, []Venue{*v}, at)

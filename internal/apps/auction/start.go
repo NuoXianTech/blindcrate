@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
@@ -61,6 +62,13 @@ func (vm *venueMode) Start(tx *gorm.DB, m *match.Match, players []match.Player) 
 			TierNames:   map[string]string{},
 		},
 		Lot: 1,
+	}
+	if vm.kind != venue.ModeRanked && slices.ContainsFunc(players, func(p match.Player) bool { return p.AgentTokenID != 0 }) {
+		cfg, err := settings.Agent.Load(tx)
+		if err != nil {
+			return nil, err
+		}
+		a.Venue.Auction.RoundSeconds = max(a.Venue.Auction.RoundSeconds, cfg.RoundSeconds)
 	}
 	for _, t := range v.Lots.Tiers {
 		a.Venue.TierNames[t.Code] = t.Name
@@ -121,7 +129,7 @@ func (vm *venueMode) Start(tx *gorm.DB, m *match.Match, players []match.Player) 
 	}
 
 	match.AfterCommit(tx, func(ctx context.Context) { pushViews(ctx, m.ID) })
-	rule := lots[0].Rule(&v.Auction)
+	rule := lots[0].Rule(&a.Venue.Auction)
 	return biddingPhase(&rule, 1), nil
 }
 
@@ -130,7 +138,7 @@ func (vm *venueMode) Start(tx *gorm.DB, m *match.Match, players []match.Player) 
 func (vm *venueMode) newLots(tx *gorm.DB, matchID uint64) ([]Lot, []DepotItem, error) {
 	v := vm.venue
 	valueFactor := int32(venue.BasisPoints)
-	if vm.kind == venue.ModePve {
+	if economyMode(vm.kind) == venue.ModePve {
 		valueFactor = v.Pve.ValueFactor
 	}
 	lineup, err := venue.NewLineup(tx, v)

@@ -42,6 +42,11 @@ func queueKeys(modeCode string) []string {
 var joinScript = redis.NewScript(`
 local current = redis.call('HGET', KEYS[2], ARGV[1])
 if current then
+	local previous = cjson.decode(redis.call('HGET', KEYS[3], ARGV[1]) or '{}').agent
+	local nextTicket = cjson.decode(ARGV[4]).agent
+	if (previous or nextTicket) and (not previous or not nextTicket or previous.token_id ~= nextTicket.token_id or previous.request_id ~= nextTicket.request_id) then
+		return {2, current}
+	end
 	if current ~= ARGV[2] then
 		return {2, current}
 	end
@@ -50,6 +55,7 @@ if current then
 end
 redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
 redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
+if ARGV[5] then redis.call('ZADD',KEYS[5],ARGV[5],ARGV[1]) end
 redis.call('SADD', KEYS[4], ARGV[2])
 if ARGV[4] == '' then
 	redis.call('HDEL', KEYS[3], ARGV[1])
@@ -65,6 +71,7 @@ return {0, ARGV[3]}
 // ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 可选的匹配版本。
 var leaveScript = redis.NewScript(`
 if redis.call('HGET', KEYS[2], ARGV[1]) == ARGV[2] then
+	if ARGV[4] and redis.call('HGET', KEYS[3], ARGV[1]) ~= ARGV[4] then return 0 end
 	if ARGV[3] then
 		local raw = redis.call('HGET', KEYS[3], ARGV[1])
 		local origin = raw and cjson.decode(raw) or {}

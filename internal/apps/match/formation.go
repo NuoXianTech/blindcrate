@@ -133,6 +133,9 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 			// 每个人在自己的保存点中准入, 被拒绝时只撤销该玩家的写入和登记的回调
 			registered := hooks.len()
 			err := tx.Transaction(func(tx *gorm.DB) error {
+				if err := checkAgentEntry(tx, mode.Code(), user); err != nil {
+					return err
+				}
 				return mode.Admit(tx, m, user.UserID)
 			})
 			var rejected *RejectedError
@@ -150,8 +153,7 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 			return errNotEnough
 		}
 
-		humans := queuedUserIDs(admitted)
-		players, err := seatPlayers(tx, m.ID, humans, mode)
+		players, err := seatPlayers(tx, m.ID, admitted, mode)
 		if err != nil {
 			return err
 		}
@@ -188,7 +190,7 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 }
 
 // seatPlayers 随机分配座位, 真人之外的座位由人机补齐, 昵称从昵称库中随机选取, 按座位号排序
-func seatPlayers(tx *gorm.DB, matchID uint64, humans []uint64, mode Mode) ([]Player, error) {
+func seatPlayers(tx *gorm.DB, matchID uint64, humans []queuedUser, mode Mode) ([]Player, error) {
 	count := mode.PlayerCount()
 	names, err := bot.PickNames(tx, count-len(humans))
 	if err != nil {
@@ -199,7 +201,11 @@ func seatPlayers(tx *gorm.DB, matchID uint64, humans []uint64, mode Mode) ([]Pla
 	for i := range count {
 		player := Player{MatchID: matchID, Seat: int16(seats[i] + 1)}
 		if i < len(humans) {
-			player.UserID = humans[i]
+			player.UserID = humans[i].UserID
+			if ticket := humans[i].Agent; ticket != nil {
+				player.AgentTokenID = ticket.TokenID
+				player.AgentRequest = ticket.RequestID
+			}
 		} else {
 			player.BotName = names[i-len(humans)]
 		}

@@ -34,6 +34,7 @@ import (
 // PlayerDetail 管理后台看到的座位, 附带真人的昵称和头像
 type PlayerDetail struct {
 	Player
+	IsAgent   bool   `json:"is_agent"`
 	IsBot     bool   `json:"is_bot"`
 	Nickname  string `json:"nickname"` // 真人的昵称, 未设置时为用户名; 人机为人机的昵称
 	AvatarURL string `json:"avatar_url"`
@@ -98,7 +99,7 @@ func loadProfiles(tx *gorm.DB, players []Player) (map[uint64]auth.User, error) {
 
 // newPlayerDetail 座位附带昵称和头像
 func newPlayerDetail(player Player, profiles map[uint64]auth.User) PlayerDetail {
-	detail := PlayerDetail{Player: player, IsBot: player.IsBot()}
+	detail := PlayerDetail{Player: player, IsAgent: player.AgentTokenID != 0, IsBot: player.IsBot()}
 	if detail.IsBot {
 		detail.Nickname = player.BotName
 		return detail
@@ -117,7 +118,8 @@ type PlayerView struct {
 	Seat      int16  `json:"seat"`
 	Nickname  string `json:"nickname"`
 	AvatarURL string `json:"avatar_url"`
-	Rank      int16  `json:"rank"`    // 结束时的名次, 0 表示没有名次
+	Rank      int16  `json:"rank"` // 结束时的名次, 0 表示没有名次
+	IsAgent   bool   `json:"is_agent"`
 	IsSelf    bool   `json:"is_self"` // 是否为当前用户
 }
 
@@ -158,6 +160,7 @@ func (d *MatchDetail) View(viewerID uint64) MatchView {
 			Nickname:  player.Nickname,
 			AvatarURL: player.AvatarURL,
 			Rank:      player.Rank,
+			IsAgent:   player.IsAgent,
 			IsSelf:    !player.IsBot && player.UserID == viewerID,
 		}
 	}

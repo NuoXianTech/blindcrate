@@ -16802,6 +16802,9 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "is_agent": {
+                    "type": "boolean"
+                },
                 "is_bot": {
                     "type": "boolean"
                 },
@@ -16831,6 +16834,9 @@ const docTemplate = `{
             "properties": {
                 "avatar_url": {
                     "type": "string"
+                },
+                "is_agent": {
+                    "type": "boolean"
                 },
                 "is_self": {
                     "description": "是否为当前用户",
