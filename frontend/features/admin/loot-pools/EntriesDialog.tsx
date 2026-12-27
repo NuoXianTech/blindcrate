@@ -14,7 +14,7 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {SubmitButton} from '@/components/form';
 import {ItemCombobox} from '@/features/item';
 import {CurrencyIcon} from '@/features/wallet';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {LootAdminService} from '@/lib/services/loot/admin';
 import {toErrorMessage} from '@/lib/services/core';

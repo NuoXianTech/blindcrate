@@ -10,7 +10,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {bundleText} from '@/features/admin/editors';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {RedeemAdminService} from '@/lib/services/redeem/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminRedeemBatch, RedeemBatch} from '@/lib/services/redeem';

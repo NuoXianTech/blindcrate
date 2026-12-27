@@ -9,7 +9,7 @@ import {Input} from '@/components/ui/input';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {bundleText} from '@/features/admin/editors';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {MailboxAdminService} from '@/lib/services/mailbox/admin';
 import type {MailBroadcast} from '@/lib/services/mailbox';
 import {formatDateTime} from '@/lib/utils';

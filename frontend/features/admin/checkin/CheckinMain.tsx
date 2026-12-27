@@ -9,7 +9,7 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {BundleEditor, fromBundleDrafts, toBundleDrafts, type BundleDraft} from '@/features/admin/editors';
 import {useAuth} from '@/features/auth';
 import {SubmitButton} from '@/components/form';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {CheckinAdminService} from '@/lib/services/checkin/admin';
 import type {AdminCheckinDay} from '@/lib/services/checkin';

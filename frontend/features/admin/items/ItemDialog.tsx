@@ -19,7 +19,7 @@ import {ItemAdminService} from '@/lib/services/item/admin';
 import type {AdminItem, ItemCategory, ItemEffect, ItemRequest} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {amountInput, parseAmount} from '@/lib/utils';
-import {checkImageURL} from '@/lib/validation';
+import {checkImageURL} from '@/lib/image-url';
 import {CODE_PATTERN, COLLECTIBLE, MAX_SELL_PRICE, MAX_SIZE, NO_EFFECT} from './constants';
 
 /**

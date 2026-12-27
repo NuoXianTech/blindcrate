@@ -16,7 +16,7 @@ import {
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import type {ScopeOption} from '@/features/admin/editors';
 import {MODES} from '@/features/admin/venues/constants';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {LeaderboardAdminService} from '@/lib/services/leaderboard/admin';
 import {VenueAdminService} from '@/lib/services/venue/admin';
 import {toErrorMessage} from '@/lib/services/core';

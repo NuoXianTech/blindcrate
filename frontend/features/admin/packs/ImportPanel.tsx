@@ -19,7 +19,7 @@ import {refreshQualities} from '@/lib/site-actions';
 import {formatDateTime} from '@/lib/utils';
 import {PackEntriesTable} from './PackEntriesTable';
 import {ACTION_LABELS, MAX_PACK_SIZE, STATUS_LABELS, entryID, formatSize} from './constants';
-import {sectionLabel, usePackSections} from './use-pack-sections';
+import {sectionLabel, usePackSections} from './hooks/use-pack-sections';
 
 /** 一项配置选择的处理方式 */
 interface Choice {

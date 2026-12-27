@@ -7,7 +7,7 @@ import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 import {useAuth} from '@/features/auth';
 import {TierName} from '@/features/ranked';
 import {RewardList} from '@/features/reward';
-import {tierOf} from '@/lib/ranked';
+import {tierOf} from '@/features/ranked/tiers';
 import {RankedService, type Tier} from '@/lib/services/ranked';
 import {SeasonService, type CurrentSeasonData, type SeasonRewardView} from '@/lib/services/season';
 

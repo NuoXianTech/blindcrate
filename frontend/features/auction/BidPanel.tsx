@@ -6,7 +6,7 @@ import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {CurrencyIcon} from '@/features/wallet';
-import {formatRate, formatRatio} from '@/lib/auction';
+import {formatRate, formatRatio} from '@/features/auction/format';
 import {AuctionService, type AuctionView, type LotView} from '@/lib/services/auction';
 import {toErrorMessage} from '@/lib/services/core';
 import {amountInput, formatAmount, parseAmount} from '@/lib/utils';

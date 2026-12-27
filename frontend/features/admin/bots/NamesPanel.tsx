@@ -9,7 +9,7 @@ import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {BotAdminService} from '@/lib/services/bot/admin';
 import type {BotName} from '@/lib/services/bot';
 import {toErrorMessage} from '@/lib/services/core';

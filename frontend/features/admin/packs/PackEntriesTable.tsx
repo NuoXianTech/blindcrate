@@ -5,7 +5,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {TableEmpty} from '@/components/common';
 import type {PackEntryResult} from '@/lib/services/pack';
 import {ACTION_LABELS, STATUS_LABELS, entryID} from './constants';
-import {sectionLabel, usePackSections} from './use-pack-sections';
+import {sectionLabel, usePackSections} from './hooks/use-pack-sections';
 
 /**
  * 配置包中每一项的比较结果; 传入 renderAction 时最后一列为处理方式的选择, 否则显示已选的处理方式

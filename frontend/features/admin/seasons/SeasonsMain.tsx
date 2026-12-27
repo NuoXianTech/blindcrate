@@ -9,8 +9,8 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {ADMIN_PAGE_SIZE} from '@/features/admin/constants';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {RankedAdminService} from '@/lib/services/ranked/admin';
 import {SeasonAdminService} from '@/lib/services/season/admin';
 import {toErrorMessage} from '@/lib/services/core';

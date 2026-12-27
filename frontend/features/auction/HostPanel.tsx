@@ -4,7 +4,7 @@ import {Flame, Megaphone} from 'lucide-react';
 import {cn} from 'cn';
 import {Badge} from '@/components/ui/badge';
 import {useQualities} from '@/features/site';
-import {HOST_PERSONAS, hypeLevel} from '@/lib/auction';
+import {HOST_PERSONAS, hypeLevel} from '@/features/auction/host';
 import {HOST_HINT, type AuctionView, type HostHint, type LotView} from '@/lib/services/auction';
 import {formatAmount} from '@/lib/utils';
 

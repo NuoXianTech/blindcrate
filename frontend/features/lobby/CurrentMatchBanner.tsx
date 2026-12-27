@@ -18,20 +18,9 @@ import {Button} from '@/components/ui/button';
 import {useAuth} from '@/features/auth';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
 import {ROUTES, matchHref} from '@/lib/access';
-import {modeLabel} from '@/lib/auction';
+import {modeLabel} from '@/features/auction/mode';
 import {MatchService, MATCH_MESSAGES, MATCH_STATUS, type MatchView} from '@/lib/services/match';
-
-/** 选择过暂不回去的对局 ID, 存在 sessionStorage, 同一个标签页内不再弹出对话框 */
-const DISMISSED_KEY = 'match:rejoin-dismissed';
-
-/** 这局是否已经选择过暂不回去 */
-export function isDismissed(id: string) {
-  try {
-    return sessionStorage.getItem(DISMISSED_KEY) === id;
-  } catch {
-    return false;
-  }
-}
+import {currentAfterRefresh, isDismissed, rememberDismissal} from './rejoin';
 
 /**
  * 游戏内页面的对局提示: 有进行中且还没释放的对局时(如断线、关掉页面后回来)弹出对话框, 选择是否回到对局;
@@ -66,7 +55,7 @@ export function CurrentMatchBanner() {
       if (request.current !== pending) return;
       if (current && isDismissed(current.id)) setDismissed(current.id);
       // 同局推送只保护较新的版本, 不能让上一局的结算推送丢掉新局的查询结果。
-      setMatch((prev) => current && prev?.id === current.id && prev.version > current.version ? prev : current);
+      setMatch((prev) => currentAfterRefresh(prev, current));
       if (pending.prompt) setFound(current?.id ?? null);
     } catch {
       // 只是提示, 失败时保留上次的结果
@@ -98,11 +87,7 @@ export function CurrentMatchBanner() {
 
   const dismiss = () => {
     setDismissed(match.id);
-    try {
-      sessionStorage.setItem(DISMISSED_KEY, match.id);
-    } catch {
-      // 不能写 sessionStorage 时下次进入再问一次
-    }
+    rememberDismissal(match.id);
   };
 
   const dialog = (

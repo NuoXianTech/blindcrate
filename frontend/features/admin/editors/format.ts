@@ -1,4 +1,4 @@
-import {MODES, type ModeKind} from '@/lib/auction';
+import {MODES, type ModeKind} from '@/features/auction/mode';
 import type {AdminItem} from '@/lib/services/item';
 import type {Bundle} from '@/lib/services/reward';
 import type {Currency} from '@/lib/services/wallet';

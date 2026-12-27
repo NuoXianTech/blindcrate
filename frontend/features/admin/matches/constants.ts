@@ -1,4 +1,4 @@
-import {PHASES} from '@/lib/auction';
+import {PHASES} from '@/features/auction/constants';
 import {AUCTION_PHASE} from '@/lib/services/auction';
 import {MATCH_STATUS, type AdminMatch} from '@/lib/services/match';
 

@@ -2,7 +2,7 @@
 
 import {Sparkles} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {formatRate} from '@/lib/auction';
+import {formatRate} from '@/features/auction/format';
 import type {AuctionRule} from '@/lib/services/venue';
 import type {Currency} from '@/lib/services/wallet';
 import {formatAmount} from '@/lib/utils';

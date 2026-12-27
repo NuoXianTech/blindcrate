@@ -11,7 +11,7 @@ import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {AuthAdminService} from '@/lib/services/auth/admin';
 import {AuthService, type AdminUser} from '@/lib/services/auth';
-import {checkPassword, checkPasswordConfirm} from '@/lib/validation';
+import {checkPassword, checkPasswordConfirm} from '@/features/auth/validation';
 
 /**
  * 修改密码: 其他用户不需要原密码, 修改后其所有设备下线; 自己的需要原密码, 当前设备保持登录

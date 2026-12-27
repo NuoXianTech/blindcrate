@@ -9,8 +9,8 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {ADMIN_PAGE_SIZE, statusToEnabled, type StatusFilter} from '@/features/admin/constants';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
-import {useAdminList} from '@/hooks/use-admin-list';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
+import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {ShopAdminService} from '@/lib/services/shop/admin';
 import type {ConditionType} from '@/lib/services/condition';

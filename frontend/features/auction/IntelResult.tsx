@@ -3,7 +3,7 @@
 import {cn} from 'cn';
 import {CurrencyIcon} from '@/features/wallet';
 import {useQualities} from '@/features/site';
-import {cellKey} from '@/lib/auction';
+import {cellKey} from '@/features/auction/scan';
 import {FACT_KIND, type Fact, type Intel, type PieceIntel, type UseView} from '@/lib/services/auction';
 import {formatAmount} from '@/lib/utils';
 

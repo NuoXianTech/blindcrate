@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect, useState} from 'react';
-import {scanProgress, type ScanProgress} from '@/lib/auction';
+import {scanProgress, type ScanProgress} from '@/features/auction/scan';
 import {AUCTION_OUTCOME, type LotView} from '@/lib/services/auction';
 
 /** 扫描进度的刷新间隔, 毫秒 */

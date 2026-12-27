@@ -5,7 +5,7 @@ import {Megaphone, Search, Send} from 'lucide-react';
 import {toast} from 'sonner';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
-import {useAdminCatalog} from '@/hooks/use-admin-catalog';
+import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {MailboxAdminService} from '@/lib/services/mailbox/admin';
 import type {ConditionType} from '@/lib/services/condition';
