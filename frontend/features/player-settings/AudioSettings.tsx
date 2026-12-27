@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import {Music2, Play, Square} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
@@ -27,10 +27,19 @@ export function AudioSettings({settings, saving, change}: {
   const [draft, setDraft] = useState<{key: Volume; value: number} | null>(null);
   const active = useRef<Volume | null>(null);
   const preview = useRef(0);
+  const session = useRef<AbortController | null>(null);
+  const resetDraft = useEffectEvent(() => {
+    if (active.current) audio.configure(settings);
+  });
 
-  useEffect(() => () => {
-    preview.current++;
-    audio.stopAll();
+  useEffect(() => {
+    const controller = new AbortController();
+    session.current = controller;
+    return () => {
+      controller.abort();
+      audio.stopPreview();
+      resetDraft();
+    };
   }, [audio]);
 
   // 拖动中只调整混音, 松手、键盘操作结束或失焦时提交一次。
@@ -44,21 +53,22 @@ export function AudioSettings({settings, saving, change}: {
 
   const listen = async (key: Volume) => {
     const id = preview.current;
+    const signal = session.current?.signal;
     if (key === 'music_volume') {
       if (playing) {
         preview.current++;
-        audio.stopMusic(150);
+        audio.stopPreview(150);
         setPlaying(false);
         return;
       }
       setPlaying(true);
-      const ok = await audio.playMusic('preview.loop');
-      if (id !== preview.current || ok) return;
-      audio.stopMusic();
+      const ok = await audio.previewMusic('preview.loop');
+      if (signal?.aborted || id !== preview.current || ok) return;
+      audio.stopPreview();
       setPlaying(false);
     } else {
-      const ok = await audio.play(key === 'ui_volume' ? 'preview.click' : 'preview.gavel');
-      if (id !== preview.current || ok) return;
+      const ok = await audio.play(key === 'ui_volume' ? 'preview.click' : 'preview.gavel', signal);
+      if (signal?.aborted || id !== preview.current || ok) return;
     }
     toast.error('试听未能播放，请稍后重试');
   };

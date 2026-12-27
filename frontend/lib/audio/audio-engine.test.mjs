@@ -146,3 +146,36 @@ test('静音不下载, 失败不缓存, 允许后台播放时仍限制并发', a
   assert.equal(await engine.play('preview.click'), true);
   assert.equal(await engine.play('preview.click'), false);
 });
+
+test('关闭试听只结束对应音效, 包括加载中的请求, 恢复场景音乐', async (t) => {
+  const {engine, events, element} = fixture(t);
+  engine.unlock();
+  await engine.playMusic('preview.loop');
+  const session = new AbortController();
+  await engine.previewMusic('preview.loop');
+  await engine.play('preview.gavel');
+  await engine.play('preview.click', session.signal);
+  const pending = engine.play('preview.click', session.signal);
+  session.abort();
+  engine.stopPreview();
+  assert.equal(events.stops, 1);
+  assert.equal(await pending, false);
+  assert.equal(element.paused, false);
+  engine.stopAll();
+  assert.equal(events.stops, 2);
+  assert.ok(element.paused);
+});
+
+test('淡出时重新请求同一首音乐, 旧定时器不会停止新播放', async (t) => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {engine, element} = fixture(t);
+  engine.unlock();
+  await engine.playMusic('preview.loop');
+  engine.stopMusic(150);
+  await engine.playMusic('preview.loop');
+  t.mock.timers.tick(200);
+  assert.equal(element.paused, false);
+  engine.stopMusic(150);
+  t.mock.timers.tick(200);
+  assert.ok(element.paused);
+});
