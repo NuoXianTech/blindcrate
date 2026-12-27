@@ -56,6 +56,10 @@ func TestMCPTools(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	resource := call(`{"id":3,"jsonrpc":"2.0","method":"resources/read","params":{"uri":"blindcrate://skills/blindcrate/SKILL.md"}}`)
+	if !strings.Contains(resource, "name: blindcrate") {
+		t.Fatal(resource)
+	}
 	var list struct {
 		Result mcp.ListToolsResult `json:"result"`
 	}
