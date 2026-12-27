@@ -3493,8 +3493,20 @@ definitions:
     type: object
   playersettings.Settings:
     properties:
+      audio_muted:
+        type: boolean
       keep_one_collectible:
         type: boolean
+      master_volume:
+        type: integer
+      music_volume:
+        type: integer
+      pause_on_hidden:
+        type: boolean
+      sfx_volume:
+        type: integer
+      ui_volume:
+        type: integer
       updated_at:
         type: string
       version:
@@ -3502,13 +3514,32 @@ definitions:
     type: object
   playersettings.UpdateRequest:
     properties:
+      audio_muted:
+        type: boolean
       keep_one_collectible:
         type: boolean
+      master_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
+      music_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
+      pause_on_hidden:
+        type: boolean
+      sfx_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
+      ui_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
       version:
         minimum: 0
         type: integer
     required:
-    - keep_one_collectible
     - version
     type: object
   ranked.ListTiersResponseData:
@@ -12565,7 +12596,7 @@ paths:
     patch:
       consumes:
       - application/json
-      description: 修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置
+      description: 仅提交需要修改的字段, 音量为 0 到 100 的整数。修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置
       parameters:
       - description: request body
         in: body

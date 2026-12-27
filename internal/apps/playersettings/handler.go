@@ -24,8 +24,11 @@
 package playersettings
 
 import (
+	"net/http"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -35,7 +38,13 @@ import (
 
 type UpdateRequest struct {
 	Version            *int64 `json:"version" binding:"required,min=0"`
-	KeepOneCollectible *bool  `json:"keep_one_collectible" binding:"required"`
+	KeepOneCollectible *bool  `json:"keep_one_collectible"`
+	AudioMuted         *bool  `json:"audio_muted"`
+	MasterVolume       *int   `json:"master_volume" binding:"omitempty,min=0,max=100" minimum:"0" maximum:"100"`
+	MusicVolume        *int   `json:"music_volume" binding:"omitempty,min=0,max=100" minimum:"0" maximum:"100"`
+	SFXVolume          *int   `json:"sfx_volume" binding:"omitempty,min=0,max=100" minimum:"0" maximum:"100"`
+	UIVolume           *int   `json:"ui_volume" binding:"omitempty,min=0,max=100" minimum:"0" maximum:"100"`
+	PauseOnHidden      *bool  `json:"pause_on_hidden"`
 }
 
 // GetSettings
@@ -58,7 +67,7 @@ func GetSettings(c *gin.Context) {
 // UpdateSettings
 // @Tags player-settings
 // @Summary 修改自己的游戏设置
-// @Description 修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置
+// @Description 仅提交需要修改的字段, 音量为 0 到 100 的整数。修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置
 // @Accept json
 // @Produce json
 // @Param request body UpdateRequest true "request body"
@@ -73,6 +82,10 @@ func UpdateSettings(c *gin.Context) {
 	if !reply.JSON(c, &req) {
 		return
 	}
+	if req == (UpdateRequest{Version: req.Version}) {
+		reply.Error(c, http.StatusBadRequest, fault.InvalidParams)
+		return
+	}
 	userID := auth.CurrentUser(c).ID
 	result, changed, err := Update(c.Request.Context(), userID, &req)
 	if err != nil {
@@ -82,6 +95,12 @@ func UpdateSettings(c *gin.Context) {
 	if changed {
 		audit.Record(c, userID, audit.ScopeUser, ActionUpdate, "player_settings", userID, map[string]interface{}{
 			"keep_one_collectible": result.KeepOneCollectible, "version": result.Version,
+			"audio_muted":     result.AudioMuted,
+			"master_volume":   result.MasterVolume,
+			"music_volume":    result.MusicVolume,
+			"sfx_volume":      result.SFXVolume,
+			"ui_volume":       result.UIVolume,
+			"pause_on_hidden": result.PauseOnHidden,
 		})
 		if err := ws.SendToUser(c.Request.Context(), userID, MessageChanged, result); err != nil {
 			logger.ErrorF(c.Request.Context(), "[PlayerSettings] push failed: %v", err)

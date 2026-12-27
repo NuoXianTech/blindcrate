@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS player_game_settings
 (
     user_id              BIGINT PRIMARY KEY,
     keep_one_collectible BOOLEAN     NOT NULL DEFAULT FALSE,
+    audio_muted          BOOLEAN     NOT NULL DEFAULT FALSE,
+    master_volume        SMALLINT    NOT NULL DEFAULT 70 CHECK (master_volume BETWEEN 0 AND 100),
+    music_volume         SMALLINT    NOT NULL DEFAULT 40 CHECK (music_volume BETWEEN 0 AND 100),
+    sfx_volume           SMALLINT    NOT NULL DEFAULT 80 CHECK (sfx_volume BETWEEN 0 AND 100),
+    ui_volume            SMALLINT    NOT NULL DEFAULT 60 CHECK (ui_volume BETWEEN 0 AND 100),
+    pause_on_hidden      BOOLEAN     NOT NULL DEFAULT TRUE,
     version              BIGINT      NOT NULL DEFAULT 0,
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_player_game_settings_version CHECK (version >= 0)

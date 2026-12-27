@@ -36,9 +36,13 @@ import (
 
 func init() { audit.RegisterAction(ActionUpdate, "修改游戏设置") }
 
+func defaultSettings() Settings {
+	return Settings{MasterVolume: 70, MusicVolume: 40, SFXVolume: 80, UIVolume: 60, PauseOnHidden: true}
+}
+
 // Read 未保存过的账号使用默认值, 读取不创建数据库行。
 func Read(tx *gorm.DB, userID uint64) (*Settings, error) {
-	var result Settings
+	result := defaultSettings()
 	if err := tx.Where("user_id = ?", userID).Limit(1).Find(&result).Error; err != nil {
 		return nil, err
 	}
@@ -50,6 +54,33 @@ func Read(tx *gorm.DB, userID uint64) (*Settings, error) {
 // 必须在物品、背包和钱包锁之前取得, 保证开启保护与出售具有确定顺序。
 func Lock(tx *gorm.DB, userID uint64) error {
 	return db.Lock(tx, fmt.Sprintf("player_settings:%d", userID))
+}
+
+// PATCH 区分未提交与显式提交 0 或 false。
+func (s *Settings) apply(req *UpdateRequest) bool {
+	before := *s
+	if req.KeepOneCollectible != nil {
+		s.KeepOneCollectible = *req.KeepOneCollectible
+	}
+	if req.AudioMuted != nil {
+		s.AudioMuted = *req.AudioMuted
+	}
+	if req.MasterVolume != nil {
+		s.MasterVolume = *req.MasterVolume
+	}
+	if req.MusicVolume != nil {
+		s.MusicVolume = *req.MusicVolume
+	}
+	if req.SFXVolume != nil {
+		s.SFXVolume = *req.SFXVolume
+	}
+	if req.UIVolume != nil {
+		s.UIVolume = *req.UIVolume
+	}
+	if req.PauseOnHidden != nil {
+		s.PauseOnHidden = *req.PauseOnHidden
+	}
+	return before != *s
 }
 
 func Update(ctx context.Context, userID uint64, req *UpdateRequest) (*Settings, bool, error) {
@@ -67,15 +98,20 @@ func Update(ctx context.Context, userID uint64, req *UpdateRequest) (*Settings, 
 			return fault.Conflict(Changed)
 		}
 		result = current
-		if current.KeepOneCollectible == *req.KeepOneCollectible {
+		if !current.apply(req) {
 			return nil
 		}
-		current.KeepOneCollectible = *req.KeepOneCollectible
+		// GORM Create 会用字段默认值替换零值。首次保存先建默认行, 再显式写入所有字段。
+		if current.UpdatedAt == nil {
+			if err := tx.Create(&Settings{UserID: userID}).Error; err != nil {
+				return err
+			}
+		}
 		current.Version++
 		now := time.Now()
 		current.UpdatedAt = &now
 		changed = true
-		return tx.Save(current).Error
+		return tx.Select("*").Updates(current).Error
 	})
 	return result, changed, err
 }
