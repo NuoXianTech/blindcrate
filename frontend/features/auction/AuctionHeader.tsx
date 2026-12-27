@@ -5,6 +5,7 @@ import {ChevronLeft, Timer} from 'lucide-react';
 import {cn} from 'cn';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
+import {MuteButton} from '@/features/audio/MuteButton';
 import {ROUTES} from '@/lib/access';
 import {modeLabel} from '@/features/auction/mode';
 import {AUCTION_PHASE, type AuctionView} from '@/lib/services/auction';
@@ -60,6 +61,7 @@ export function AuctionHeader({view, finished, locked, remaining}: {
         </span>
         <span className="text-xs text-muted-foreground">{stage}</span>
       </div>
+      <MuteButton />
       {showTimer && (
         <span
           className={cn(

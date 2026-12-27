@@ -4,14 +4,14 @@ import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useS
 import {useAuth} from '@/features/auth';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
 import {ApiError, toErrorMessage} from '@/lib/services/core';
-import {PlayerSettingsService, PLAYER_SETTINGS_CHANGED, type PlayerSettings} from '@/lib/services/player-settings';
+import {PlayerSettingsService, PLAYER_SETTINGS_CHANGED, type PlayerSettings, type SettingsPatch} from '@/lib/services/player-settings';
 
 interface Value {
   settings: PlayerSettings | null;
   error: string;
   saving: boolean;
   refresh: () => Promise<PlayerSettings>;
-  save: (keepOne: boolean) => Promise<void>;
+  save: (patch: SettingsPatch) => Promise<void>;
   /** 游戏设置弹窗是否打开, 弹窗见 GameSettingsDialog */
   dialogOpen: boolean;
   openDialog: () => void;
@@ -29,7 +29,7 @@ export function PlayerSettingsProvider({children}: {children: React.ReactNode}) 
 function Session({userID, children}: {userID?: number; children: React.ReactNode}) {
   const [settings, setSettings] = useState<PlayerSettings | null>(null);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<SettingsPatch | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const latest = useRef<PlayerSettings | null>(null);
   const alive = useRef(true);
@@ -68,12 +68,12 @@ function Session({userID, children}: {userID?: number; children: React.ReactNode
     }
   }, [userID, accept]);
 
-  const save = useCallback(async (keepOne: boolean) => {
-    if (savingRef.current || !latest.current || !userID) return;
+  const save = useCallback(async (patch: SettingsPatch) => {
+    if (savingRef.current || !latest.current || !userID) throw new Error('游戏设置暂时无法保存');
     savingRef.current = true;
-    setSaving(true);
+    setPending(patch);
     try {
-      const next = await PlayerSettingsService.update({keep_one_collectible: keepOne, version: latest.current.version});
+      const next = await PlayerSettingsService.update({...patch, version: latest.current.version});
       if (!alive.current) throw new ApiError('账号已切换, 请重新操作');
       accept(next);
     } catch (err) {
@@ -81,7 +81,7 @@ function Session({userID, children}: {userID?: number; children: React.ReactNode
       throw err;
     } finally {
       savingRef.current = false;
-      if (alive.current) setSaving(false);
+      if (alive.current) setPending(null);
     }
   }, [userID, accept, refresh]);
 
@@ -105,8 +105,11 @@ function Session({userID, children}: {userID?: number; children: React.ReactNode
   const closeDialog = useCallback(() => setDialogOpen(false), []);
 
   const value = useMemo(
-      () => ({settings, error, saving, refresh, save, dialogOpen, openDialog, closeDialog}),
-      [settings, error, saving, refresh, save, dialogOpen, openDialog, closeDialog],
+      () => ({
+        settings: settings && pending ? {...settings, ...pending} : settings,
+        error, saving: !!pending, refresh, save, dialogOpen, openDialog, closeDialog,
+      }),
+      [settings, error, pending, refresh, save, dialogOpen, openDialog, closeDialog],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
