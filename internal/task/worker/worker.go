@@ -33,8 +33,8 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/NuoXianTech/blindcrate/internal/task"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/hibiken/asynq"
 )
 
