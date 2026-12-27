@@ -28,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -74,6 +75,9 @@ type MatchmakingRejectedMessage struct {
 // 已在同一个队列中时不重复加入; 已在其他队列中返回 AlreadyQueued, 已在对局中返回 InMatch;
 // 玩法实现了 JoinChecker 且拒绝时返回 *RejectedError。每局不止一个真人的玩法记录来源, 组局时防串通。
 func Join(ctx context.Context, userID uint64, modeCode string, from Origin) (*MatchmakingStatus, error) {
+	if from.Agent == nil && strings.HasPrefix(modeCode, "ai:") {
+		return nil, fault.Forbidden("仅限智能体参与")
+	}
 	mode, err := lookupMode(ctx, modeCode)
 	if err != nil {
 		return nil, err
@@ -113,7 +117,16 @@ func Join(ctx context.Context, userID uint64, modeCode string, from Origin) (*Ma
 		if state.Latest != previousMatchID {
 			return fault.Conflict(MatchmakingFailed)
 		}
-		result, err = joinScript.Run(ctx, db.Redis, queueKeys(modeCode), userID, modeCode, now, origin).Slice()
+		if err := checkAgentEntry(tx, modeCode, queuedUser{UserID: userID, Agent: from.Agent, JoinedAt: now}); err != nil {
+			return err
+		}
+		keys := queueKeys(modeCode)
+		args := []any{userID, modeCode, now, origin}
+		if from.Agent != nil {
+			keys = append(keys, agentQueuesKey)
+			args = append(args, now+agentQueueLifetime.Milliseconds())
+		}
+		result, err = joinScript.Run(ctx, db.Redis, keys, args...).Slice()
 		return err
 	})
 	if err != nil {

@@ -41,20 +41,23 @@ import (
 
 // Origin 加入队列时的来源, 用于防串通
 type Origin struct {
+	Agent  *AgentTicket
 	IP     string // 客户端 IP
 	Device string // 设备标识, 见 deviceCookieName
 }
 
 // queueOrigin 存在 queueOriginsKey 中的匹配版本和来源, 只有多人玩法记录防串通信息
 type queueOrigin struct {
-	MatchID string   `json:"match_id"`         // 入队前最后参与的对局 ID, 字符串避免 Lua JSON 精度丢失
-	IP      string   `json:"ip,omitempty"`     // 关闭同 IP 限制时为空
-	Device  string   `json:"device,omitempty"` // 没有设备标识时为空
-	Recent  []string `json:"recent,omitempty"` // 同一类玩法最近几局中一起打过的真人
+	Agent   *AgentTicket `json:"agent,omitempty"`
+	MatchID string       `json:"match_id"`         // 入队前最后参与的对局 ID, 字符串避免 Lua JSON 精度丢失
+	IP      string       `json:"ip,omitempty"`     // 关闭同 IP 限制时为空
+	Device  string       `json:"device,omitempty"` // 没有设备标识时为空
+	Recent  []string     `json:"recent,omitempty"` // 同一类玩法最近几局中一起打过的真人
 }
 
 // queuedUser 从队列中取出的用户
 type queuedUser struct {
+	Agent    *AgentTicket
 	UserID   uint64
 	JoinedAt int64  // 加入队列的毫秒时间戳
 	MatchID  uint64 // 入队前最后参与的对局, 之后变化说明该请求已被其他开局取代
@@ -171,7 +174,11 @@ func decodeQueuedUsers(values []string) ([]queuedUser, error) {
 		if err != nil {
 			return nil, err
 		}
-		users = append(users, queuedUser{UserID: userID, JoinedAt: joinedAt, MatchID: matchID, Origin: values[i+3]})
+		var origin queueOrigin
+		if err := json.Unmarshal([]byte(values[i+3]), &origin); err != nil {
+			return nil, err
+		}
+		users = append(users, queuedUser{Agent: origin.Agent, UserID: userID, JoinedAt: joinedAt, MatchID: matchID, Origin: values[i+3]})
 	}
 	return users, nil
 }
@@ -232,7 +239,7 @@ func requeue(ctx context.Context, modeCode string, users []queuedUser) error {
 //
 // 是否限制同 IP 和避开最近几局按排位设置; 最近几局只看同一类玩法, 即代码前缀相同(如 ranked)的对局。
 func encodeOrigin(ctx context.Context, mode Mode, userID uint64, from Origin, matchID uint64) (string, error) {
-	origin := queueOrigin{MatchID: strconv.FormatUint(matchID, 10)}
+	origin := queueOrigin{Agent: from.Agent, MatchID: strconv.FormatUint(matchID, 10)}
 	if mode.MaxHumans() <= 1 {
 		raw, err := json.Marshal(origin)
 		return string(raw), err

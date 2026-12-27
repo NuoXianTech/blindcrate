@@ -337,12 +337,16 @@ CREATE TABLE IF NOT EXISTS match_players
     match_id   BIGINT      NOT NULL,
     seat       SMALLINT    NOT NULL,             -- 座位号, 从 1 开始
     user_id    BIGINT      NOT NULL DEFAULT 0,   -- 人机为 0
+    agent_token_id BIGINT NOT NULL DEFAULT 0,    -- 智能体密钥编号，撤销后仍标识座位来源
+    agent_request VARCHAR(64) NOT NULL DEFAULT '',
     bot_name   VARCHAR(32) NOT NULL DEFAULT '',  -- 人机的昵称, 真人为空
     rank       SMALLINT    NOT NULL DEFAULT 0,   -- 结束时的名次, 0 表示没有名次
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_match_players_bot CHECK ((user_id = 0) = (bot_name <> ''))
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_match_players_agent_request ON match_players (agent_token_id, agent_request) WHERE agent_token_id <> 0;
+CREATE INDEX IF NOT EXISTS idx_match_players_agent_daily ON match_players (user_id, created_at) WHERE agent_token_id <> 0;
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_match_players_match_id_seat ON match_players (match_id, seat);
 CREATE INDEX IF NOT EXISTS idx_match_players_user_id_match_id ON match_players (user_id, match_id DESC);
 
