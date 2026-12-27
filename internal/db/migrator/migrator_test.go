@@ -32,6 +32,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
@@ -184,6 +185,7 @@ func parseIndexes(t *testing.T, sql string) map[string]string {
 }
 
 var allModels = []any{
+	&agent.Token{},
 	&auth.User{},
 	&auth.UserIdentity{},
 	&playersettings.Settings{},
