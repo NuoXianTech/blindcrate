@@ -49,7 +49,6 @@ func (vm *venueMode) Start(tx *gorm.DB, m *match.Match, players []match.Player) 
 	}
 	a := &Match{
 		MatchID: m.ID,
-		VenueID: v.ID,
 		Venue: Snapshot{
 			Code:        v.Code,
 			Name:        v.Name,

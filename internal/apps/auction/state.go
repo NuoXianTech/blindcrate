@@ -60,8 +60,8 @@ func loadState(tx *gorm.DB, m *match.Match) (*state, error) {
 
 // playersWithRank 只在展示结算结果和对局历史时关联座位, 出价过程中不查名次。
 func playersWithRank(tx *gorm.DB) *gorm.DB {
-	return tx.Select("auction_players.*, mp.rank AS match_rank").
-		Joins("LEFT JOIN match_players mp ON mp.match_id = auction_players.match_id AND mp.seat = auction_players.seat")
+	return tx.Select("auction_players.*, mp.rank").
+		Joins("JOIN match_players mp ON mp.match_id = auction_players.match_id AND mp.seat = auction_players.seat")
 }
 
 // loadStateCore 读出对局的暗拍核心状态; loadSubmitted 为 false 时由后续 loadDetails 从 st.bids 推导 submitted

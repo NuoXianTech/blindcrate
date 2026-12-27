@@ -37,7 +37,6 @@ import (
 // Match 一局暗拍(仓库)的对局级数据, 与 match.Match 一一对应, 开局时创建; 仓库依次开拍 LotCount 个拍品, 见 Lot
 type Match struct {
 	MatchID   uint64     `gorm:"primaryKey;autoIncrement:false" json:"match_id"`
-	VenueID   uint64     `gorm:"not null" json:"venue_id"`
 	Venue     Snapshot   `gorm:"type:jsonb;serializer:json;not null" json:"venue"` // 开局时的地图配置, 之后修改地图不影响这一局
 	LotCount  int32      `gorm:"not null;default:1" json:"lot_count"`              // 拍品数, 开局时公开
 	Lot       int32      `gorm:"not null;default:1" json:"lot"`                    // 当前拍品的序号, 从 1 开始
@@ -130,7 +129,7 @@ type Player struct {
 	Bid         int64         `gorm:"not null;default:0" json:"bid"`                                      // 当前拍品的出价, 0 表示还没出过价; 每个拍品开拍时清零
 	BidAt       *time.Time    `json:"bid_at"`                                                             // 当前出价的提交时间, 加轮用完仍并列时先出价的人成交
 	Profit      int64         `gorm:"not null;default:0" json:"profit"`                                   // 仓库结算后的盈亏, 出价货币, 不含准入时扣除的入场代价; 练习局按正式局计算
-	Rank        int16         `gorm:"column:match_rank;->;-:migration" json:"rank"`                       // 仓库的名次, 全部流拍时为 0
+	Rank        int16         `gorm:"->;-:migration" json:"rank"`                                         // 仓库的名次, 全部流拍时为 0
 	RatingDelta int32         `gorm:"not null;default:0" json:"rating_delta"`                             // 本局段位分的变化, 只有排位且至少成交一个拍品时有
 	Rating      int32         `gorm:"not null;default:0" json:"rating"`                                   // 结算后的段位分, 同上
 	CreatedAt   time.Time     `gorm:"not null;default:now();autoCreateTime" json:"created_at"`

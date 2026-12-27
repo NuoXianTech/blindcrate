@@ -320,7 +320,7 @@ func TestAuctionRankReadOnly(t *testing.T) {
 		t.Fatalf("unexpected rank in auction insert: %s", insert)
 	}
 	query := tx.ToSQL(func(q *gorm.DB) *gorm.DB { return playersWithRank(q).Find(&[]Player{}) })
-	for _, part := range []string{"mp.rank AS match_rank", "mp.match_id = auction_players.match_id", "mp.seat = auction_players.seat"} {
+	for _, part := range []string{"mp.rank", "mp.match_id = auction_players.match_id", "mp.seat = auction_players.seat"} {
 		if !strings.Contains(query, part) {
 			t.Fatalf("missing %q: %s", part, query)
 		}
