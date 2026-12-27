@@ -186,7 +186,7 @@ func TestModelsMatchInitMigration(t *testing.T) {
 		}
 		cols := make(map[string]bool)
 		for _, f := range s.Fields {
-			if f.DBName != "" {
+			if f.DBName != "" && !f.IgnoreMigration {
 				cols[f.DBName] = true
 			}
 		}

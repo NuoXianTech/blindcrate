@@ -157,3 +157,46 @@ func TestCalendarHelpers(t *testing.T) {
 		t.Errorf("PeriodPrevDay(newYear) = %q, want day:2026-12-31", got)
 	}
 }
+
+func TestStatRowsForMatch(t *testing.T) {
+	previous, location := extraPeriods, schedule.Location
+	t.Cleanup(func() { extraPeriods, schedule.Location = previous, location })
+	extraPeriods = nil
+	schedule.Location = time.UTC
+	calls := 0
+	RegisterPeriod("test", "测试周期", func(_ *gorm.DB, _ time.Time) (string, error) {
+		calls++
+		return "season:s1", nil
+	})
+	at := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	values := map[uint64]Values{
+		11: {MetricMatches: 1, MetricWins: 0, MetricProfit("chip"): -7},
+		3:  {MetricWins: 1},
+		4:  {MetricMatches: 0},
+	}
+	rows, err := statRows(nil, values, []string{"mode:ranked", "all", "all"}, at)
+	if err != nil || calls != 1 {
+		t.Fatalf("build rows: err=%v, period calls=%d", err, calls)
+	}
+	var want []Stat
+	for _, id := range []uint64{3, 11} {
+		for _, scope := range []string{"all", "mode:ranked"} {
+			for _, period := range []string{"day:2026-11-23", "season:s1", "total", "week:2026-W48"} {
+				for _, metric := range []string{MetricMatches, MetricProfit("chip"), MetricWins} {
+					if value := values[id][metric]; value != 0 {
+						want = append(want, Stat{UserID: id, Scope: scope, Period: period, Metric: metric, Value: value})
+					}
+				}
+			}
+		}
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("unexpected batch or key order: %+v", rows)
+	}
+	if err := AddBatch(nil, map[uint64]Values{3: {MetricWins: 0}}, []string{"all"}, at); err != nil || calls != 1 {
+		t.Fatal("zero increments must skip database and period lookups")
+	}
+	if err := AddBatch(nil, map[uint64]Values{0: {MetricWins: 1}}, []string{"all"}, at); err == nil {
+		t.Fatal("accepted user 0")
+	}
+}

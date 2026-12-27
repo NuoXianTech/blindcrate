@@ -56,7 +56,7 @@ func (p *provider) Summaries(ctx context.Context, viewerID uint64, matchIDs []ui
 		return nil, err
 	}
 	var players []Player
-	if err := tx.Where("match_id IN ? AND user_id = ?", matchIDs, viewerID).Find(&players).Error; err != nil {
+	if err := playersWithRank(tx).Where("auction_players.match_id IN ? AND auction_players.user_id = ?", matchIDs, viewerID).Find(&players).Error; err != nil {
 		return nil, err
 	}
 	mine := make(map[uint64]*Player, len(players))

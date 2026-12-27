@@ -510,7 +510,6 @@ CREATE TABLE IF NOT EXISTS auction_players
     bid          BIGINT      NOT NULL DEFAULT 0,     -- 当前拍品的出价, 每个拍品开拍时清零
     bid_at       TIMESTAMPTZ,                        -- 当前出价的提交时间
     profit       BIGINT      NOT NULL DEFAULT 0,     -- 仓库结算后的盈亏
-    rank         SMALLINT    NOT NULL DEFAULT 0,     -- 仓库的名次, 全部流拍时为 0
     rating_delta INTEGER     NOT NULL DEFAULT 0,     -- 本局段位分的变化, 只有排位且至少成交一个拍品时有
     rating       INTEGER     NOT NULL DEFAULT 0,     -- 结算后的段位分, 同上
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
