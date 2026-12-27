@@ -32,7 +32,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/gin-gonic/gin"
 )
 
@@ -60,7 +60,7 @@ func userOf(c *gin.Context) uint64 {
 func Check(c *gin.Context, scene string) bool {
 	checkScene(scene)
 	// init trace
-	ctx, span := otel_trace.Start(c.Request.Context(), "CaptchaCheck")
+	ctx, span := tracing.Start(c.Request.Context(), "CaptchaCheck")
 	defer span.End()
 
 	s, err := settings.Captcha.Get(ctx)

@@ -31,7 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -41,7 +41,7 @@ import (
 func LoginRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// init trace
-		ctx, span := otel_trace.Start(c.Request.Context(), "LoginRequired")
+		ctx, span := tracing.Start(c.Request.Context(), "LoginRequired")
 		defer span.End()
 
 		// load user
