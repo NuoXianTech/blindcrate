@@ -76,7 +76,8 @@ definitions:
           $ref: '#/definitions/auction.LotView'
         type: array
       match_id:
-        type: integer
+        description: 22 位 Base64URL 对局编号
+        type: string
       mode:
         type: string
       phase:
@@ -2927,6 +2928,9 @@ definitions:
       phase_ends_at:
         description: 当前阶段的截止时间, 不限时或已结束时为空
         type: string
+      public_id:
+        description: 玩家看到的 22 位对局编号
+        type: string
       released_at:
         description: 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放
         type: string
@@ -2964,6 +2968,9 @@ definitions:
         items:
           $ref: '#/definitions/match.PlayerDetail'
         type: array
+      public_id:
+        description: 玩家看到的 22 位对局编号
+        type: string
       released_at:
         description: 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放
         type: string
@@ -2986,7 +2993,8 @@ definitions:
       finished_at:
         type: string
       id:
-        type: integer
+        description: 22 位 Base64URL 对局编号
+        type: string
       mode:
         type: string
       phase:
@@ -3016,8 +3024,9 @@ definitions:
   match.MatchmakingStatus:
     properties:
       match_id:
-        description: 正在进行中的对局, 没有时为 0
-        type: integer
+        description: 正在进行中的对局编号, 没有时为 null
+        type: string
+        x-nullable: true
       queue:
         allOf:
         - $ref: '#/definitions/match.QueueStatus'
@@ -7729,6 +7738,10 @@ paths:
         maxLength: 32
         name: prefix
         type: string
+      - description: 精确查找玩家看到的 22 位对局编号
+        in: query
+        name: public_id
+        type: string
       - in: query
         maximum: 100
         minimum: 1
@@ -10721,11 +10734,11 @@ paths:
         之后以 ws 推送的 auction:updated 为准。出价通过 ws 消息 auction:bid 提交, 道具通过 auction:use
         使用
       parameters:
-      - description: match id
+      - description: 对局编号 (22 位 Base64URL)
         in: path
         name: match_id
         required: true
-        type: integer
+        type: string
       produces:
       - application/json
       responses:
@@ -10766,11 +10779,11 @@ paths:
       description: 效果属于对局场景、地图的道具规则允许且数量大于 0 的物品; 不检查阶段、剩余次数和练习局, 以 self.uses_left
         为准。道具通过 ws 消息 auction:use 使用
       parameters:
-      - description: match id
+      - description: 对局编号 (22 位 Base64URL)
         in: path
         name: match_id
         required: true
-        type: integer
+        type: string
       produces:
       - application/json
       responses:
@@ -12219,11 +12232,11 @@ paths:
   /api/v1/matches/{id}:
     get:
       parameters:
-      - description: match id
+      - description: 对局编号 (22 位 Base64URL)
         in: path
         name: id
         required: true
-        type: integer
+        type: string
       produces:
       - application/json
       responses:
@@ -12345,7 +12358,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 凑够一局时立即开局, 此时返回的 match_id 不为 0, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时,
+      description: 凑够一局时立即开局, 此时返回的 match_id 不为 null, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时,
         排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局,
         最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送
         match:matchmaking_rejected

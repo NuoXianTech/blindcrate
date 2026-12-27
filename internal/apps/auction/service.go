@@ -31,7 +31,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -267,7 +266,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	if balance.Balance < carry+v.Auction.EntryFee {
 		return match.Reject(fmt.Sprintf(CarryShort, carry))
 	}
-	bizID := strconv.FormatUint(m.ID, 10)
+	bizID := m.PublicID.String()
 	remark := remarkOf(v.Name, vm.kind)
 	entry := v.Entry()
 	result, replayed, err := reward.Apply(tx, &reward.ApplyRequest{
@@ -1162,8 +1161,8 @@ func (st *state) settleWarehouse(tx *gorm.DB) error {
 		}
 	}
 	if len(afk) > 0 {
-		matchID := st.match.ID
-		match.AfterCommit(tx, func(ctx context.Context) { recordAfk(ctx, matchID, afk) })
+		matchID, publicID := st.match.ID, st.match.PublicID.String()
+		match.AfterCommit(tx, func(ctx context.Context) { recordAfk(ctx, matchID, publicID, afk) })
 	}
 	if err := match.SetRanks(tx, st.match.ID, ranks); err != nil {
 		return err
@@ -1197,9 +1196,9 @@ func (st *state) afkUsers(finals []lotSeatBid) []uint64 {
 }
 
 // recordAfk 记录挂机次数, 达到次数时禁赛; 失败只记录日志, 只是少算一次
-func recordAfk(ctx context.Context, matchID uint64, userIDs []uint64) {
+func recordAfk(ctx context.Context, matchID uint64, publicID string, userIDs []uint64) {
 	for _, userID := range userIDs {
-		ban, err := ranked.RecordAfk(ctx, userID, matchID)
+		ban, err := ranked.RecordAfk(ctx, userID, matchID, publicID)
 		if err != nil {
 			logger.ErrorF(ctx, "[Auction] record afk of user %d in match %d failed: %v", userID, matchID, err)
 			continue
@@ -1293,7 +1292,7 @@ func (st *state) refundUses(tx *gorm.DB, p *Player, uses []Use) error {
 	result, replayed, err := effect.Refund(tx, &effect.RefundRequest{
 		UserID:         p.UserID,
 		Items:          items,
-		BizID:          strconv.FormatUint(st.match.ID, 10),
+		BizID:          st.match.PublicID.String(),
 		IdempotencyKey: matchKey(st.match.ID, "use_refund", p.UserID),
 		Remark:         remarkOf(st.auction.Venue.Name, st.kind()),
 	})
@@ -1320,7 +1319,7 @@ func (st *state) changeWallet(tx *gorm.DB, p *Player, amount, frozen int64, bizT
 		Amount:         amount,
 		FrozenAmount:   frozen,
 		BizType:        bizType,
-		BizID:          strconv.FormatUint(st.match.ID, 10),
+		BizID:          st.match.PublicID.String(),
 		IdempotencyKey: matchKey(st.match.ID, action, p.UserID),
 		Remark:         remarkOf(st.auction.Venue.Name, st.kind()),
 	})
@@ -1337,7 +1336,7 @@ func (st *state) applyReward(tx *gorm.DB, p *Player, bundle reward.Bundle, bizTy
 		UserID:         p.UserID,
 		Bundle:         bundle,
 		BizType:        bizType,
-		BizID:          strconv.FormatUint(st.match.ID, 10),
+		BizID:          st.match.PublicID.String(),
 		IdempotencyKey: matchKey(st.match.ID, action, p.UserID),
 		Remark:         remarkOf(st.auction.Venue.Name, st.kind()),
 	})
@@ -1398,9 +1397,9 @@ func rejectBid(format string, args ...any) error {
 
 // BidRequest 出价
 type BidRequest struct {
-	MatchID uint64 `json:"match_id"`
-	Round   int32  `json:"round"`  // 出价的轮次, 与当前轮次不一致时拒绝, 避免上一轮的出价落到下一轮
-	Amount  int64  `json:"amount"` // 0 表示不加价; 否则不低于当前拍品的起拍价和自己之前的出价, 不超过剩余资金
+	MatchID match.PublicID `json:"match_id" swaggertype:"string"`
+	Round   int32          `json:"round"`  // 出价的轮次, 与当前轮次不一致时拒绝, 避免上一轮的出价落到下一轮
+	Amount  int64          `json:"amount"` // 0 表示不加价; 否则不低于当前拍品的起拍价和自己之前的出价, 不超过剩余资金
 }
 
 // loadBiddingState 校验用户是否在出价阶段的当前轮次中, 并加载暗拍状态和该玩家的座位号
@@ -1444,7 +1443,7 @@ func wrapBidAdvanceErr(err error) error {
 // 不满足出价规则时返回 *bidError, 原因可以直接展示。
 func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView, error) {
 	var pushedView *AuctionView
-	_, err := match.Advance(ctx, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
+	_, err := match.AdvanceForPlayer(ctx, userID, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
 		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)
 		if err != nil {
 			return nil, err
@@ -1488,9 +1487,9 @@ func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView
 
 // UseRequest 使用道具
 type UseRequest struct {
-	MatchID uint64 `json:"match_id"`
-	Round   int32  `json:"round"`   // 使用时的轮次, 与当前轮次不一致时拒绝
-	ItemID  uint64 `json:"item_id"` // 效果属于对局场景的物品
+	MatchID match.PublicID `json:"match_id" swaggertype:"string"`
+	Round   int32          `json:"round"`   // 使用时的轮次, 与当前轮次不一致时拒绝
+	ItemID  uint64         `json:"item_id"` // 效果属于对局场景的物品
 }
 
 // UseItem 真人在出价阶段对当前拍品使用一个道具: 扣除一个, 按效果算出情报并保存, 返回使用后自己的视角; 不影响出价和本轮的判定
@@ -1498,7 +1497,7 @@ type UseRequest struct {
 // 本轮已出过价也可以用, 情报留到这个拍品之后几轮; 次数上限按整个仓库计。不满足使用规则时返回 *bidError, 原因可以直接展示。
 func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView, error) {
 	var matchItems []DepotItem
-	_, err := match.Advance(ctx, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
+	_, err := match.AdvanceForPlayer(ctx, userID, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
 		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)
 		if err != nil {
 			return nil, err
@@ -1541,7 +1540,7 @@ func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView,
 		result, replayed, err := effect.Consume(tx, &effect.UseRequest{
 			UserID:         userID,
 			ItemID:         req.ItemID,
-			BizID:          strconv.FormatUint(m.ID, 10),
+			BizID:          m.PublicID.String(),
 			IdempotencyKey: fmt.Sprintf("%s:%d", matchKey(m.ID, "use", userID), len(uses)+1),
 			Remark:         remarkOf(a.Venue.Name, st.kind()),
 			Scopes:         stats.MatchScopes(a.Venue.Code, st.kind()),
@@ -1627,24 +1626,21 @@ type UsableItem struct {
 //
 // 只看地图规则和背包, 不检查阶段、次数和练习局; 这个模式不能用道具时为空。
 // 对局不存在、不是暗拍或用户不是该局的真人玩家时返回 match.MatchNotFound。
-func QueryUsableItems(ctx context.Context, userID, matchID uint64) ([]UsableItem, error) {
+func QueryUsableItems(ctx context.Context, userID uint64, matchID match.PublicID) ([]UsableItem, error) {
 	tx := db.DB(ctx)
 	var m match.Match
-	if err := m.Exact(tx, matchID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fault.NotFound(match.MatchNotFound)
-		}
+	if err := m.ForPlayer(tx, userID, matchID); err != nil {
 		return nil, err
 	}
 	var a Match
-	if err := tx.Where("match_id = ?", matchID).Limit(1).Find(&a).Error; err != nil {
+	if err := tx.Where("match_id = ?", m.ID).Limit(1).Find(&a).Error; err != nil {
 		return nil, err
 	}
 	var joined int64
-	if err := tx.Model(&Player{}).Where("match_id = ? AND user_id = ?", matchID, userID).Count(&joined).Error; err != nil {
+	if err := tx.Model(&Player{}).Where("match_id = ? AND user_id = ?", m.ID, userID).Count(&joined).Error; err != nil {
 		return nil, err
 	}
-	if a.MatchID == 0 || userID == 0 || joined == 0 {
+	if a.MatchID == 0 || joined == 0 {
 		return nil, fault.NotFound(match.MatchNotFound)
 	}
 

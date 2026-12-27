@@ -171,7 +171,6 @@ type WarehouseView struct {
 
 // PublicView 一局暗拍中所有人都看得到的部分
 type PublicView struct {
-	MatchID     uint64         `json:"match_id"`
 	Mode        string         `json:"mode"`
 	Status      string         `json:"status"`
 	Phase       string         `json:"phase"`
@@ -190,12 +189,14 @@ type PublicView struct {
 // AuctionView 玩家看到的一局暗拍
 type AuctionView struct {
 	PublicView
-	Self SelfView `json:"self"`
+	MatchID match.PublicID `json:"match_id" swaggertype:"string"` // 22 位 Base64URL 对局编号
+	Self    SelfView       `json:"self"`
 }
 
 // AdminView 管理员看到的一局暗拍: 公开部分和每个拍品、每个座位的暗拍数据
 type AdminView struct {
 	PublicView
+	MatchID uint64   `json:"match_id"`
 	LotRows []Lot    `json:"lot_rows"` // 全部拍品, 含档次代码、价值和件数
 	Players []Player `json:"players"`  // 按座位号排序
 	Uses    []Use    `json:"uses"`     // 全部座位用过的道具和得到的情报, 按使用顺序
@@ -226,6 +227,7 @@ func (st *state) playerView(viewerID uint64, pub PublicView, uses []Use) *Auctio
 	fee, _ := splitEntry(self.EntryCost, st.auction.Venue.BidCurrency)
 	view := &AuctionView{
 		PublicView: pub,
+		MatchID:    m.PublicID,
 		Self: SelfView{
 			Seat:       self.Seat,
 			IsPractice: self.IsPractice,
@@ -260,7 +262,6 @@ func (st *state) publicView(items []DepotItem, uses []Use) PublicView {
 	rule := &a.Venue.Auction
 	ended := a.Outcome != ""
 	view := PublicView{
-		MatchID:     m.ID,
 		Mode:        m.Mode,
 		Status:      m.Status,
 		Phase:       m.Phase,
@@ -507,11 +508,6 @@ func (st *state) loadDetails(tx *gorm.DB, preloadedItems []DepotItem) ([]DepotIt
 
 // queryState 读出一局暗拍的状态、藏品和用掉的道具, 对局不存在或不是暗拍时返回 match.MatchNotFound
 func queryState(ctx context.Context, matchID uint64) (*state, []DepotItem, []Use, error) {
-	return queryStateWithItems(ctx, matchID, nil)
-}
-
-// queryStateWithItems 同 queryState, preloadedItems 非 nil 时跳过对不可变表 auction_depot_items 的重复查询
-func queryStateWithItems(ctx context.Context, matchID uint64, preloadedItems []DepotItem) (*state, []DepotItem, []Use, error) {
 	tx := db.DB(ctx)
 	var m match.Match
 	if err := m.Exact(tx, matchID); err != nil {
@@ -520,7 +516,12 @@ func queryStateWithItems(ctx context.Context, matchID uint64, preloadedItems []D
 		}
 		return nil, nil, nil, err
 	}
-	st, err := loadStateCore(tx, &m, false)
+	return queryStateWithItems(tx, &m, nil)
+}
+
+// queryStateWithItems 从已读取的对局加载暗拍详情, preloadedItems 非 nil 时复用已读取的藏品。
+func queryStateWithItems(tx *gorm.DB, m *match.Match, preloadedItems []DepotItem) (*state, []DepotItem, []Use, error) {
+	st, err := loadStateCore(tx, m, false)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, nil, fault.NotFound(match.MatchNotFound)
 	}
@@ -535,13 +536,18 @@ func queryStateWithItems(ctx context.Context, matchID uint64, preloadedItems []D
 }
 
 // QueryAuction 获取用户参与的一局暗拍, 对局不存在、不是暗拍或用户不是该局的真人玩家时返回 match.MatchNotFound
-func QueryAuction(ctx context.Context, userID, matchID uint64) (*AuctionView, error) {
+func QueryAuction(ctx context.Context, userID uint64, matchID match.PublicID) (*AuctionView, error) {
 	return queryAuctionWithItems(ctx, userID, matchID, nil)
 }
 
 // queryAuctionWithItems 同 QueryAuction, 允许复用同一请求中已读取的不可变货仓藏品
-func queryAuctionWithItems(ctx context.Context, userID, matchID uint64, preloadedItems []DepotItem) (*AuctionView, error) {
-	st, items, uses, err := queryStateWithItems(ctx, matchID, preloadedItems)
+func queryAuctionWithItems(ctx context.Context, userID uint64, matchID match.PublicID, preloadedItems []DepotItem) (*AuctionView, error) {
+	tx := db.DB(ctx)
+	var m match.Match
+	if err := m.ForPlayer(tx, userID, matchID); err != nil {
+		return nil, err
+	}
+	st, items, uses, err := queryStateWithItems(tx, &m, preloadedItems)
 	if err != nil {
 		return nil, err
 	}
@@ -558,7 +564,7 @@ func QueryAdminAuction(ctx context.Context, matchID uint64) (*AdminView, error) 
 	if err != nil {
 		return nil, err
 	}
-	view := &AdminView{PublicView: st.publicView(items, uses), LotRows: st.lots, Players: st.players, Uses: uses}
+	view := &AdminView{MatchID: st.match.ID, PublicView: st.publicView(items, uses), LotRows: st.lots, Players: st.players, Uses: uses}
 	view.Host = hostView(&st.auction, st.hints, st.hypes, true)
 	return view, nil
 }

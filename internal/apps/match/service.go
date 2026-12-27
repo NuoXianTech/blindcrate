@@ -29,7 +29,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -74,6 +73,19 @@ type AdvanceFunc func(tx *gorm.DB, m *Match, players []Player) (*Phase, error)
 // 切换阶段后, 提交后设置新阶段的超时任务并推送 MessageUpdated; 推送和设置超时失败只记录日志, 超时任务由巡检补上。
 // fn 中用 AfterCommit 登记的回调在提交后执行, 在 MessageUpdated 之后。
 func Advance(ctx context.Context, matchID uint64, fn AdvanceFunc) (*Match, error) {
+	return advance(ctx, func(tx *gorm.DB, m *Match) error {
+		return lockMatch(tx, m, matchID)
+	}, fn)
+}
+
+// AdvanceForPlayer 按公开编号锁定玩家参与的对局。与超时任务、管理员操作共用同一行锁。
+func AdvanceForPlayer(ctx context.Context, userID uint64, id PublicID, fn AdvanceFunc) (*Match, error) {
+	return advance(ctx, func(tx *gorm.DB, m *Match) error {
+		return m.ForPlayer(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
+	}, fn)
+}
+
+func advance(ctx context.Context, lock func(*gorm.DB, *Match) error, fn AdvanceFunc) (*Match, error) {
 	var (
 		m        Match
 		players  []Player
@@ -82,13 +94,13 @@ func Advance(ctx context.Context, matchID uint64, fn AdvanceFunc) (*Match, error
 	)
 	txCtx, hooks := withCommitHooks(ctx)
 	err := db.DB(txCtx).Transaction(func(tx *gorm.DB) error {
-		if err := lockMatch(tx, &m, matchID); err != nil {
+		if err := lock(tx, &m); err != nil {
 			return err
 		}
 		if m.Status != StatusPlaying {
 			return fault.Conflict(MatchNotPlaying)
 		}
-		if err := tx.Where("match_id = ?", matchID).Order("seat").Find(&players).Error; err != nil {
+		if err := tx.Where("match_id = ?", m.ID).Order("seat").Find(&players).Error; err != nil {
 			return err
 		}
 
@@ -105,7 +117,7 @@ func Advance(ctx context.Context, matchID uint64, fn AdvanceFunc) (*Match, error
 			return err
 		}
 		// 钩子可能写入了名次, 推送前重新读取
-		return tx.Where("match_id = ?", matchID).Order("seat").Find(&players).Error
+		return tx.Where("match_id = ?", m.ID).Order("seat").Find(&players).Error
 	})
 	if err != nil {
 		return nil, err
@@ -168,8 +180,8 @@ func Cancel(ctx context.Context, matchID uint64, reason string) (*Match, error) 
 		}
 
 		mails := make([]mailbox.Mail, 0, len(players))
-		sourceID := strconv.FormatUint(m.ID, 10)
-		content := cancelMailContent(m.ID, reason, modeFound)
+		sourceID := m.PublicID.String()
+		content := cancelMailContent(sourceID, reason, modeFound)
 		for _, p := range players {
 			if p.IsBot() {
 				continue
@@ -195,9 +207,9 @@ func Cancel(ctx context.Context, matchID uint64, reason string) (*Match, error) 
 }
 
 // cancelMailContent 构造管理员取消对局通知邮件正文
-func cancelMailContent(matchID uint64, reason string, modeFound bool) string {
+func cancelMailContent(matchID, reason string, modeFound bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "你参与的对局 #%d 已被管理员取消。", matchID)
+	fmt.Fprintf(&b, "你参与的对局 #%s 已被管理员取消。", matchID)
 	if trimmed := strings.TrimSpace(reason); trimmed != "" {
 		fmt.Fprintf(&b, "原因: %s。", trimmed)
 	}
@@ -415,7 +427,7 @@ type PlayerView struct {
 
 // MatchView 玩家看到的对局
 type MatchView struct {
-	ID          uint64       `json:"id"`
+	ID          PublicID     `json:"id" swaggertype:"string"` // 22 位 Base64URL 对局编号
 	Mode        string       `json:"mode"`
 	Status      string       `json:"status"`
 	Phase       string       `json:"phase"`
@@ -432,7 +444,7 @@ type MatchView struct {
 // View 以 viewerID 的视角查看对局
 func (d *MatchDetail) View(viewerID uint64) MatchView {
 	view := MatchView{
-		ID:          d.ID,
+		ID:          d.PublicID,
 		Mode:        d.Mode,
 		Status:      d.Status,
 		Phase:       d.Phase,
@@ -463,8 +475,9 @@ const activeMatchSelectExpr = "CASE WHEN m.status = ? AND m.released_at IS NULL 
 //
 // 建局受 lockMatchUsers 串行保护且释放/结束不可逆, 对局 ID 严格递增, 因此只有用户最近的一局可能是进行中且未释放的。
 type userMatchState struct {
-	Latest uint64
-	Active uint64
+	Latest   uint64
+	Active   uint64
+	PublicID PublicID // 最近一局的公开编号
 }
 
 // userMatchStateRow 查询用户对局状态时的扫描结构
@@ -472,20 +485,21 @@ type userMatchStateRow struct {
 	UserID        uint64
 	LatestMatchID uint64
 	ActiveMatchID uint64
+	PublicID      PublicID
 }
 
 // queryUserMatchState 一次索引点查同时获取用户的最近一局和进行中的对局, 避免遍历用户的全部历史对局
 func queryUserMatchState(tx *gorm.DB, userID uint64) (userMatchState, error) {
 	var row userMatchStateRow
 	if err := tx.Raw(
-		"SELECT mp.match_id AS latest_match_id, "+activeMatchSelectExpr+" "+
+		"SELECT mp.match_id AS latest_match_id, m.public_id, "+activeMatchSelectExpr+" "+
 			"FROM (SELECT match_id FROM match_players WHERE user_id = ? ORDER BY match_id DESC LIMIT 1) mp "+
 			"JOIN matches m ON m.id = mp.match_id",
 		StatusPlaying, userID,
 	).Scan(&row).Error; err != nil {
 		return userMatchState{}, err
 	}
-	return userMatchState{Latest: row.LatestMatchID, Active: row.ActiveMatchID}, nil
+	return userMatchState{Latest: row.LatestMatchID, Active: row.ActiveMatchID, PublicID: row.PublicID}, nil
 }
 
 // queryUserMatchStates 批量查询多个用户的最近一局和进行中的对局, 每人仅读取 1 条索引项和 1 次主键回表
@@ -509,7 +523,7 @@ func queryUserMatchStates(tx *gorm.DB, userIDs []uint64) (map[uint64]userMatchSt
 		return nil, err
 	}
 	for _, row := range rows {
-		states[row.UserID] = userMatchState{Latest: row.LatestMatchID, Active: row.ActiveMatchID}
+		states[row.UserID] = userMatchState{Latest: row.LatestMatchID, Active: row.ActiveMatchID, PublicID: row.PublicID}
 	}
 	return states, nil
 }
@@ -520,7 +534,7 @@ func buildUserMatchStatesSQL(count int) string {
 	for i := range values {
 		values[i] = "(CAST(? AS BIGINT))"
 	}
-	return "SELECT u.user_id, mp.match_id AS latest_match_id, " + activeMatchSelectExpr + " " +
+	return "SELECT u.user_id, mp.match_id AS latest_match_id, m.public_id, " + activeMatchSelectExpr + " " +
 		"FROM (VALUES " + strings.Join(values, ", ") + ") AS u(user_id) " +
 		"CROSS JOIN LATERAL (" +
 		"SELECT match_id FROM match_players WHERE user_id = u.user_id ORDER BY match_id DESC LIMIT 1" +
@@ -539,25 +553,32 @@ func activeMatchID(tx *gorm.DB, userID uint64) (uint64, error) {
 
 // QueryCurrentMatch 获取用户正在进行中的对局, 没有时返回 nil
 func QueryCurrentMatch(ctx context.Context, userID uint64) (*MatchView, error) {
-	matchID, err := activeMatchID(db.DB(ctx), userID)
-	if err != nil || matchID == 0 {
+	state, err := queryUserMatchState(db.DB(ctx), userID)
+	if err != nil || state.Active == 0 {
 		return nil, err
 	}
-	return QueryUserMatch(ctx, userID, matchID)
+	return QueryUserMatch(ctx, userID, state.PublicID)
 }
 
-// QueryUserMatch 获取用户参与过的一局对局, 不是该局的玩家时返回 MatchNotFound
-func QueryUserMatch(ctx context.Context, userID, matchID uint64) (*MatchView, error) {
-	var matches []Match
-	if err := db.DB(ctx).
-		Where("id = ? AND id IN (SELECT match_id FROM match_players WHERE user_id = ?)", matchID, userID).
-		Limit(1).Find(&matches).Error; err != nil {
+// ForPlayer 按公开编号读取真人参与的对局, 对非参与者和不存在的对局返回同一错误。
+func (m *Match) ForPlayer(tx *gorm.DB, userID uint64, id PublicID) error {
+	if userID == 0 {
+		return fault.NotFound(MatchNotFound)
+	}
+	err := tx.Where("public_id = ? AND id IN (SELECT match_id FROM match_players WHERE user_id = ?)", id, userID).Take(m).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return fault.NotFound(MatchNotFound)
+	}
+	return err
+}
+
+// QueryUserMatch 获取用户参与过的一局对局
+func QueryUserMatch(ctx context.Context, userID uint64, id PublicID) (*MatchView, error) {
+	var m Match
+	if err := m.ForPlayer(db.DB(ctx), userID, id); err != nil {
 		return nil, err
 	}
-	if len(matches) == 0 {
-		return nil, fault.NotFound(MatchNotFound)
-	}
-	details, err := LoadDetails(db.DB(ctx), matches)
+	details, err := LoadDetails(db.DB(ctx), []Match{m})
 	if err != nil {
 		return nil, err
 	}
@@ -593,7 +614,7 @@ func QueryUserMatches(ctx context.Context, userID uint64, req *ListMatchesReques
 	for i := range details {
 		views[i] = details[i].View(userID)
 	}
-	if err := attachSummaries(ctx, userID, views); err != nil {
+	if err := attachSummaries(ctx, userID, details, views); err != nil {
 		return 0, nil, err
 	}
 	return total, views, nil
@@ -611,11 +632,11 @@ func FilterMode(query *gorm.DB, prefix, suffix string) *gorm.DB {
 }
 
 // attachSummaries 按玩法代码的前缀找到实现了 Summarizer 的提供者, 为对局附带摘要
-func attachSummaries(ctx context.Context, viewerID uint64, views []MatchView) error {
+func attachSummaries(ctx context.Context, viewerID uint64, details []MatchDetail, views []MatchView) error {
 	ids := make(map[string][]uint64)
-	for _, view := range views {
-		if prefix, _, ok := strings.Cut(view.Mode, ":"); ok {
-			ids[prefix] = append(ids[prefix], view.ID)
+	for _, detail := range details {
+		if prefix, _, ok := strings.Cut(detail.Mode, ":"); ok {
+			ids[prefix] = append(ids[prefix], detail.ID)
 		}
 	}
 	for prefix, matchIDs := range ids {
@@ -628,7 +649,7 @@ func attachSummaries(ctx context.Context, viewerID uint64, views []MatchView) er
 			return err
 		}
 		for i := range views {
-			if summary, ok := summaries[views[i].ID]; ok {
+			if summary, ok := summaries[details[i].ID]; ok {
 				views[i].Summary = summary
 			}
 		}

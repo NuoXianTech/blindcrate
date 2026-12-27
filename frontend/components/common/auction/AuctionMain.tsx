@@ -41,7 +41,7 @@ function newer<T extends { version: number }>(prev: T | null, next: T): T {
  * 拍卖桌: 拍品进度、当前拍品(或点开查看的其他拍品)的货仓、座位、出价和结算
  * 以 auction:updated 和 match:updated 推送为准; 推送不保证送达, 连上 WebSocket 后和阶段到期后迟迟没有推送时重新拉取
  */
-export function AuctionMain({matchId}: { matchId: number }) {
+export function AuctionMain({matchId}: { matchId: string }) {
   const {user} = useAuth();
   const connected = useWsConnected();
   const [view, setView] = useState<AuctionView | null>(null);

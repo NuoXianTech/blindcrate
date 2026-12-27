@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
 import {Swords} from 'lucide-react';
@@ -26,9 +26,9 @@ import {MATCH_MESSAGES, MATCH_STATUS, type MatchView} from '@/lib/services/match
 const DISMISSED_KEY = 'match:rejoin-dismissed';
 
 /** 这局是否已经选择过暂不回去 */
-export function isDismissed(id: number) {
+export function isDismissed(id: string) {
   try {
-    return sessionStorage.getItem(DISMISSED_KEY) === String(id);
+    return sessionStorage.getItem(DISMISSED_KEY) === id;
   } catch {
     return false;
   }
@@ -46,33 +46,52 @@ export function CurrentMatchBanner() {
   const connected = useWsConnected();
   const [match, setMatch] = useState<MatchView | null>(null);
   // 进入页面或重连时就已经在进行的对局, 只有它弹出对话框; 在大厅排到的新对局会直接进入, 不用问
-  const [found, setFound] = useState<number | null>(null);
+  const [found, setFound] = useState<string | null>(null);
   // 选择过暂不回去的对局
-  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const request = useRef<{prompt: boolean} | null>(null);
+  const load = useCallback(async (prompt = true) => {
     if (!user) {
+      request.current = null;
       setMatch(null);
+      setFound(null);
+      setDismissed(null);
       return;
     }
+    // 跨局推送触发的新查询也要保留重连时的回局提示。
+    const pending = {prompt: prompt || !!request.current?.prompt};
+    request.current = pending;
     try {
       const current = await services.match.getCurrentMatch();
+      if (request.current !== pending) return;
       if (current && isDismissed(current.id)) setDismissed(current.id);
-      setMatch(current);
-      setFound(current?.id ?? null);
+      // 同局推送只保护较新的版本, 不能让上一局的结算推送丢掉新局的查询结果。
+      setMatch((prev) => current && prev?.id === current.id && prev.version > current.version ? prev : current);
+      if (pending.prompt) setFound(current?.id ?? null);
     } catch {
       // 只是提示, 失败时保留上次的结果
+    } finally {
+      if (request.current === pending) request.current = null;
     }
   }, [user]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 切换页面和重连后刷新
     void load();
+    return () => {
+      request.current = null;
+    };
   }, [load, pathname, connected]);
 
   useWsEvent<MatchView>(MATCH_MESSAGES.updated, (view) => {
-    // 推送可能乱序, 同一局只采用 version 更大的
-    setMatch((prev) => (prev?.id === view.id && prev.version > view.version ? prev : view));
+    // 公开编号没有顺序。跨局推送可能迟到, 以服务端的当前对局为准。
+    if (match?.id !== view.id) {
+      void load(false);
+      return;
+    }
+    if (view.version <= match.version) return;
+    setMatch((prev) => (prev?.id === view.id && prev.version < view.version ? view : prev));
   });
 
   const active = !!match && match.status === MATCH_STATUS.playing && !match.released_at;
@@ -81,7 +100,7 @@ export function CurrentMatchBanner() {
   const dismiss = () => {
     setDismissed(match.id);
     try {
-      sessionStorage.setItem(DISMISSED_KEY, String(match.id));
+      sessionStorage.setItem(DISMISSED_KEY, match.id);
     } catch {
       // 不能写 sessionStorage 时下次进入再问一次
     }

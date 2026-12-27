@@ -63,7 +63,7 @@ return {count, ban}
 // RecordAfk 记录用户在一局排位中挂机, 24 小时内的次数达到设置时禁止排位; 在对局结算的事务提交后调用
 //
 // 返回本次的禁赛时长, 没有禁赛为 0。
-func RecordAfk(ctx context.Context, userID, matchID uint64) (time.Duration, error) {
+func RecordAfk(ctx context.Context, userID, matchID uint64, publicID string) (time.Duration, error) {
 	cfg, err := settings.Ranked.Get(ctx)
 	if err != nil {
 		return 0, err
@@ -79,27 +79,27 @@ func RecordAfk(ctx context.Context, userID, matchID uint64) (time.Duration, erro
 	}
 	ban := time.Duration(result[1]) * time.Millisecond
 	if ban > 0 {
-		notifyAfkBan(ctx, userID, matchID, ban)
+		notifyAfkBan(ctx, userID, publicID, ban)
 	}
 	return ban, nil
 }
 
 // notifyAfkBan 触发挂机禁赛后通过系统邮件告知玩家, 发信失败只记录告警不影响禁赛生效
-func notifyAfkBan(ctx context.Context, userID, matchID uint64, ban time.Duration) {
+func notifyAfkBan(ctx context.Context, userID uint64, publicID string, ban time.Duration) {
 	var sent *mailbox.Sent
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		sent, err = mailbox.Send(tx, []mailbox.Mail{{
 			UserID:   userID,
 			Source:   SourceAfkBan,
-			SourceID: strconv.FormatUint(matchID, 10),
+			SourceID: publicID,
 			Title:    afkBanMailTitle,
-			Content:  fmt.Sprintf(afkBanMailContent, matchID, formatRemaining(ban)),
+			Content:  fmt.Sprintf(afkBanMailContent, publicID, formatRemaining(ban)),
 		}})
 		return err
 	})
 	if err != nil {
-		logger.WarnF(ctx, "[Ranked] send afk ban mail to %d for match %d failed: %v", userID, matchID, err)
+		logger.WarnF(ctx, "[Ranked] send afk ban mail to %d for match %s failed: %v", userID, publicID, err)
 		return
 	}
 	sent.Push(ctx)
