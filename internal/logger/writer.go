@@ -1,0 +1,89 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package logger
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/config"
+	"go.uber.org/zap/zapcore"
+	"gopkg.in/natefinch/lumberjack.v2"
+)
+
+const (
+	logBufferSize          = 256 * 1024
+	logBufferFlushInterval = time.Second
+)
+
+var (
+	logWriter         zapcore.WriteSyncer
+	initLogWriterOnce sync.Once
+	initLogWriterErr  error
+)
+
+// GetLogWriter 获取带内存缓冲的日志输出写入器, 避免高频日志逐条同步阻塞系统调用
+func GetLogWriter() (zapcore.WriteSyncer, error) {
+	initLogWriterOnce.Do(func() {
+		logWriter, initLogWriterErr = initWriter()
+	})
+
+	return logWriter, initLogWriterErr
+}
+
+func initWriter() (zapcore.WriteSyncer, error) {
+	logConfig := config.Config.Log
+
+	var ws zapcore.WriteSyncer
+	if logConfig.Output == "file" {
+		// 初始化日志目录
+		logPath := logConfig.FilePath
+		logDir := filepath.Dir(logPath)
+		if err := os.MkdirAll(logDir, 0750); err != nil {
+			return nil, fmt.Errorf("[Logger] create log file dir err: %w", err)
+		}
+
+		// 配置日志轮转
+		logOutput := &lumberjack.Logger{
+			Filename:   logPath,
+			MaxSize:    logConfig.MaxSize,
+			MaxBackups: logConfig.MaxBackups,
+			MaxAge:     logConfig.MaxAge,
+			Compress:   logConfig.Compress,
+		}
+		ws = zapcore.AddSync(logOutput)
+	} else {
+		ws = zapcore.AddSync(os.Stdout)
+	}
+
+	return &zapcore.BufferedWriteSyncer{
+		WS:            ws,
+		Size:          logBufferSize,
+		FlushInterval: logBufferFlushInterval,
+	}, nil
+}
