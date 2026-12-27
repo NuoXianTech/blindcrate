@@ -13,7 +13,7 @@ export class AuctionService extends BaseService {
   protected static readonly basePath = '/auctions';
 
   /** 自己视角的一局暗拍, 断线重连后用它恢复 */
-  static getAuction(matchId: number) {
+  static getAuction(matchId: string) {
     return this.get<AuctionView>(`/${matchId}`);
   }
 
@@ -23,7 +23,7 @@ export class AuctionService extends BaseService {
   }
 
   /** 背包中这局可以用的道具, 只看地图规则和背包, 不检查阶段和剩余次数 */
-  static listUsableItems(matchId: number) {
+  static listUsableItems(matchId: string) {
     return this.get<{ items: UsableItem[] }>(`/${matchId}/items`);
   }
 

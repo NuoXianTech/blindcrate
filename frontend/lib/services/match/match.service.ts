@@ -9,7 +9,7 @@ export class MatchService extends BaseService {
     return this.get<MatchmakingStatus>('/matchmaking');
   }
 
-  /** 加入玩法的匹配队列, 凑够一局时立即开局, 此时 match_id 不为 0; 匹配或排位需要人机验证时必须带上令牌 */
+  /** 加入玩法的匹配队列, 凑够一局时立即开局, 此时 match_id 不为 null; 匹配或排位需要人机验证时必须带上令牌 */
   static joinMatchmaking(mode: string, captcha?: string) {
     return this.post<MatchmakingStatus>('/matchmaking', {mode}, captchaConfig(captcha));
   }
@@ -30,7 +30,7 @@ export class MatchService extends BaseService {
   }
 
   /** 当前用户参与的一局, 结束后仍可查看 */
-  static getMatch(id: number) {
+  static getMatch(id: string) {
     return this.get<MatchView>(`/matches/${id}`);
   }
 }

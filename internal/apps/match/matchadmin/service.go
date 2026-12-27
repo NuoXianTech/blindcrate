@@ -36,6 +36,9 @@ func QueryMatches(ctx context.Context, req *ListMatchesRequest) (int64, []match.
 	offset := (req.Current - 1) * req.Size
 
 	query := match.FilterMode(db.DB(ctx).Model(&match.Match{}), req.Prefix, req.Suffix)
+	if req.PublicID != nil {
+		query = query.Where("public_id = ?", *req.PublicID)
+	}
 	if req.Status != "" {
 		query = query.Where("status = ?", req.Status)
 	}

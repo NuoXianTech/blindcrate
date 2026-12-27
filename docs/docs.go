@@ -3388,6 +3388,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "精确查找玩家看到的 22 位对局编号",
+                        "name": "public_id",
+                        "in": "query"
+                    },
+                    {
                         "maximum": 100,
                         "minimum": 1,
                         "type": "integer",
@@ -8228,8 +8234,8 @@ const docTemplate = `{
                 "summary": "获取当前用户参与的一局暗拍",
                 "parameters": [
                     {
-                        "type": "integer",
-                        "description": "match id",
+                        "type": "string",
+                        "description": "对局编号 (22 位 Base64URL)",
                         "name": "match_id",
                         "in": "path",
                         "required": true
@@ -8299,8 +8305,8 @@ const docTemplate = `{
                 "summary": "获取背包中这局可以用的道具",
                 "parameters": [
                     {
-                        "type": "integer",
-                        "description": "match id",
+                        "type": "string",
+                        "description": "对局编号 (22 位 Base64URL)",
                         "name": "match_id",
                         "in": "path",
                         "required": true
@@ -10557,8 +10563,8 @@ const docTemplate = `{
                 "summary": "获取当前用户参与过的一局对局",
                 "parameters": [
                     {
-                        "type": "integer",
-                        "description": "match id",
+                        "type": "string",
+                        "description": "对局编号 (22 位 Base64URL)",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -10665,7 +10671,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "凑够一局时立即开局, 此时返回的 match_id 不为 0, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时, 排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局, 最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送 match:matchmaking_rejected",
+                "description": "凑够一局时立即开局, 此时返回的 match_id 不为 null, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时, 排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局, 最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送 match:matchmaking_rejected",
                 "consumes": [
                     "application/json"
                 ],
@@ -12333,7 +12339,8 @@ const docTemplate = `{
                     }
                 },
                 "match_id": {
-                    "type": "integer"
+                    "description": "22 位 Base64URL 对局编号",
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"
@@ -16459,6 +16466,10 @@ const docTemplate = `{
                     "description": "当前阶段的截止时间, 不限时或已结束时为空",
                     "type": "string"
                 },
+                "public_id": {
+                    "description": "玩家看到的 22 位对局编号",
+                    "type": "string"
+                },
                 "released_at": {
                     "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
@@ -16511,6 +16522,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/match.PlayerDetail"
                     }
                 },
+                "public_id": {
+                    "description": "玩家看到的 22 位对局编号",
+                    "type": "string"
+                },
                 "released_at": {
                     "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
@@ -16542,7 +16557,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
-                    "type": "integer"
+                    "description": "22 位 Base64URL 对局编号",
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"
@@ -16585,8 +16601,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "match_id": {
-                    "description": "正在进行中的对局, 没有时为 0",
-                    "type": "integer"
+                    "description": "正在进行中的对局编号, 没有时为 null",
+                    "type": "string",
+                    "x-nullable": true
                 },
                 "queue": {
                     "description": "正在排队的玩法, 没有排队时为空",

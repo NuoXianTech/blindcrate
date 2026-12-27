@@ -26,6 +26,7 @@ package auction
 
 import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/gin-gonic/gin"
 )
@@ -35,7 +36,7 @@ import (
 // @Summary 获取当前用户参与的一局暗拍
 // @Description 进行中时只公开货仓大小、已经扫出的轮廓和自己的出价、反馈与情报, 结算后公开全部藏品、每个座位的出价和用过的道具; 断线重连后用它恢复, 之后以 ws 推送的 auction:updated 为准。出价通过 ws 消息 auction:bid 提交, 道具通过 auction:use 使用
 // @Produce json
-// @Param match_id path int true "match id"
+// @Param match_id path string true "对局编号 (22 位 Base64URL)"
 // @Success 200 {object} reply.Response{data=AuctionView}
 // @Failure 400 {object} reply.Response
 // @Failure 401 {object} reply.Response
@@ -45,7 +46,7 @@ import (
 // @Router /api/v1/auctions/{match_id} [get]
 func GetAuction(c *gin.Context) {
 	ctx := c.Request.Context()
-	matchID, ok := reply.ID(c, "match_id")
+	matchID, ok := match.PublicIDParam(c, "match_id")
 	if !ok {
 		return
 	}
@@ -68,7 +69,7 @@ type ListUsableItemsResponseData struct {
 // @Summary 获取背包中这局可以用的道具
 // @Description 效果属于对局场景、地图的道具规则允许且数量大于 0 的物品; 不检查阶段、剩余次数和练习局, 以 self.uses_left 为准。道具通过 ws 消息 auction:use 使用
 // @Produce json
-// @Param match_id path int true "match id"
+// @Param match_id path string true "对局编号 (22 位 Base64URL)"
 // @Success 200 {object} reply.Response{data=ListUsableItemsResponseData}
 // @Failure 400 {object} reply.Response
 // @Failure 401 {object} reply.Response
@@ -78,7 +79,7 @@ type ListUsableItemsResponseData struct {
 // @Router /api/v1/auctions/{match_id}/items [get]
 func ListUsableItems(c *gin.Context) {
 	ctx := c.Request.Context()
-	matchID, ok := reply.ID(c, "match_id")
+	matchID, ok := match.PublicIDParam(c, "match_id")
 	if !ok {
 		return
 	}

@@ -85,6 +85,7 @@ function MatchDetail({match: m, venueName, decimalsOf, onCancel}: {
         </DialogTitle>
         <DialogDescription>
           {modeLabel(m.mode)} · {parsed ? (auction?.venue.name ?? venueName(parsed.venue)) : m.mode} · {phaseLabel(m)}
+          <span className="mt-1 block">公开编号 <code className="select-all">{m.public_id}</code></span>
         </DialogDescription>
       </DialogHeader>
 

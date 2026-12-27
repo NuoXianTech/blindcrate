@@ -12,6 +12,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common/layout';
 import {useAdminList} from '@/hooks/use-admin-list';
 import {MODES, modeLabel, parseMode, type ModeKind} from '@/lib/auction';
+import {isMatchId} from '@/lib/match-id';
 import services from '@/lib/services';
 import {MATCH_STATUS, type AdminMatch} from '@/lib/services/match';
 import type {AdminVenue} from '@/lib/services/venue';
@@ -25,7 +26,7 @@ import {MatchDetailDialog} from './MatchDetailDialog';
 const VENUE_LIMIT = 100;
 
 /**
- * 对局管理: 按状态、模式、地图和玩家筛选对局, 查看详情, 取消卡住的对局
+ * 按公开编号、状态、模式、地图和玩家筛选对局, 查看详情, 取消卡住的对局
  * 可从可疑名单带 ?user_id=&other_id= 跳转过来, 查看两个人一起打的对局
  */
 export function MatchesMain() {
@@ -41,10 +42,11 @@ export function MatchesMain() {
   const [viewing, setViewing] = useState<AdminMatch | null>(null);
   const [cancelling, setCancelling] = useState<AdminMatch | null>(null);
 
-  const {isAdmin, data, loading, current, setCurrent, reload} = useAdminList(
-      ({current}) => services.matchAdmin.listMatches({
+  const {isAdmin, data, loading, current, setCurrent, keywordInput, setKeywordInput, handleSearch, reload} = useAdminList(
+      ({current, keyword}) => services.matchAdmin.listMatches({
         current,
         size: PAGE_SIZE,
+        public_id: keyword || undefined,
         status: status === ALL ? undefined : status,
         prefix: kind === ALL ? undefined : kind,
         suffix: venue === ALL ? undefined : venue,
@@ -68,14 +70,19 @@ export function MatchesMain() {
         });
   }, [isAdmin]);
 
-  const handleUserSearch = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleFilter = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const publicID = keywordInput.trim();
+    if (publicID && !isMatchId(publicID)) {
+      toast.error('请输入完整的 22 位对局公开编号');
+      return;
+    }
     const value = userInput.trim();
     if (value && !/^\d+$/.test(value)) {
       toast.error('用户 ID 只能填数字');
       return;
     }
-    setCurrent(1);
+    handleSearch(e);
     setUserID(value ? Number(value) : undefined);
   };
   const changeFilter = (set: (value: string) => void) => (value: string) => {
@@ -89,14 +96,24 @@ export function MatchesMain() {
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold">对局管理</h1>
 
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <form onSubmit={handleUserSearch} className="flex flex-1 gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <form onSubmit={handleFilter} className="flex flex-wrap items-center gap-2 sm:mr-auto">
+          <Input
+            placeholder="对局公开编号"
+            aria-label="对局公开编号"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={keywordInput}
+            onChange={(e) => setKeywordInput(e.target.value)}
+            className="font-mono sm:w-60"
+          />
           <Input
             inputMode="numeric"
             placeholder="玩家的用户 ID"
+            aria-label="玩家的用户 ID"
             value={userInput}
             onChange={(e) => setUserInput(e.target.value)}
-            className="sm:max-w-40"
+            className="flex-1 sm:w-40 sm:flex-none"
           />
           <Button type="submit" variant="secondary">
             <Search />
@@ -164,7 +181,7 @@ export function MatchesMain() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>ID</TableHead>
+              <TableHead>ID / 公开编号</TableHead>
               <TableHead>模式</TableHead>
               <TableHead>地图</TableHead>
               <TableHead>状态</TableHead>
@@ -225,7 +242,10 @@ function MatchRow({match: m, venueName, onView, onCancel}: {
 
   return (
     <TableRow>
-      <TableCell className="font-mono tabular-nums">{m.id}</TableCell>
+      <TableCell className="font-mono">
+        #{m.id}
+        <span className="block select-all text-xs text-muted-foreground">{m.public_id}</span>
+      </TableCell>
       <TableCell>{modeLabel(m.mode)}</TableCell>
       <TableCell className="max-w-40 truncate">{parsed ? venueName(parsed.venue) : m.mode}</TableCell>
       <TableCell>

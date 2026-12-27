@@ -32,6 +32,7 @@ import (
 	"strings"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/NuoXianTech/blindcrate/internal/captcha"
@@ -63,7 +64,7 @@ func deviceOf(c *gin.Context) string {
 // JoinMatchmaking
 // @Tags match
 // @Summary 加入匹配队列
-// @Description 凑够一局时立即开局, 此时返回的 match_id 不为 0, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时, 排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局, 最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送 match:matchmaking_rejected
+// @Description 凑够一局时立即开局, 此时返回的 match_id 不为 null, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时, 排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局, 最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送 match:matchmaking_rejected
 // @Accept json
 // @Produce json
 // @Param X-Captcha-Token header string false "人机验证令牌, 匹配或排位开启人机验证且不在验证冷却内时必填, 见 /api/v1/settings/captcha/{scene}"
@@ -202,11 +203,21 @@ func ListMatches(c *gin.Context) {
 	reply.OK(c, ListMatchesResponseData{Total: total, Matches: matches})
 }
 
+// PublicIDParam 读取玩家接口中的对局编号, 格式错误时返回 400。
+func PublicIDParam(c *gin.Context, name string) (PublicID, bool) {
+	var id PublicID
+	if err := id.UnmarshalText([]byte(c.Param(name))); err != nil {
+		reply.Error(c, http.StatusBadRequest, fault.InvalidParams)
+		return PublicID{}, false
+	}
+	return id, true
+}
+
 // GetMatch
 // @Tags match
 // @Summary 获取当前用户参与过的一局对局
 // @Produce json
-// @Param id path int true "match id"
+// @Param id path string true "对局编号 (22 位 Base64URL)"
 // @Success 200 {object} reply.Response{data=MatchView}
 // @Failure 400 {object} reply.Response
 // @Failure 401 {object} reply.Response
@@ -216,7 +227,7 @@ func ListMatches(c *gin.Context) {
 // @Router /api/v1/matches/{id} [get]
 func GetMatch(c *gin.Context) {
 	ctx := c.Request.Context()
-	matchID, ok := reply.ID(c, "id")
+	matchID, ok := PublicIDParam(c, "id")
 	if !ok {
 		return
 	}

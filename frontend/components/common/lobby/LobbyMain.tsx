@@ -55,8 +55,9 @@ function LobbyContent() {
   const changing = useRef(false);
   const refreshRequested = useRef(false);
   const statusRead = useRef(0);
-  const navigated = useRef<number | null>(null);
-  const latestUpdate = useRef<{id: number; version: number} | null>(null);
+  const navigated = useRef<string | null>(null);
+  // 只在同一局内比较版本, 避免上一局迟到的消息覆盖新局的开局推送。
+  const updates = useRef(new Map<string, {version: number; active: boolean}>());
   const [joining, setJoining] = useState<{ venue: string; kind: ModeKind } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [viewing, setViewing] = useState<Venue | null>(null);
@@ -76,7 +77,7 @@ function LobbyContent() {
     if (next) setStatusError('');
   }, [invalidateStatus]);
 
-  const enterMatch = useCallback((id: number) => {
+  const enterMatch = useCallback((id: string) => {
     // 已拿到开局结果, 不再补做等待期间的旧刷新请求。
     refreshRequested.current = false;
     applyStatus({queue: null, match_id: id});
@@ -84,6 +85,19 @@ function LobbyContent() {
     navigated.current = id;
     router.push(matchHref(id));
   }, [applyStatus, router]);
+
+  // 开局推送可能早于入队响应, 也可能在刷新途中已结算。以服务器返回的当前编号查找对应推送。
+  const syncStatus = useCallback((next: MatchmakingStatus, joined = false) => {
+    const id = next.match_id;
+    const update = id && updates.current.get(id);
+    if (update && !update.active) {
+      applyStatus({queue: null, match_id: null});
+    } else if (id && (joined || update) && !isDismissed(id)) {
+      enterMatch(id);
+    } else {
+      applyStatus(next);
+    }
+  }, [applyStatus, enterMatch]);
 
   const loadStatus = useCallback(async (afterMutation = false) => {
     if (changing.current && !afterMutation) {
@@ -95,14 +109,28 @@ function LobbyContent() {
     try {
       const next = await services.match.getMatchmaking();
       if (id !== statusRead.current) return;
-      applyStatus(next);
+      syncStatus(next);
     } catch (err) {
       if (id !== statusRead.current) return;
       applyStatus(null);
       setStatusError(toErrorMessage(err));
       toast.error(toErrorMessage(err));
     }
-  }, [applyStatus]);
+  }, [applyStatus, syncStatus]);
+
+  // 开局推送可能比入队响应早很多。立即核对编号, 只有确认开局后才能使进行中的请求失效。
+  const confirmStart = async (matchID: string) => {
+    if (!changing.current) return loadStatus();
+    refreshRequested.current = true;
+    const read = statusRead.current;
+    try {
+      const next = await services.match.getMatchmaking();
+      if (read !== statusRead.current || next.match_id !== matchID || !updates.current.get(matchID)?.active) return;
+      syncStatus(next);
+    } catch {
+      // 确认失败时继续等待入队或离队响应, 随后补查状态。
+    }
+  };
 
   useEffect(() => {
     services.venue.listVenues()
@@ -121,29 +149,31 @@ function LobbyContent() {
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 进入大厅和重连后拉取匹配状态
+    // 进入大厅和重连后拉取匹配状态
     void loadStatus();
   }, [connected, loadStatus]);
 
-  useEffect(() => invalidateStatus, [invalidateStatus]);
+  useEffect(() => () => {
+    refreshRequested.current = false;
+    invalidateStatus();
+  }, [invalidateStatus]);
 
   useWsEvent<MatchView>(MATCH_MESSAGES.updated, (view) => {
-    const previous = latestUpdate.current;
-    if (previous && (view.id < previous.id || (view.id === previous.id && view.version <= previous.version))) return;
-    if (latestStatus.current?.match_id && latestStatus.current.match_id > view.id) return;
-    latestUpdate.current = {id: view.id, version: view.version};
+    const previous = updates.current.get(view.id);
+    if (previous && view.version <= previous.version) return;
+    const active = view.status === MATCH_STATUS.playing && !view.released_at;
+    updates.current.set(view.id, {version: view.version, active});
     // 已释放的对局只剩开箱展示, 离开后不再拉回去
-    if (view.status !== MATCH_STATUS.playing || view.released_at) {
-      if (latestStatus.current?.match_id === view.id) applyStatus({queue: null, match_id: 0});
+    if (!active) {
+      if (latestStatus.current?.match_id === view.id) applyStatus({queue: null, match_id: null});
       return;
     }
-    // 断线回来后选择了暂不回去的对局也不再拉回去, 状态栏仍有回到对局的入口
-    if (isDismissed(view.id)) {
-      applyStatus({queue: null, match_id: view.id});
+    // 新收到的编号可能来自上一局的迟到推送, 跳转前先确认服务端的当前对局。
+    if (latestStatus.current?.match_id !== view.id) {
+      void confirmStart(view.id);
       return;
     }
-    // 开局后已出队, 先更新状态, 免得回到大厅时按旧的排队状态锁定导航
-    enterMatch(view.id);
+    syncStatus({queue: null, match_id: view.id});
   });
 
   useWsEvent<MatchmakingRejectedMessage>(MATCH_MESSAGES.matchmakingRejected, (msg) => {
@@ -174,11 +204,7 @@ function LobbyContent() {
       if (id !== statusRead.current) return;
       const next = await services.match.joinMatchmaking(modeCode(kind, venue.code), token);
       if (id !== statusRead.current) return;
-      if (next.match_id) {
-        enterMatch(next.match_id);
-        return;
-      }
-      applyStatus(next);
+      syncStatus(next, true);
     } catch (err) {
       // 关闭了验证弹窗, 还没有发起匹配
       if (err instanceof CancelledError) return;
@@ -196,14 +222,14 @@ function LobbyContent() {
   const leave = async () => {
     if (changing.current || !latestStatus.current?.queue) return;
     changing.current = true;
-    invalidateStatus();
+    const id = ++statusRead.current;
     setLeaving(true);
     try {
       await services.match.leaveMatchmaking();
     } catch (err) {
-      toast.error(toErrorMessage(err));
+      if (id === statusRead.current) toast.error(toErrorMessage(err));
     } finally {
-      await loadStatus(true);
+      if (id === statusRead.current) await loadStatus(true);
       changing.current = false;
       if (refreshRequested.current) await loadStatus();
       setLeaving(false);
@@ -212,7 +238,7 @@ function LobbyContent() {
 
   const queued = status?.queue ? parseMode(status.queue.mode) : null;
   const queuedVenue = venues?.find((v) => v.code === queued?.venue);
-  const busy = !!status && (status.queue !== null || status.match_id !== 0);
+  const busy = !!status && (status.queue !== null || status.match_id !== null);
 
   // 开局时只有大厅会进入对局, 加入和排队期间不能离开大厅
   useLockNavigation(joining !== null || !!status?.queue);

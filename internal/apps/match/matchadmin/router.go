@@ -40,13 +40,14 @@ import (
 
 // ListMatchesRequest 对局列表查询参数
 type ListMatchesRequest struct {
-	Current int     `json:"current" form:"current" binding:"min=1"`
-	Size    int     `json:"size" form:"size" binding:"min=1,max=100"`
-	Prefix  string  `json:"prefix" form:"prefix" binding:"max=32"` // 玩法代码冒号前的部分, 如 pve
-	Suffix  string  `json:"suffix" form:"suffix" binding:"max=32"` // 玩法代码冒号后的部分, 如地图代码
-	Status  string  `json:"status" form:"status" binding:"omitempty,oneof=playing finished cancelled"`
-	UserID  *uint64 `json:"user_id" form:"user_id"`   // 只看该用户参与的对局
-	OtherID *uint64 `json:"other_id" form:"other_id"` // 只看该用户也参与的对局, 与 user_id 一起用于查看两个人一起打的对局
+	Current  int             `json:"current" form:"current" binding:"min=1"`
+	Size     int             `json:"size" form:"size" binding:"min=1,max=100"`
+	PublicID *match.PublicID `json:"public_id" form:"public_id,parser=encoding.TextUnmarshaler" swaggertype:"string"` // 精确查找玩家看到的 22 位对局编号
+	Prefix   string          `json:"prefix" form:"prefix" binding:"max=32"`                                           // 玩法代码冒号前的部分, 如 pve
+	Suffix   string          `json:"suffix" form:"suffix" binding:"max=32"`                                           // 玩法代码冒号后的部分, 如地图代码
+	Status   string          `json:"status" form:"status" binding:"omitempty,oneof=playing finished cancelled"`
+	UserID   *uint64         `json:"user_id" form:"user_id"`   // 只看该用户参与的对局
+	OtherID  *uint64         `json:"other_id" form:"other_id"` // 只看该用户也参与的对局, 与 user_id 一起用于查看两个人一起打的对局
 }
 
 // ListMatchesResponseData 对局列表分页结果

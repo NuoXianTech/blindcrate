@@ -35,6 +35,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -64,12 +65,13 @@ func TestPublicViewSharedAcrossViewers(t *testing.T) {
 	}
 	st := &state{
 		match: &match.Match{
-			ID:      42,
-			Mode:    "ranked:dock",
-			Status:  match.StatusPlaying,
-			Phase:   PhaseBidding,
-			Round:   2,
-			Version: 5,
+			ID:       42,
+			PublicID: match.PublicID(uuid.New()),
+			Mode:     "ranked:dock",
+			Status:   match.StatusPlaying,
+			Phase:    PhaseBidding,
+			Round:    2,
+			Version:  5,
 		},
 		auction: Match{
 			MatchID:  42,
@@ -110,6 +112,9 @@ func TestPublicViewSharedAcrossViewers(t *testing.T) {
 	pub := st.publicView(items, uses)
 	v1 := st.playerView(101, pub, uses)
 	v2 := st.playerView(102, pub, uses)
+	if v1.MatchID != st.match.PublicID || v2.MatchID != st.match.PublicID {
+		t.Fatal("auction updates must use the same public ID for all players")
+	}
 	if !reflect.DeepEqual(v1, st.view(101, items, uses)) {
 		t.Fatalf("playerView(101) differs from view(101)")
 	}

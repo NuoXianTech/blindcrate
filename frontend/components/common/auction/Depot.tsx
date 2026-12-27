@@ -10,7 +10,7 @@ import {CurrencyIcon} from '@/components/common/wallet';
 import {useQualities} from '@/components/common/site';
 import type {Scan} from '@/hooks/use-scan';
 import {cellKey, formatRate} from '@/lib/auction';
-import {AUCTION_PHASE, HOST_HINT, type AuctionPublicView, type LotView, type PieceIntel} from '@/lib/services/auction';
+import {AUCTION_PHASE, HOST_HINT, type AuctionAdminView, type AuctionPublicView, type AuctionView, type LotView, type PieceIntel} from '@/lib/services/auction';
 import {formatAmount} from '@/lib/utils';
 
 /** 首轮和再次扫描时扫描线走完整个货仓的时长, 秒 */
@@ -184,7 +184,7 @@ function seenCells(view: AuctionPublicView, lot: LotView, intel?: Map<string, Pi
  * 开箱后按扫描顺序逐件扫描, 扫到时才显示轮廓、外观和回收价, 货仓价值随扫描累加
  */
 export function Depot({view, lot, decimals, scan, intel}: {
-  view: AuctionPublicView;
+  view: AuctionView | AuctionAdminView;
   /** 展示的拍品, 换拍品时需要换 key 重新挂载 */
   lot: LotView;
   decimals: number;

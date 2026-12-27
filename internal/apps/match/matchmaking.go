@@ -343,8 +343,8 @@ type QueueStatus struct {
 
 // MatchmakingStatus 用户的匹配状态, 排队和对局最多只有一个
 type MatchmakingStatus struct {
-	Queue   *QueueStatus `json:"queue"`    // 正在排队的玩法, 没有排队时为空
-	MatchID uint64       `json:"match_id"` // 正在进行中的对局, 没有时为 0
+	Queue   *QueueStatus `json:"queue"`                                                 // 正在排队的玩法, 没有排队时为空
+	MatchID *PublicID    `json:"match_id" swaggertype:"string" extensions:"x-nullable"` // 正在进行中的对局编号, 没有时为 null
 }
 
 // MatchmakingFailedMessage MessageMatchmakingFailed 的 data
@@ -559,10 +559,12 @@ func QueryMatchmakingStatus(ctx context.Context, userID uint64) (*MatchmakingSta
 		}
 	}
 
-	if status.MatchID, err = activeMatchID(db.DB(ctx), userID); err != nil {
+	state, err := queryUserMatchState(db.DB(ctx), userID)
+	if err != nil {
 		return nil, err
 	}
-	if status.MatchID != 0 {
+	if state.Active != 0 {
+		status.MatchID = &state.PublicID
 		// 读队列后可能刚好完成建局, 已提交的对局优先于较早读到的排队状态。
 		status.Queue = nil
 	}
