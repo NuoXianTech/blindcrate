@@ -28,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -84,9 +85,10 @@ func rejectBid(format string, args ...any) error {
 
 // BidRequest 出价
 type BidRequest struct {
-	MatchID match.PublicID `json:"match_id" swaggertype:"string"`
-	Round   int32          `json:"round"`  // 出价的轮次, 与当前轮次不一致时拒绝, 避免上一轮的出价落到下一轮
-	Amount  int64          `json:"amount"` // 0 表示不加价; 否则不低于当前拍品的起拍价和自己之前的出价, 不超过剩余资金
+	AgentTokenID uint64         `json:"-"` // 仅 MCP 入口设置，客户端不能指定
+	MatchID      match.PublicID `json:"match_id" swaggertype:"string"`
+	Round        int32          `json:"round"`  // 出价的轮次, 与当前轮次不一致时拒绝, 避免上一轮的出价落到下一轮
+	Amount       int64          `json:"amount"` // 0 表示不加价; 否则不低于当前拍品的起拍价和自己之前的出价, 不超过剩余资金
 }
 
 // loadBiddingState 校验用户是否在出价阶段的当前轮次中, 并加载暗拍状态和该玩家的座位号
@@ -131,6 +133,14 @@ func wrapBidAdvanceErr(err error) error {
 func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView, error) {
 	var pushedView *AuctionView
 	_, err := match.AdvanceForPlayer(ctx, userID, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
+		if req.AgentTokenID != 0 {
+			if !slices.ContainsFunc(players, func(p match.Player) bool { return p.UserID == userID && p.AgentTokenID == req.AgentTokenID }) {
+				return nil, rejectBid(match.MatchNotFound)
+			}
+			if _, err := match.AuthorizeAgent(tx, m.Mode, req.AgentTokenID, userID); err != nil {
+				return nil, err
+			}
+		}
 		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)
 		if err != nil {
 			return nil, err

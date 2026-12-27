@@ -28,16 +28,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"gorm.io/gorm"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"github.com/redis/go-redis/v9"
-	"gorm.io/gorm"
-	"strconv"
-	"strings"
-	"time"
 )
 
 // AgentTicket 由服务端写入队列，随回队保留。密钥明文不进 Redis。
@@ -52,7 +53,7 @@ const agentQueuesKey = "blindcrate:matchmaking:agent_deadlines"
 // checkAgentEntry 入队和组局都在账号锁内重查，防止等待期间被撤销或重复开局。
 func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 	ticket := u.Agent
-	kind, mapCode, _ := strings.Cut(code, ":")
+	kind, _, _ := strings.Cut(code, ":")
 	if ticket == nil {
 		if kind == "ai" {
 			return Reject("仅限智能体参与")
@@ -62,19 +63,9 @@ func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 	if ticket.RequestID == "" || ticket.TokenID == 0 || time.Since(time.UnixMilli(u.JoinedAt)) >= agentQueueLifetime {
 		return Reject("匹配请求已失效")
 	}
-	t, err := agent.Active(tx, ticket.TokenID, u.UserID)
-	if fault.KindOf(err) == fault.KindUnauthorized {
-		return Reject(agent.InvalidToken)
-	}
+	cfg, err := AuthorizeAgent(tx, code, ticket.TokenID, u.UserID)
 	if err != nil {
 		return err
-	}
-	cfg, err := settings.Agent.Load(tx)
-	if err != nil {
-		return err
-	}
-	if !t.Allows(cfg, kind) || !agent.AllowsVenue(cfg, mapCode) {
-		return Reject("未授权该模式")
 	}
 	var n int64
 	now := time.Now().In(schedule.Location)
@@ -93,6 +84,26 @@ func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 		return Reject("此请求已开局")
 	}
 	return nil
+}
+
+// AuthorizeAgent 在组局或出价获取锁后检查密钥、账号状态和当前管理员设置。
+func AuthorizeAgent(tx *gorm.DB, code string, tokenID, userID uint64) (*settings.AgentSettings, error) {
+	t, err := agent.Active(tx, tokenID, userID)
+	if err != nil {
+		if fault.KindOf(err) == fault.KindUnauthorized {
+			return nil, Reject(agent.InvalidToken)
+		}
+		return nil, err
+	}
+	cfg, err := settings.Agent.Load(tx)
+	if err != nil {
+		return nil, err
+	}
+	kind, mapCode, _ := strings.Cut(code, ":")
+	if !t.Allows(cfg, kind) || !agent.AllowsVenue(cfg, mapCode) {
+		return nil, Reject("未授权该模式或地图")
+	}
+	return cfg, nil
 }
 
 // AgentMatch 只允许发起该次匹配的密钥查询。已释放的对局仍可读取结算。

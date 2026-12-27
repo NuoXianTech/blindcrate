@@ -25,6 +25,8 @@
 package agentapi
 
 import (
+	"time"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
@@ -34,7 +36,6 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/captcha"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/gin-gonic/gin"
-	"time"
 )
 
 const (
@@ -51,11 +52,13 @@ type Access struct {
 	Settings *settings.AgentSettings `json:"settings"`
 	Tokens   []agent.Token           `json:"tokens"`
 }
+
 type CreateRequest struct {
 	Name   string `json:"name" binding:"required,max=48"`
 	Days   int    `json:"days" binding:"oneof=1 7 30 90"`
 	Ranked bool   `json:"ranked"`
 }
+
 type Created struct {
 	Key   string      `json:"key"`
 	Token agent.Token `json:"token"`

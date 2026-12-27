@@ -29,6 +29,7 @@ import (
 	"log"
 
 	"github.com/NuoXianTech/blindcrate/docs"
+	"github.com/NuoXianTech/blindcrate/internal/agentmcp"
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent/agentapi"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
@@ -156,6 +157,7 @@ func Serve() {
 
 		// API V1, 按是否需要登录、是否需要管理员分为三段
 		apiV1Router := apiGroup.Group("/v1")
+		apiV1Router.POST("/mcp", ratelimit.ByIP("mcp", ratelimit.PerMinute(300)), agentmcp.Handler())
 		publicRoutes(apiV1Router)
 		userRoutes(apiV1Router.Group("", auth.LoginRequired()))
 		adminRoutes(apiV1Router.Group("/admin", auth.LoginRequired(), admin.LoginAdminRequired()))

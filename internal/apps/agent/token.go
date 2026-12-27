@@ -30,13 +30,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"gorm.io/gorm"
 	"strings"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/db"
-	"gorm.io/gorm"
 )
 
 const Disabled = "智能体接入未开启"

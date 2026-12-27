@@ -37,7 +37,7 @@ func queueKeys(modeCode string) []string {
 // joinScript 用户不在任何队列中时加入队列, 同时记录匹配版本、来源与活跃玩法集合
 //
 // KEYS[1] 队列, KEYS[2] 用户所在的队列, KEYS[3] 来源, KEYS[4] 活跃玩法集合;
-// ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 当前毫秒时间戳, ARGV[4] 来源。
+// ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 当前毫秒时间戳, ARGV[4] 来源。智能体额外传入 KEYS[5] 截止时间集合和 ARGV[5] 截止毫秒。
 // 返回 {0, 加入时间}: 新加入; {1, 加入时间}: 已在同一个队列中; {2, 玩法}: 已在其他队列中。
 var joinScript = redis.NewScript(`
 local current = redis.call('HGET', KEYS[2], ARGV[1])
