@@ -191,7 +191,7 @@ func doLogin(ctx context.Context, identifier, password string) (*User, error) {
 		if !authSettings.EmailLoginEnabled {
 			return nil, fault.Forbidden(EmailLoginDisabled)
 		}
-		query = query.Where("LOWER(email) = LOWER(?) AND email_verified_at IS NOT NULL", identifier)
+		query = query.Where("email <> '' AND LOWER(email) = LOWER(?) AND email_verified_at IS NOT NULL", identifier)
 	} else {
 		query = query.Where("LOWER(username) = LOWER(?)", identifier)
 	}
@@ -329,7 +329,7 @@ func doRegister(ctx context.Context, username, password, rawEmail, code string) 
 
 		if authSettings.RegisterEmailRequired && email != "" {
 			var emailTaken bool
-			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = ?)", email).Scan(&emailTaken).Error; err != nil {
+			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM users WHERE email <> '' AND LOWER(email) = ?)", email).Scan(&emailTaken).Error; err != nil {
 				return err
 			}
 			if emailTaken {
@@ -527,7 +527,7 @@ func doSendEmailCode(ctx context.Context, userID uint64, rawEmail string) error 
 	// 邮箱已被其他用户绑定
 	var count int64
 	if err = db.DB(ctx).Model(&User{}).
-		Where("LOWER(email) = ? AND id <> ?", email, userID).
+		Where("email <> '' AND LOWER(email) = ? AND id <> ?", email, userID).
 		Count(&count).Error; err != nil {
 		return err
 	}
@@ -557,7 +557,7 @@ func doSendRegisterCode(ctx context.Context, rawEmail string) error {
 	}
 
 	var count int64
-	if err = db.DB(ctx).Model(&User{}).Where("LOWER(email) = ?", email).Count(&count).Error; err != nil {
+	if err = db.DB(ctx).Model(&User{}).Where("email <> '' AND LOWER(email) = ?", email).Count(&count).Error; err != nil {
 		return err
 	}
 	if count > 0 {

@@ -183,13 +183,12 @@ func (CarryPreference) TableName() string { return "auction_carry_preferences" }
 
 // Bid 每轮的一次出价, 真人提交时写入, 人机在本轮结束时写入; 拍品的前 N-1 轮结束后公开, 最后一轮和加轮在这个拍品结算后公开
 //
-// 唯一索引 uniq_auction_bids_match_id_round_seat 保证每人每轮只出价一次, 轮次在整个仓库内连续编号。
+// 联合主键保证每人每轮只出价一次, 轮次在整个仓库内连续编号。
 type Bid struct {
-	ID        uint64    `gorm:"primaryKey" json:"id"`
-	MatchID   uint64    `gorm:"not null;uniqueIndex:uniq_auction_bids_match_id_round_seat,priority:1" json:"match_id"`
+	MatchID   uint64    `gorm:"primaryKey;autoIncrement:false" json:"match_id"`
 	LotNo     int32     `gorm:"not null;default:1" json:"lot_no"`
-	Round     int32     `gorm:"not null;uniqueIndex:uniq_auction_bids_match_id_round_seat,priority:2" json:"round"`
-	Seat      int16     `gorm:"not null;uniqueIndex:uniq_auction_bids_match_id_round_seat,priority:3" json:"seat"`
+	Round     int32     `gorm:"primaryKey;autoIncrement:false" json:"round"`
+	Seat      int16     `gorm:"primaryKey;autoIncrement:false" json:"seat"`
 	Amount    int64     `gorm:"not null;default:0" json:"amount"` // 0 表示不加价
 	CreatedAt time.Time `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
 }
@@ -242,12 +241,11 @@ func (Use) TableName() string { return "auction_uses" }
 
 // HostHint 主持人在一轮开始时公开的关于当前拍品的提示, 只追加; 字段按类型使用其中的一部分, 见 constants.go 的 HostHint
 //
-// 唯一索引 uniq_auction_hints_match_id_round 保证每轮只有一条。
+// 联合主键保证每轮只有一条。
 type HostHint struct {
-	ID        uint64    `gorm:"primaryKey" json:"-"`
-	MatchID   uint64    `gorm:"not null;uniqueIndex:uniq_auction_hints_match_id_round,priority:1" json:"-"`
+	MatchID   uint64    `gorm:"primaryKey;autoIncrement:false" json:"-"`
 	LotNo     int32     `gorm:"not null;default:1" json:"lot_no"`
-	Round     int32     `gorm:"not null;uniqueIndex:uniq_auction_hints_match_id_round,priority:2" json:"round"`
+	Round     int32     `gorm:"primaryKey;autoIncrement:false" json:"round"`
 	Kind      string    `gorm:"size:16;not null" json:"kind"`
 	Quality   int16     `gorm:"not null;default:0" json:"quality"`
 	Count     int32     `gorm:"not null;default:0" json:"count"`

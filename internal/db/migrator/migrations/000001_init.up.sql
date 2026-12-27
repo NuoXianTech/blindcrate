@@ -20,8 +20,6 @@ CREATE TABLE IF NOT EXISTS users
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_username_lower ON users (LOWER(username));
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_email_lower ON users (LOWER(email)) WHERE email <> '';
 CREATE INDEX IF NOT EXISTS idx_users_banned_until ON users (banned_until);
-CREATE INDEX IF NOT EXISTS idx_users_last_login_at ON users (last_login_at);
-CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at);
 CREATE INDEX IF NOT EXISTS idx_users_avatar_url_rev ON users (REVERSE(avatar_url) COLLATE "C") WHERE avatar_url <> '';
 CREATE INDEX IF NOT EXISTS idx_users_username_lower_pattern ON users (LOWER(username) text_pattern_ops);
 CREATE INDEX IF NOT EXISTS idx_users_email_lower_pattern ON users (LOWER(email) text_pattern_ops) WHERE email <> '';
@@ -534,16 +532,14 @@ CREATE TABLE IF NOT EXISTS auction_carry_preferences
 -- 暗拍每轮的出价, 每人每轮一条, 0 表示不加价; 轮次在整个仓库内连续编号
 CREATE TABLE IF NOT EXISTS auction_bids
 (
-    id         BIGSERIAL PRIMARY KEY,
     match_id   BIGINT      NOT NULL,
     lot_no     INTEGER     NOT NULL DEFAULT 1,
     round      INTEGER     NOT NULL,
     seat       SMALLINT    NOT NULL,
     amount     BIGINT      NOT NULL DEFAULT 0,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (match_id, round, seat)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_auction_bids_match_id_round_seat ON auction_bids (match_id, round, seat);
 
 -- 暗拍货仓里的藏品, 开局时快照名称、回收价和扫描时长
 CREATE TABLE IF NOT EXISTS auction_depot_items
@@ -589,7 +585,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_auction_uses_match_id_seat_item_id_round 
 -- 暗拍中主持人每轮开始时公开的关于当前拍品的提示, 只追加; 是否说错在仓库结束后公开
 CREATE TABLE IF NOT EXISTS auction_hints
 (
-    id         BIGSERIAL PRIMARY KEY,
     match_id   BIGINT      NOT NULL,
     lot_no     INTEGER     NOT NULL DEFAULT 1,
     round      INTEGER     NOT NULL,
@@ -600,10 +595,9 @@ CREATE TABLE IF NOT EXISTS auction_hints
     y          SMALLINT    NOT NULL DEFAULT 0,
     above      BOOLEAN     NOT NULL DEFAULT FALSE, -- 货仓价值是否高于期望
     truthful   BOOLEAN     NOT NULL,              -- 提示是否属实
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (match_id, round)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_auction_hints_match_id_round ON auction_hints (match_id, round);
 
 -- 暗拍热度的每次变动, 只追加
 CREATE TABLE IF NOT EXISTS auction_hype_events
@@ -723,9 +717,6 @@ CREATE TABLE IF NOT EXISTS imports
     entries    JSONB       NOT NULL DEFAULT '[]', -- 每一项的处理结果
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-CREATE INDEX IF NOT EXISTS idx_imports_user_id ON imports (user_id);
-CREATE INDEX IF NOT EXISTS idx_imports_created_at ON imports (created_at);
 
 -- 游戏邮件, 每个收件人一行; 玩家删除和超出保留封数时为软删除, 来源单号仍然占用
 CREATE TABLE IF NOT EXISTS mails
