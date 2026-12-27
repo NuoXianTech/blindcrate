@@ -22,24 +22,43 @@
  * SOFTWARE.
  */
 
-package admin
+package ratelimit
 
 import (
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
-	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/gin-gonic/gin"
 )
 
-// LoginAdminRequired 要求当前用户为管理员, 必须放在 auth.LoginRequired 之后使用
-func LoginAdminRequired() gin.HandlerFunc {
+// ByIP 按客户端 IP 限流的中间件, 客户端 IP 的识别依赖 app.trusted_proxies 配置
+func ByIP(scope string, rule Rule) gin.HandlerFunc {
+	rule.check()
 	return func(c *gin.Context) {
 		// init trace
-		ctx, span := otel_trace.Start(c.Request.Context(), "LoginAdminRequired")
+		ctx, span := tracing.Start(c.Request.Context(), "RateLimitByIP")
+		defer span.End()
+
+		if allowed, wait := Allow(ctx, IPKey(scope, c.ClientIP()), rule); !allowed {
+			abortTooManyRequests(c, wait)
+			return
+		}
+		c.Next()
+	}
+}
+
+// ByUser 按当前登录用户限流的中间件, 需要放在 auth.LoginRequired 之后
+func ByUser(scope string, rule Rule) gin.HandlerFunc {
+	rule.check()
+	return func(c *gin.Context) {
+		// init trace
+		ctx, span := tracing.Start(c.Request.Context(), "RateLimitByUser")
 		defer span.End()
 
 		user, ok := auth.GetUserFromContext(c)
@@ -47,15 +66,16 @@ func LoginAdminRequired() gin.HandlerFunc {
 			reply.Abort(c, http.StatusUnauthorized, fault.Unauthorized)
 			return
 		}
-		if !user.IsAdmin {
-			reply.Abort(c, http.StatusForbidden, Forbidden)
+		if allowed, wait := Allow(ctx, UserKey(scope, user.ID), rule); !allowed {
+			abortTooManyRequests(c, wait)
 			return
 		}
-
-		// log
-		logger.InfoF(ctx, "[LoginAdminRequired] %d %s", user.ID, user.Username)
-
-		// next
 		c.Next()
 	}
+}
+
+// abortTooManyRequests 返回 429, Retry-After 为还需等待的秒数
+func abortTooManyRequests(c *gin.Context, wait time.Duration) {
+	c.Header("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	reply.Abort(c, http.StatusTooManyRequests, TooManyRequests)
 }

@@ -22,7 +22,7 @@
  * SOFTWARE.
  */
 
-package otel_trace
+package tracing
 
 import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"

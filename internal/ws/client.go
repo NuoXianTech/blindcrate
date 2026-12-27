@@ -35,7 +35,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
 	"github.com/coder/websocket"
 	"go.opentelemetry.io/otel/attribute"
@@ -273,7 +273,7 @@ func (c *Client) drainInbound(ctx context.Context) {
 // execute 执行单条业务处理函数、记录链路追踪与日志并回写响应
 func (c *Client) execute(ctx context.Context, job inboundJob) {
 	// 每条消息单独记录 trace, 与 HTTP 请求一样按采样率采样
-	ctx, span := otel_trace.Start(ctx, "WebSocket_"+job.msg.Type, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer))
+	ctx, span := tracing.Start(ctx, "WebSocket_"+job.msg.Type, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer))
 	defer span.End()
 	span.SetAttributes(
 		attribute.String("ws.type", job.msg.Type),

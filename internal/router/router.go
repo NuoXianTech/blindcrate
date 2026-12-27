@@ -80,7 +80,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
 	"github.com/NuoXianTech/blindcrate/internal/storage"
 	"github.com/NuoXianTech/blindcrate/internal/version"
@@ -94,7 +94,7 @@ import (
 
 func Serve() {
 	defer logger.Sync()
-	defer otel_trace.Shutdown(context.Background())
+	defer tracing.Shutdown(context.Background())
 
 	// 运行模式
 	if config.Config.App.Env == "production" {
