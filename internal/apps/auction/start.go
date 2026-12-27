@@ -54,7 +54,6 @@ func (vm *venueMode) Start(tx *gorm.DB, m *match.Match, players []match.Player) 
 			Code:        v.Code,
 			Name:        v.Name,
 			BidCurrency: v.BidCurrency,
-			EntryCost:   v.Entry(),
 			Auction:     v.Auction,
 			Consumables: v.Consumables,
 			Host:        v.Host,

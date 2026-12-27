@@ -58,6 +58,12 @@ func loadState(tx *gorm.DB, m *match.Match) (*state, error) {
 	return loadStateCore(tx, m, true)
 }
 
+// playersWithRank 只在展示结算结果和对局历史时关联座位, 出价过程中不查名次。
+func playersWithRank(tx *gorm.DB) *gorm.DB {
+	return tx.Select("auction_players.*, mp.rank AS match_rank").
+		Joins("LEFT JOIN match_players mp ON mp.match_id = auction_players.match_id AND mp.seat = auction_players.seat")
+}
+
 // loadStateCore 读出对局的暗拍核心状态; loadSubmitted 为 false 时由后续 loadDetails 从 st.bids 推导 submitted
 func loadStateCore(tx *gorm.DB, m *match.Match, loadSubmitted bool) (*state, error) {
 	st := &state{match: m, submitted: map[int16]bool{}}
@@ -71,7 +77,11 @@ func loadStateCore(tx *gorm.DB, m *match.Match, loadSubmitted bool) (*state, err
 		return nil, fmt.Errorf("auction: lot %d of match %d not found", st.auction.Lot, m.ID)
 	}
 	st.lot = &st.lots[st.auction.Lot-1]
-	if err := tx.Where("match_id = ?", m.ID).Order("seat").Find(&st.players).Error; err != nil {
+	players := tx.Where("auction_players.match_id = ?", m.ID)
+	if st.auction.SettledAt != nil {
+		players = playersWithRank(players)
+	}
+	if err := players.Order("auction_players.seat").Find(&st.players).Error; err != nil {
 		return nil, err
 	}
 	if loadSubmitted && m.Phase == PhaseBidding {

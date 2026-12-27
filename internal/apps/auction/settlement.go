@@ -132,10 +132,11 @@ func (st *state) settleWarehouse(tx *gorm.DB) error {
 		ranks = rankWarehouse(totals)
 	}
 
+	increments := make(map[uint64]stats.Values, len(st.players))
 	for i := range st.players {
 		p := &st.players[i]
 		p.Rank = ranks[p.Seat]
-		if err := tx.Model(p).Select("profit", "rank").Updates(p).Error; err != nil {
+		if err := tx.Model(p).Update("profit", p.Profit).Error; err != nil {
 			return err
 		}
 		if p.UserID == 0 || p.IsPractice {
@@ -166,9 +167,10 @@ func (st *state) settleWarehouse(tx *gorm.DB) error {
 		if slices.Contains(afk, p.UserID) {
 			values[ranked.MetricAfk] = 1
 		}
-		if err := stats.Add(tx, p.UserID, stats.MatchScopes(a.Venue.Code, st.kind()), now, values); err != nil {
-			return err
-		}
+		increments[p.UserID] = values
+	}
+	if err := stats.AddBatch(tx, increments, stats.MatchScopes(a.Venue.Code, st.kind()), now); err != nil {
+		return err
 	}
 	if sold > 0 && st.kind() == venue.ModeRanked {
 		if err := st.settleRatings(tx, ranks, now); err != nil {

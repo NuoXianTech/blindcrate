@@ -308,3 +308,21 @@ func TestSaveBotsBatchedSQL(t *testing.T) {
 		t.Fatalf("seat 4 in-memory state not updated: %+v", st.players[3])
 	}
 }
+
+func TestAuctionRankReadOnly(t *testing.T) {
+	tx, err := gorm.Open(postgres.New(postgres.Config{Conn: noopConnPool{}, PreferSimpleProtocol: true}), &gorm.Config{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := Player{MatchID: 9, Seat: 1, UserID: 10, Rank: 2}
+	insert := tx.ToSQL(func(q *gorm.DB) *gorm.DB { return q.Create(&player) })
+	if strings.Contains(insert, "rank") {
+		t.Fatalf("unexpected rank in auction insert: %s", insert)
+	}
+	query := tx.ToSQL(func(q *gorm.DB) *gorm.DB { return playersWithRank(q).Find(&[]Player{}) })
+	for _, part := range []string{"mp.rank AS match_rank", "mp.match_id = auction_players.match_id", "mp.seat = auction_players.seat"} {
+		if !strings.Contains(query, part) {
+			t.Fatalf("missing %q: %s", part, query)
+		}
+	}
+}

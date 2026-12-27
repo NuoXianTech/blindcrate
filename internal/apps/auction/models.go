@@ -57,8 +57,7 @@ type Snapshot struct {
 	Code        string               `json:"code"`
 	Name        string               `json:"name"`
 	BidCurrency string               `json:"bid_currency"`
-	EntryCost   reward.Bundle        `json:"entry_cost"` // 开局时扣除的全部代价, 含出价货币的入场费
-	Auction     venue.AuctionRule    `json:"auction"`    // 仓库的拍卖参数, 起拍价等按拍品的, 见 Lot.Rule
+	Auction     venue.AuctionRule    `json:"auction"` // 仓库的拍卖参数, 起拍价等按拍品的, 见 Lot.Rule
 	Consumables venue.ConsumableRule `json:"consumables"`
 	Host        venue.HostRule       `json:"host"`
 	GapSeconds  int32                `json:"gap_seconds"` // 拍品开箱后停留多久进入下一个, 见 venue.LotRule
@@ -131,7 +130,7 @@ type Player struct {
 	Bid         int64         `gorm:"not null;default:0" json:"bid"`                                      // 当前拍品的出价, 0 表示还没出过价; 每个拍品开拍时清零
 	BidAt       *time.Time    `json:"bid_at"`                                                             // 当前出价的提交时间, 加轮用完仍并列时先出价的人成交
 	Profit      int64         `gorm:"not null;default:0" json:"profit"`                                   // 仓库结算后的盈亏, 出价货币, 不含准入时扣除的入场代价; 练习局按正式局计算
-	Rank        int16         `gorm:"not null;default:0" json:"rank"`                                     // 仓库的名次, 全部流拍时为 0
+	Rank        int16         `gorm:"column:match_rank;->;-:migration" json:"rank"`                       // 仓库的名次, 全部流拍时为 0
 	RatingDelta int32         `gorm:"not null;default:0" json:"rating_delta"`                             // 本局段位分的变化, 只有排位且至少成交一个拍品时有
 	Rating      int32         `gorm:"not null;default:0" json:"rating"`                                   // 结算后的段位分, 同上
 	CreatedAt   time.Time     `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
