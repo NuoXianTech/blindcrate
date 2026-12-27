@@ -1,0 +1,236 @@
+import type {Effect, EffectId, Track, TrackId} from './registry';
+
+export interface AudioPreferences {
+  audio_muted: boolean;
+  master_volume: number;
+  music_volume: number;
+  sfx_volume: number;
+  ui_volume: number;
+  pause_on_hidden: boolean;
+}
+
+type Channel = 'master' | 'music' | 'sfx' | 'ui';
+type Mixer = Record<Channel, GainNode>;
+const MAX_VOICES = 16;
+const MAX_DELAY_MS = 500;
+
+function gain(ctx: AudioContext, output: AudioNode, value: number) {
+  const node = ctx.createGain();
+  node.gain.value = value;
+  node.connect(output);
+  return node;
+}
+
+/** 每个登录会话一个实例。构造期间不访问浏览器 API。 */
+export class AudioEngine {
+  private readonly effects: Record<EffectId, Effect>;
+  private readonly tracks: Record<TrackId, Track>;
+  private settings?: AudioPreferences;
+  private ctx?: AudioContext;
+  private mixer?: Mixer;
+  private hidden = false;
+  private cache = new Map<string, Promise<AudioBuffer>>();
+  private voices = new Map<AudioBufferSourceNode, EffectId>();
+  private last = new Map<EffectId, number>();
+  private generation = 0;
+  private music?: HTMLAudioElement;
+  private musicGain?: GainNode;
+  private requested?: TrackId;
+  private current?: TrackId;
+  private fadeTimer?: ReturnType<typeof setTimeout>;
+
+  constructor(effects: Record<EffectId, Effect>, tracks: Record<TrackId, Track>) {
+    this.effects = effects;
+    this.tracks = tracks;
+  }
+
+  private volume(channel: Channel) {
+    if (!this.settings || this.settings.audio_muted) return 0;
+    return this.settings[`${channel}_volume`] / 100;
+  }
+
+  private get paused() {
+    return this.hidden && this.settings?.pause_on_hidden;
+  }
+
+  private audible(channel: Channel) {
+    return !this.paused && this.volume('master') > 0 && this.volume(channel) > 0;
+  }
+
+  configure(settings: AudioPreferences) {
+    this.settings = settings;
+    if (this.ctx && this.mixer) {
+      for (const channel of ['master', 'music', 'sfx', 'ui'] as const) {
+        this.mixer[channel].gain.setTargetAtTime(this.volume(channel), this.ctx.currentTime, 0.01);
+      }
+    }
+    this.sync();
+  }
+
+  setHidden(hidden: boolean) {
+    this.hidden = hidden;
+    this.sync();
+  }
+
+  /** 由用户交互同步调用。浏览器拒绝时留到下次交互重试。 */
+  unlock() {
+    if (!this.audible('master')) return;
+    try {
+      if (!this.ctx) {
+        const ctx = new AudioContext();
+        const master = gain(ctx, ctx.destination, this.volume('master'));
+        this.mixer = {
+          master,
+          music: gain(ctx, master, this.volume('music')),
+          sfx: gain(ctx, master, this.volume('sfx')),
+          ui: gain(ctx, master, this.volume('ui')),
+        };
+        this.ctx = ctx;
+      }
+      this.sync();
+    } catch {
+      // 无音频设备或 API 不可用, 游戏仍可继续。
+    }
+  }
+
+  private sync() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.audible('master')) {
+      this.stopEffects();
+      this.music?.pause();
+      if (this.paused) void ctx.suspend().catch(() => undefined);
+      return;
+    }
+    if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
+    if (!this.audible('music')) this.music?.pause();
+    else if (this.requested && (this.current !== this.requested || this.music?.paused)) {
+      void this.startMusic(this.requested);
+    }
+  }
+
+  private load(ctx: AudioContext, src: string) {
+    const cached = this.cache.get(src);
+    if (cached) return cached;
+    const pending = fetch(src).then(async (response) => {
+      if (!response.ok) throw new Error('音效加载失败');
+      return ctx.decodeAudioData(await response.arrayBuffer());
+    }).catch((error) => {
+      if (this.cache.get(src) === pending) this.cache.delete(src);
+      throw error;
+    });
+    this.cache.set(src, pending);
+    return pending;
+  }
+
+  async preload(ids: EffectId[]) {
+    const ctx = this.ctx;
+    if (!ctx || !this.audible('master')) return;
+    await Promise.allSettled(ids.map((id) => this.load(ctx, this.effects[id].src)));
+  }
+
+  release(ids: EffectId[]) {
+    for (const id of ids) this.cache.delete(this.effects[id].src);
+  }
+
+  /** 不积压被拦截的音效。解码期间离场、静音或超时则丢弃。 */
+  async play(id: EffectId): Promise<boolean> {
+    const {ctx, mixer, generation} = this;
+    const clip = this.effects[id];
+    if (!ctx || !mixer || !this.audible(clip.channel)) return false;
+    const start = performance.now();
+    try {
+      const buffer = await this.load(ctx, clip.src);
+      const now = performance.now();
+      if (generation !== this.generation || ctx.state !== 'running' ||
+        now - start > MAX_DELAY_MS || !this.audible(clip.channel) ||
+        now - (this.last.get(id) ?? -Infinity) < clip.cooldown ||
+        this.voices.size >= MAX_VOICES ||
+        [...this.voices.values()].filter((other) => other === id).length >= clip.maxInstances) return false;
+      const source = ctx.createBufferSource();
+      const level = gain(ctx, mixer[clip.channel], clip.volume);
+      source.buffer = buffer;
+      source.connect(level);
+      source.onended = () => {
+        this.voices.delete(source);
+        source.disconnect();
+        level.disconnect();
+      };
+      source.start();
+      this.last.set(id, now);
+      this.voices.set(source, id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private stopEffects() {
+    this.generation++;
+    for (const source of this.voices.keys()) source.stop();
+    this.voices.clear();
+    this.last.clear();
+  }
+
+  playMusic(id: TrackId) {
+    this.requested = id;
+    return this.startMusic(id);
+  }
+
+  private async startMusic(id: TrackId) {
+    const {ctx, mixer} = this;
+    if (!ctx || !mixer || !this.audible('music')) return false;
+    const track = this.tracks[id];
+    try {
+      if (!this.music) {
+        const element = new Audio();
+        this.musicGain = gain(ctx, mixer.music, 0);
+        ctx.createMediaElementSource(element).connect(this.musicGain);
+        this.music = element;
+      }
+      clearTimeout(this.fadeTimer);
+      if (this.current !== id) {
+        this.music.src = track.src;
+        this.music.loop = track.loop;
+        this.current = id;
+      }
+      this.musicGain?.gain.setTargetAtTime(track.volume, ctx.currentTime, 0.025);
+      if (this.music.paused) await this.music.play();
+      return this.requested === id;
+    } catch {
+      return false;
+    }
+  }
+
+  stopMusic(fadeMs = 0) {
+    this.requested = undefined;
+    clearTimeout(this.fadeTimer);
+    const music = this.music;
+    if (!music) return;
+    const stop = () => {
+      music.pause();
+      music.removeAttribute('src');
+      music.load();
+      this.current = undefined;
+    };
+    if (fadeMs > 0 && this.ctx && this.musicGain && !music.paused) {
+      this.musicGain.gain.setTargetAtTime(0, this.ctx.currentTime, fadeMs / 5000);
+      this.fadeTimer = setTimeout(stop, fadeMs);
+    } else stop();
+  }
+
+  stopAll() {
+    this.stopEffects();
+    this.stopMusic();
+  }
+
+  dispose() {
+    this.stopAll();
+    this.cache.clear();
+    this.music = undefined;
+    this.musicGain = undefined;
+    this.mixer = undefined;
+    void this.ctx?.close().catch(() => undefined);
+    this.ctx = undefined;
+  }
+}
