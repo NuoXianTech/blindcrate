@@ -1,4 +1,4 @@
-import {SiteFooter} from '@/components/common/site';
+import {SiteFooter} from '@/features/site';
 
 /** 登录、注册等页面的布局: 内容居中, 不带导航, 底部备案号和联系邮箱 */
 export default function AuthLayout({children}: LayoutProps<'/'>) {

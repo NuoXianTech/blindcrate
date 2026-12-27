@@ -2,7 +2,7 @@ import type {Metadata} from 'next';
 import {notFound} from 'next/navigation';
 import {Suspense} from 'react';
 import {isMatchId} from '@/lib/match-id';
-import {AuctionMain} from '@/components/common/auction';
+import {AuctionMain} from '@/features/auction';
 
 export const metadata: Metadata = {title: '对局'};
 

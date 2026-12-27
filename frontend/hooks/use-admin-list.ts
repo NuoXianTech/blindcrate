@@ -2,7 +2,7 @@
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
-import {useAuth} from '@/components/common/auth';
+import {useAuth} from '@/features/auth';
 import {toErrorMessage} from '@/lib/services/core';
 
 /**

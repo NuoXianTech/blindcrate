@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {RedeemCodesMain} from '@/components/common/admin/redeem-codes';
+import {RedeemCodesMain} from '@/features/admin/redeem-codes';
 
 export const metadata: Metadata = {title: '兑换码'};
 

@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {CodexMain} from '@/components/common/codex';
+import {CodexMain} from '@/features/codex';
 
 export const metadata: Metadata = {title: '图鉴'};
 

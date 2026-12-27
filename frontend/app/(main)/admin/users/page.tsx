@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import type {Metadata} from 'next';
-import {UsersMain} from '@/components/common/admin/users';
+import {UsersMain} from '@/features/admin/users';
 
 export const metadata: Metadata = {title: '用户管理'};
 

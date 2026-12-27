@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {MailsMain} from '@/components/common/admin/mails';
+import {MailsMain} from '@/features/admin/mails';
 
 export const metadata: Metadata = {title: '游戏邮件'};
 

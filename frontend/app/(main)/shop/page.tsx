@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {ShopMain} from '@/components/common/shop';
+import {ShopMain} from '@/features/shop';
 
 export const metadata: Metadata = {title: '商城'};
 

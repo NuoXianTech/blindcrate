@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {WalletMain} from '@/components/common/wallet';
+import {WalletMain} from '@/features/wallet';
 
 export const metadata: Metadata = {title: '钱包'};
 
