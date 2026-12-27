@@ -103,14 +103,7 @@ func TestInitMigrationEmbeddedAndConsistent(t *testing.T) {
 	}
 
 	// 检查索引名无重复且包含全部性能索引、不再保留已被覆盖替代的旧索引
-	createIndexRe := regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([a-z0-9_]+)`)
-	indexes := make(map[string]bool)
-	for _, m := range createIndexRe.FindAllStringSubmatch(upSQL, -1) {
-		if indexes[m[1]] {
-			t.Errorf("duplicate index name %s in 000001_init.up.sql", m[1])
-		}
-		indexes[m[1]] = true
-	}
+	indexes := parseIndexes(t, upSQL)
 
 	requiredPerfIndexes := []string{
 		"idx_users_avatar_url_rev",
@@ -137,15 +130,32 @@ func TestInitMigrationEmbeddedAndConsistent(t *testing.T) {
 		"idx_checkins_cleanup_period",
 	}
 	for _, idx := range requiredPerfIndexes {
-		if !indexes[idx] {
+		if indexes[idx] == "" {
 			t.Errorf("expected performance index %s in 000001_init.up.sql", idx)
 		}
 	}
-	for _, obsolete := range []string{"idx_stats_board", "idx_ranked_ratings_board"} {
-		if indexes[obsolete] {
+	for _, obsolete := range []string{
+		"idx_stats_board", "idx_ranked_ratings_board",
+		"idx_users_last_login_at", "idx_users_created_at", "idx_imports_user_id", "idx_imports_created_at",
+		"uniq_auction_bids_match_id_round_seat", "uniq_auction_hints_match_id_round",
+	} {
+		if indexes[obsolete] != "" {
 			t.Errorf("obsolete index %s should be replaced in 000001_init.up.sql", obsolete)
 		}
 	}
+}
+
+func parseIndexes(t *testing.T, sql string) map[string]string {
+	t.Helper()
+	indexes := make(map[string]string)
+	re := regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+(\w+)`)
+	for _, m := range re.FindAllStringSubmatch(sql, -1) {
+		if indexes[m[1]] != "" {
+			t.Errorf("duplicate index name %s in 000001_init.up.sql", m[1])
+		}
+		indexes[m[1]] = m[2]
+	}
+	return indexes
 }
 
 func TestModelsMatchInitMigration(t *testing.T) {
@@ -153,7 +163,9 @@ func TestModelsMatchInitMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read 000001 up failed: %v", err)
 	}
-	sqlTables := parseCreateTableColumns(string(upRaw))
+	sqlTables, primaryKeys := parseCreateTableColumns(string(upRaw))
+	// 开发环境会执行 AutoMigrate, 防止模型标签重新创建已删除的索引。
+	indexes := parseIndexes(t, string(upRaw))
 
 	cache := &sync.Map{}
 	ns := schema.NamingStrategy{}
@@ -163,6 +175,14 @@ func TestModelsMatchInitMigration(t *testing.T) {
 		s, err := schema.Parse(m, cache, ns)
 		if err != nil {
 			t.Fatalf("parse model %T failed: %v", m, err)
+		}
+		if !slices.Equal(s.PrimaryFieldDBNames, primaryKeys[s.Table]) {
+			t.Errorf("primary key of %s: model %v, SQL %v", s.Table, s.PrimaryFieldDBNames, primaryKeys[s.Table])
+		}
+		for _, idx := range s.ParseIndexes() {
+			if indexes[idx.Name] != s.Table {
+				t.Errorf("model %T declares index %q missing from init SQL for %s", m, idx.Name, s.Table)
+			}
 		}
 		cols := make(map[string]bool)
 		for _, f := range s.Fields {
@@ -196,7 +216,8 @@ func TestModelsMatchInitMigration(t *testing.T) {
 	}
 }
 
-func parseCreateTableColumns(sql string) map[string]map[string]bool {
+func parseCreateTableColumns(sql string) (map[string]map[string]bool, map[string][]string) {
+	primaryKeys := make(map[string][]string)
 	// 先去掉行注释, 避免注释中的括号或逗号干扰解析
 	lines := strings.Split(sql, "\n")
 	for i, line := range lines {
@@ -241,14 +262,22 @@ func parseCreateTableColumns(sql string) map[string]map[string]bool {
 			}
 			first := strings.ToLower(strings.Trim(fields[0], `"`))
 			switch first {
-			case "constraint", "primary", "unique", "check", "foreign", "exclude":
+			case "primary":
+				for _, key := range strings.Split(item[strings.IndexByte(item, '(')+1:strings.LastIndexByte(item, ')')], ",") {
+					primaryKeys[name] = append(primaryKeys[name], strings.TrimSpace(key))
+				}
 				continue
+			case "constraint", "unique", "check", "foreign", "exclude":
+				continue
+			}
+			if strings.Contains(strings.ToUpper(item), "PRIMARY KEY") {
+				primaryKeys[name] = []string{first}
 			}
 			cols[first] = true
 		}
 		tables[name] = cols
 	}
-	return tables
+	return tables, primaryKeys
 }
 
 func splitTopLevelCSV(s string) []string {

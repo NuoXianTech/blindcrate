@@ -29,8 +29,8 @@ import "time"
 // Import 一次导入配置包的记录, 只增不改
 type Import struct {
 	ID        uint64            `gorm:"primaryKey" json:"id"`
-	UserID    uint64            `gorm:"not null;index:idx_imports_user_id" json:"user_id"` // 导入的管理员
-	Name      string            `gorm:"size:64;not null" json:"name"`                      // 配置包的名称
+	UserID    uint64            `gorm:"not null" json:"user_id"`      // 导入的管理员
+	Name      string            `gorm:"size:64;not null" json:"name"` // 配置包的名称
 	Author    string            `gorm:"size:64;not null;default:''" json:"author"`
 	Version   int32             `gorm:"not null" json:"version"`        // 配置包的格式版本
 	Digest    string            `gorm:"size:64;not null" json:"digest"` // 文件的 sha256
@@ -39,7 +39,7 @@ type Import struct {
 	Updated   int32             `gorm:"not null;default:0" json:"updated"`
 	Skipped   int32             `gorm:"not null;default:0" json:"skipped"`                                         // 跳过的项, 包括与已有配置相同的项
 	Entries   []PackEntryResult `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"entries,omitempty"` // 每一项的处理结果, 列表中不返回
-	CreatedAt time.Time         `gorm:"not null;default:now();autoCreateTime;index:idx_imports_created_at" json:"created_at"`
+	CreatedAt time.Time         `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
 }
 
 // TableName 自定义表名
