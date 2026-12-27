@@ -456,7 +456,6 @@ CREATE INDEX IF NOT EXISTS idx_venues_image_url_rev ON venues (REVERSE(image_url
 CREATE TABLE IF NOT EXISTS auction_matches
 (
     match_id   BIGINT PRIMARY KEY,
-    venue_id   BIGINT      NOT NULL,
     venue      JSONB       NOT NULL,            -- 开局时的地图配置快照
     lot_count  INTEGER     NOT NULL DEFAULT 1,  -- 拍品数, 开局时公开
     lot        INTEGER     NOT NULL DEFAULT 1,  -- 当前拍品的序号, 从 1 开始
