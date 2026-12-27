@@ -7,8 +7,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {CurrencyIcon} from '@/features/wallet';
 import {formatRate, formatRatio} from '@/lib/auction';
-import services from '@/lib/services';
-import type {AuctionView, LotView} from '@/lib/services/auction';
+import {AuctionService, type AuctionView, type LotView} from '@/lib/services/auction';
 import {toErrorMessage} from '@/lib/services/core';
 import {amountInput, formatAmount, parseAmount} from '@/lib/utils';
 
@@ -40,7 +39,7 @@ export function BidPanel({view, lot, decimals, onBid}: {
   const submit = async (value: number) => {
     setSubmitting(true);
     try {
-      onBid(await services.auction.bid({match_id: view.match_id, round: view.round, amount: value}));
+      onBid(await AuctionService.bid({match_id: view.match_id, round: view.round, amount: value}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {

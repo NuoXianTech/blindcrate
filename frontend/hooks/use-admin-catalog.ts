@@ -2,7 +2,8 @@
 
 import {useEffect, useState} from 'react';
 import {toast} from 'sonner';
-import services from '@/lib/services';
+import {ItemAdminService} from '@/lib/services/item/admin';
+import {WalletAdminService} from '@/lib/services/wallet/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
@@ -16,7 +17,7 @@ const MAX_ITEM_PAGES = 20;
 async function listAllItems() {
   const items: AdminItem[] = [];
   for (let current = 1; current <= MAX_ITEM_PAGES; current++) {
-    const data = await services.itemAdmin.listItems({current, size: ITEM_PAGE_SIZE});
+    const data = await ItemAdminService.listItems({current, size: ITEM_PAGE_SIZE});
     items.push(...data.items);
     if (items.length >= data.total || data.items.length < ITEM_PAGE_SIZE) break;
   }
@@ -33,7 +34,7 @@ export function useAdminCatalog() {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    Promise.all([listAllItems(), services.walletAdmin.listCurrencies()])
+    Promise.all([listAllItems(), WalletAdminService.listCurrencies()])
         .then(([items, data]) => {
           setItems(items);
           setCurrencies(data.currencies);

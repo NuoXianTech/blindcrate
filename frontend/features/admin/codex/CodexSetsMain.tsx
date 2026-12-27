@@ -16,7 +16,8 @@ import {
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {CodexAdminService} from '@/lib/services/codex/admin';
+import {LootAdminService} from '@/lib/services/loot/admin';
 import type {AdminCodexSet} from '@/lib/services/codex';
 import {toErrorMessage} from '@/lib/services/core';
 import type {LootPoolListItem} from '@/lib/services/loot';
@@ -42,7 +43,7 @@ export function CodexSetsMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.codexAdmin.listSets({
+        CodexAdminService.listSets({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -60,7 +61,7 @@ export function CodexSetsMain() {
   // 掉落池只在编辑时用于批量添加藏品, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    services.lootAdmin.listLootPools({current: 1, size: POOL_LIMIT})
+    LootAdminService.listLootPools({current: 1, size: POOL_LIMIT})
         .then((poolData) => setPools(poolData.pools))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);
@@ -81,7 +82,7 @@ export function CodexSetsMain() {
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (set: AdminCodexSet) => {
     try {
-      await services.codexAdmin.updateSet(set.id, {...toRequest(set), is_enabled: !set.is_enabled});
+      await CodexAdminService.updateSet(set.id, {...toRequest(set), is_enabled: !set.is_enabled});
       toast.success(set.is_enabled ? `已停用 ${set.name}` : `已启用 ${set.name}`);
       await load();
     } catch (err) {
@@ -182,7 +183,7 @@ export function CodexSetsMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          await services.codexAdmin.deleteSet(deleting.id);
+          await CodexAdminService.deleteSet(deleting.id);
           toast.success(`已删除 ${deleting.name}`);
           load();
         }}

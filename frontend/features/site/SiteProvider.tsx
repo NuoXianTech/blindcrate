@@ -2,7 +2,8 @@
 
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {UNKNOWN_QUALITY, qualityStyle, qualityStyleSheet, type Quality, type QualityStyle} from '@/lib/quality';
-import services from '@/lib/services';
+import {ItemService} from '@/lib/services/item';
+import {SettingsService} from '@/lib/services/settings';
 import type {PublicSettings} from '@/lib/site';
 
 interface SiteContextValue {
@@ -27,7 +28,7 @@ export function SiteProvider({settings, qualities, children}: {
   // 服务端读取的设置有缓存, 在站内切换页面时也不会重新读取; 这里是浏览器向后端读到的最新值, 服务端送来新的设置后作废
   const [live, setLive] = useState<{ base: PublicSettings; settings: PublicSettings } | null>(null);
   const refresh = useCallback(() => {
-    services.settings.getPublic()
+    SettingsService.getPublic()
         .then((latest) => setLive({base: settings, settings: {...settings, ...latest}}))
         .catch(() => {
           // 读取失败时继续使用服务端读取的设置
@@ -42,7 +43,7 @@ export function SiteProvider({settings, qualities, children}: {
     // 挂载和路由刷新复用当前请求; 保存或导入后必须重新请求, 跳过写入前的旧请求。
     if (!force && pendingQualities.current) return pendingQualities.current;
     const request = ++qualityRequest.current;
-    const pending = services.item.listQualities()
+    const pending = ItemService.listQualities()
         .then((latest) => {
           if (request === qualityRequest.current) setLiveQualities(latest.qualities);
         })

@@ -13,12 +13,11 @@ import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {CurrencyIcon} from '@/features/wallet';
 import {matchHref} from '@/lib/access';
 import {MODES, OUTCOMES, modeLabel, type ModeKind} from '@/lib/auction';
-import services from '@/lib/services';
 import {AUCTION_OUTCOME} from '@/lib/services/auction';
 import {toErrorMessage} from '@/lib/services/core';
-import {MATCH_STATUS, type ListMatchesData, type MatchView} from '@/lib/services/match';
-import type {Venue} from '@/lib/services/venue';
-import type {BalanceItem} from '@/lib/services/wallet';
+import {MatchService, MATCH_STATUS, type ListMatchesData, type MatchView} from '@/lib/services/match';
+import {VenueService, type Venue} from '@/lib/services/venue';
+import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {formatAmount, formatDateTime} from '@/lib/utils';
 
 /** 每页的对局数 */
@@ -42,12 +41,12 @@ export function MatchHistoryMain() {
 
   useEffect(() => {
     if (!user) return;
-    services.venue.listVenues()
+    VenueService.listVenues()
         .then((res) => setVenues(res.venues))
         .catch(() => {
           // 只影响地图筛选的选项
         });
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((res) => setCurrencies(res.balances))
         .catch(() => {
           // 只影响金额的小数位, 失败时按整数展示
@@ -58,7 +57,7 @@ export function MatchHistoryMain() {
     if (!user) return;
     setLoading(true);
     try {
-      setData(await services.match.listMatches({
+      setData(await MatchService.listMatches({
         current,
         size: PAGE_SIZE,
         prefix: kind === ALL ? undefined : kind,

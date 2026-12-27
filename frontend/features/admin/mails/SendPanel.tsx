@@ -8,7 +8,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {FieldGroup} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {MailboxAdminService} from '@/lib/services/mailbox/admin';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {EMPTY_LETTER, LetterFields, fromLetterDraft, type LetterDraft} from './LetterFields';
@@ -36,7 +36,7 @@ export function SendPanel({items, currencies, loaded}: { items: AdminItem[]; cur
     check(!ids!.length || ids!.length > MAX_RECIPIENTS ? `收件人需为 1-${MAX_RECIPIENTS} 人` : null);
     const key = idempotencyKey ?? nanoid();
     setIdempotencyKey(key);
-    const {sent} = await services.mailboxAdmin.sendMails({
+    const {sent} = await MailboxAdminService.sendMails({
       ...fromLetterDraft(letter, currencies),
       user_ids: ids!,
       idempotency_key: key,

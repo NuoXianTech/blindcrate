@@ -9,7 +9,7 @@ import {Label} from '@/components/ui/label';
 import {useAuth} from '@/features/auth';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {SettingsAdminService} from '@/lib/services/settings/admin';
 
 /**
  * 用已保存的邮件设置发送测试邮件
@@ -21,7 +21,7 @@ export function MailTest({dirty}: { dirty: boolean }) {
 
   const handleSubmit = submit(async () => {
     check(to.trim() ? null : '请填写收件人');
-    await services.settingsAdmin.testMail(to.trim());
+    await SettingsAdminService.testMail(to.trim());
     toast.success(`测试邮件已发送到 ${to.trim()}`);
   });
 

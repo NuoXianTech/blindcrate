@@ -13,10 +13,10 @@ import {useQualities} from '@/features/site';
 import {usePlayerSettings} from '@/features/player-settings/PlayerSettingsProvider';
 import {CurrencyIcon} from '@/features/wallet';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {SettingsService} from '@/lib/services/settings';
 import {ApiError, toErrorMessage} from '@/lib/services/core';
 import type {PlayerSettings} from '@/lib/services/player-settings';
-import type {SellOrder} from '@/lib/services/inventory';
+import {InventoryService, type SellOrder} from '@/lib/services/inventory';
 import type {BalanceItem} from '@/lib/services/wallet';
 import {formatAmount, parseAmount} from '@/lib/utils';
 import {MAX_SELL_LINES} from './constants';
@@ -94,8 +94,8 @@ function SellForm({initial, currencies, onClose, onSold}: Omit<SellDialogProps, 
     try {
       const [preferences, inventory, publicSettings] = await Promise.all([
         refreshSettings(),
-        services.inventory.getSellItems(initial.map((l) => l.item.item_id)),
-        services.settings.getPublic(),
+        InventoryService.getSellItems(initial.map((l) => l.item.item_id)),
+        SettingsService.getPublic(),
       ]);
       if (id !== readID.current) return;
       if (!publicSettings.economy) throw new ApiError('无法读取出售手续费, 请重试');
@@ -153,7 +153,7 @@ function SellForm({initial, currencies, onClose, onSold}: Omit<SellDialogProps, 
       check(quantityOf(l, keepOne) === null ? `${l.item.name}的数量需为 1-${max}` : null);
     }
     check(valid.length ? null : '没有可出售的物品, 需要保留的藏品已跳过');
-    const order = await services.inventory.sell({
+    const order = await InventoryService.sell({
       items: valid.map(({item, quantity}) => ({
         item_id: item.item_id,
         quantity,

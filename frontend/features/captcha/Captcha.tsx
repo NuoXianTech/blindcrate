@@ -167,7 +167,7 @@ export function Captcha({siteKey, onToken, className, ref}: CaptchaProps) {
 /**
  * 某个场景的人机验证, 组件一直显示在表单里, 用法:
  *   const captcha = useCaptcha('login');
- *   await services.auth.login(body, captcha.take());
+ *   await AuthService.login(body, captcha.take());
  *   ... {captcha.widget} ...
  * 场景没有开启时 widget 为 null, take 返回 undefined, ready 始终为 true
  * 点一下按钮就执行的操作(签到、购买等)用 useCaptchaDialog, 点击后才弹出验证

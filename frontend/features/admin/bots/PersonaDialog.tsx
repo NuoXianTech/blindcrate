@@ -13,7 +13,7 @@ import {fromParamsDraft, ParamField, toParamsDraft, type ParamsDraft} from '@/fe
 import {FieldGroup, InputField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {BotAdminService} from '@/lib/services/bot/admin';
 import type {BotPersona, BotPersonaRequest, BotStrategy} from '@/lib/services/bot';
 import {CODE_PATTERN, MAX_DESCRIPTION_LENGTH, MAX_PERSONA_NAME_LENGTH} from './constants';
 
@@ -115,10 +115,10 @@ function PersonaForm({target, strategies, onClose, onSaved}: Omit<PersonaDialogP
     check(!strategy ? '请选择决策策略' : null);
     body.params = fromParamsDraft(strategy?.fields ?? [], params, '策略参数');
     if (editing) {
-      await services.botAdmin.updatePersona(editing.id, body);
+      await BotAdminService.updatePersona(editing.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
-      await services.botAdmin.createPersona(body);
+      await BotAdminService.createPersona(body);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

@@ -13,7 +13,7 @@ import type {IDFilters} from '@/features/admin/transactions/constants';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {ShopAdminService} from '@/lib/services/shop/admin';
 import {SHOP_ORDER_STATUS, type AdminShopItem, type AdminShopOrder} from '@/lib/services/shop';
 import {formatDateTime} from '@/lib/utils';
 import {RefundOrderDialog} from './RefundOrderDialog';
@@ -33,7 +33,7 @@ export function ShopOrdersMain() {
   const catalog = useAdminCatalog();
 
   const {isAdmin, data, loading, current, setCurrent, reload} = useAdminList(
-      ({current}) => services.shopAdmin.listShopOrders({
+      ({current}) => ShopAdminService.listShopOrders({
         current,
         size: PAGE_SIZE,
         user_id: ids.user_id,
@@ -48,7 +48,7 @@ export function ShopOrdersMain() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    services.shopAdmin.listShopItems({current: 1, size: SHOP_ITEM_LIMIT})
+    ShopAdminService.listShopItems({current: 1, size: SHOP_ITEM_LIMIT})
         .then((res) => setShopItems(res.items))
         .catch(() => {
           // 只影响商品筛选的选项

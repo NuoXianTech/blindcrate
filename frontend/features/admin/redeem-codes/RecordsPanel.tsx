@@ -8,7 +8,7 @@ import {Input} from '@/components/ui/input';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {bundleText} from '@/features/admin/editors';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import services from '@/lib/services';
+import {RedeemAdminService} from '@/lib/services/redeem/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminItem} from '@/lib/services/item';
 import type {ListRedeemRecordsData} from '@/lib/services/redeem';
@@ -42,7 +42,7 @@ export function RecordsPanel({items, currencies}: {
     setLoading(true);
     try {
       setData(
-          await services.redeemAdmin.listRecords({
+          await RedeemAdminService.listRecords({
             current,
             size: PAGE_SIZE,
             batch_id: filters.batchID,

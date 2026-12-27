@@ -4,9 +4,8 @@ import {useEffect, useState} from 'react';
 import {toast} from 'sonner';
 import {Skeleton} from '@/components/ui/skeleton';
 import {useAuth} from '@/features/auth';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {BalanceItem} from '@/lib/services/wallet';
+import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {BalanceCard} from './BalanceCard';
 import {TransactionList} from './TransactionList';
 
@@ -19,7 +18,7 @@ export function WalletMain() {
 
   useEffect(() => {
     if (!user) return;
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((data) => setBalances(data.balances))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [user]);

@@ -12,8 +12,7 @@ import {useAuth} from '@/features/auth';
 import {useSite} from '@/features/site';
 import {ImageUploadField, SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
-import type {UserInfo} from '@/lib/services/auth';
+import {AuthService, type UserInfo} from '@/lib/services/auth';
 import {checkEmail, checkImageURL, checkNickname, checkPassword, checkPasswordConfirm} from '@/lib/validation';
 import {UserAvatar} from './UserAvatar';
 
@@ -76,7 +75,7 @@ function ProfileForm({user}: { user: UserInfo }) {
     check(Object.keys(body).length === 0 ? '资料没有变化, 无需保存' : null);
     if (body.nickname !== undefined) check(checkNickname(body.nickname));
     if (body.avatar_url !== undefined) check(checkImageURL(body.avatar_url));
-    setUser(await services.auth.updateUserInfo(body));
+    setUser(await AuthService.updateUserInfo(body));
     toast.success('资料已保存');
   });
 
@@ -123,7 +122,7 @@ function PasswordForm() {
   const handleSubmit = submit(async () => {
     check(checkPassword(newPassword));
     check(checkPasswordConfirm(newPassword, confirm));
-    await services.auth.changePassword({old_password: oldPassword, new_password: newPassword});
+    await AuthService.changePassword({old_password: oldPassword, new_password: newPassword});
     toast.success('密码已修改, 其他设备已下线');
     setOldPassword('');
     setNewPassword('');
@@ -190,14 +189,14 @@ function EmailForm({user}: { user: UserInfo }) {
 
   const handleSend = send.submit(async () => {
     check(email.trim() ? checkEmail(email.trim(), auth.block_email_alias) : '请先填写邮箱');
-    await services.auth.sendEmailCode(email.trim());
+    await AuthService.sendEmailCode(email.trim());
     setCooldown(EMAIL_CODE_COOLDOWN);
     toast.success('验证码已发送, 10 分钟内有效');
   });
 
   const handleSubmit = verify.submit(async () => {
     check(email.trim() && code.trim() ? null : '请填写邮箱和验证码');
-    await services.auth.verifyEmail(email.trim(), code.trim());
+    await AuthService.verifyEmail(email.trim(), code.trim());
     await refresh();
     toast.success('邮箱已绑定');
     setEmail('');

@@ -10,7 +10,7 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {Switch} from '@/components/ui/switch';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {Pagination, TableEmpty} from '@/components/common';
-import services from '@/lib/services';
+import {RedeemAdminService} from '@/lib/services/redeem/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {RedeemBatch, RedeemCode} from '@/lib/services/redeem';
 import {CODE_PAGE_SIZE, codeAvailable, usesText} from './constants';
@@ -73,7 +73,7 @@ function CodeList({batch}: { batch: RedeemBatch }) {
 
   useEffect(() => {
     let alive = true;
-    services.redeemAdmin.listCodes(batch.id)
+    RedeemAdminService.listCodes(batch.id)
         .then((data) => {
           if (alive) setCodes(data.codes);
         })

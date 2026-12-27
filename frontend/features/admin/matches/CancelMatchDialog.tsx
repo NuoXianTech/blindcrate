@@ -7,7 +7,7 @@ import {Label} from '@/components/ui/label';
 import {Textarea} from '@/components/ui/textarea';
 import {check} from '@/hooks/use-submit';
 import {modeLabel} from '@/lib/auction';
-import services from '@/lib/services';
+import {MatchAdminService} from '@/lib/services/match/admin';
 import type {AdminMatch} from '@/lib/services/match';
 
 /**
@@ -37,7 +37,7 @@ export function CancelMatchDialog({match, onClose, onSaved}: {
       onConfirm={async () => {
         if (!match) return;
         check(reason.trim() ? null : '请填写取消原因');
-        await services.matchAdmin.cancelMatch(match.id, reason.trim());
+        await MatchAdminService.cancelMatch(match.id, reason.trim());
         toast.success(`已取消对局 #${match.id}`);
         onSaved();
       }}

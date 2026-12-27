@@ -24,7 +24,7 @@ import {
 import {FieldGroup} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {RedeemAdminService} from '@/lib/services/redeem/admin';
 import type {ConditionType} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {RedeemBatch, RedeemBatchRequest} from '@/lib/services/redeem';
@@ -167,7 +167,7 @@ function BatchForm({target, options, onClose, onSaved}: Omit<BatchDialogProps, '
       is_enabled: values.isEnabled,
     };
     if (editing) {
-      await services.redeemAdmin.updateBatch(editing.id, settings);
+      await RedeemAdminService.updateBatch(editing.id, settings);
       toast.success(`已保存 ${settings.name}`);
       onSaved();
       onClose();
@@ -178,7 +178,7 @@ function BatchForm({target, options, onClose, onSaved}: Omit<BatchDialogProps, '
     const content = JSON.stringify(body);
     const key = attempt?.content === content ? attempt.key : nanoid();
     setAttempt({content, key});
-    const created = await services.redeemAdmin.createBatch({...body, idempotency_key: key});
+    const created = await RedeemAdminService.createBatch({...body, idempotency_key: key});
     toast.success(`已生成 ${created.code_count} 个兑换码`);
     onSaved(created);
     onClose();

@@ -9,8 +9,8 @@ import {Label} from '@/components/ui/label';
 import {useAuth} from '@/features/auth';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
-import type {AdminUser} from '@/lib/services/auth';
+import {AuthAdminService} from '@/lib/services/auth/admin';
+import {AuthService, type AdminUser} from '@/lib/services/auth';
 import {checkPassword, checkPasswordConfirm} from '@/lib/validation';
 
 /**
@@ -48,10 +48,10 @@ function PasswordForm({user, self, onClose}: { user: AdminUser; self: boolean; o
     check(checkPassword(password));
     check(checkPasswordConfirm(password, confirm));
     if (self) {
-      await services.auth.changePassword({old_password: oldPassword, new_password: password});
+      await AuthService.changePassword({old_password: oldPassword, new_password: password});
       toast.success('密码已修改, 其他设备已下线');
     } else {
-      await services.authAdmin.setUserPassword(user.id, password);
+      await AuthAdminService.setUserPassword(user.id, password);
       toast.success(`已修改 ${user.username} 的密码, 其所有设备已下线`);
     }
     onClose();

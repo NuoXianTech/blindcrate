@@ -9,7 +9,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {BotAdminService} from '@/lib/services/bot/admin';
 import {MAX_BATCH_NAMES, MAX_NAME_LENGTH} from './constants';
 
 /** 输入框里的昵称, 每行一个, 去掉首尾空白和空行 */
@@ -51,7 +51,7 @@ function CreateNamesForm({onClose, onSaved}: { onClose: () => void; onSaved: () 
     check(names.length > MAX_BATCH_NAMES ? `一次最多添加 ${MAX_BATCH_NAMES} 个昵称` : null);
     const long = names.findIndex((name) => [...name].length > MAX_NAME_LENGTH);
     check(long >= 0 ? `第 ${long + 1} 个昵称超过 ${MAX_NAME_LENGTH} 个字符` : null);
-    const {created, skipped} = await services.botAdmin.createNames({names, is_enabled: isEnabled});
+    const {created, skipped} = await BotAdminService.createNames({names, is_enabled: isEnabled});
     toast.success(skipped.length ? `已添加 ${created.length} 个, 跳过 ${skipped.length} 个已存在或重复的` : `已添加 ${created.length} 个`);
     onSaved();
     onClose();

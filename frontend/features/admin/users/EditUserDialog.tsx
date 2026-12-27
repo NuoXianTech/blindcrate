@@ -10,7 +10,7 @@ import {useAuth} from '@/features/auth';
 import {ImageUploadField, SubmitButton} from '@/components/form';
 import {UserAvatar} from '@/features/user';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {AuthAdminService} from '@/lib/services/auth/admin';
 import type {AdminUser, UpdateUserRequest} from '@/lib/services/auth';
 import {checkImageURL, checkNickname} from '@/lib/validation';
 
@@ -60,7 +60,7 @@ function EditUserForm({user, onClose, onSaved}: UserDialogProps & { user: AdminU
     check(Object.keys(body).length === 0 ? '资料没有变化, 无需保存' : null);
     if (body.nickname !== undefined) check(checkNickname(body.nickname));
     if (body.avatar_url !== undefined) check(checkImageURL(body.avatar_url));
-    await services.authAdmin.updateUser(user.id, body);
+    await AuthAdminService.updateUser(user.id, body);
     toast.success(`已保存 ${user.username} 的资料`);
     // 改的是自己时同步 dock 上的信息
     if (user.id === me?.id) await refresh();

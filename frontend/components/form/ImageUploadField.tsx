@@ -8,9 +8,8 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {useAuth} from '@/features/auth';
 import {useSite} from '@/features/site';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {UploadPurpose} from '@/lib/services/upload';
+import {UploadService, type UploadPurpose} from '@/lib/services/upload';
 import type {PublicSettings} from '@/lib/site';
 
 /**
@@ -66,7 +65,7 @@ export function ImageUploadField({id, label, purpose, value, onChange, preview, 
     }
     setUploading(true);
     try {
-      const image = await services.upload.uploadImage(purpose, file);
+      const image = await UploadService.uploadImage(purpose, file);
       onChange(image.url);
       toast.success(`图片已上传 (${image.width}×${image.height}), 保存后生效`);
     } catch (err) {

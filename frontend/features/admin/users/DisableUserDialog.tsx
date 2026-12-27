@@ -2,7 +2,7 @@
 
 import {toast} from 'sonner';
 import {ConfirmDialog} from '@/components/common';
-import services from '@/lib/services';
+import {AuthAdminService} from '@/lib/services/auth/admin';
 import type {UserDialogProps} from './EditUserDialog';
 
 /**
@@ -18,7 +18,7 @@ export function DisableUserDialog({user, onClose, onSaved}: UserDialogProps) {
       confirmLabel="停用"
       onConfirm={async () => {
         if (!user) return;
-        await services.authAdmin.setUserDisabled(user.id, true);
+        await AuthAdminService.setUserDisabled(user.id, true);
         toast.success(`已停用 ${user.username}`);
         onSaved();
       }}

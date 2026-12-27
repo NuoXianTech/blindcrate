@@ -11,23 +11,25 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
 import {useLabels} from '@/hooks/use-labels';
-import services from '@/lib/services';
+import {AuditAdminService} from '@/lib/services/audit/admin';
 import type {AuditScope} from '@/lib/services/audit';
 import {formatDateTime} from '@/lib/utils';
 import {ALL, PAGE_SIZE, SCOPE_LABELS} from './constants';
+
+const loadAuditActions = () => AuditAdminService.listAuditActions().then((data) => data.actions);
 
 /**
  * 操作日志: 按来源、操作和操作人筛选
  */
 export function AuditLogsMain() {
-  const actionLabels = useLabels('auditActions');
+  const actionLabels = useLabels(loadAuditActions);
   const [scope, setScope] = useState<string>(ALL);
   const [action, setAction] = useState<string>(ALL);
   const [actorInput, setActorInput] = useState('');
   const [actorID, setActorID] = useState<number | undefined>();
 
   const {data, loading, current, setCurrent} = useAdminList(
-      ({current}) => services.auditAdmin.listAuditLogs({
+      ({current}) => AuditAdminService.listAuditLogs({
         current,
         size: PAGE_SIZE,
         scope: scope === ALL ? undefined : (scope as AuditScope),

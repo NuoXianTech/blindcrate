@@ -10,9 +10,8 @@ import {Pagination} from '@/components/common';
 import {CurrencyIcon} from '@/features/wallet';
 import {useQualities} from '@/features/site';
 import {usePlayerSettings} from '@/features/player-settings/PlayerSettingsProvider';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {UserItem} from '@/lib/services/inventory';
+import {InventoryService, type UserItem} from '@/lib/services/inventory';
 import type {BalanceItem} from '@/lib/services/wallet';
 import {formatAmount} from '@/lib/utils';
 import {ItemCard} from './ItemCard';
@@ -53,7 +52,7 @@ export function ItemGrid({currencies, onViewRecords}: {
     if (!user) return;
     setLoading(true);
     try {
-      setData(await services.inventory.listItems({current, size: ITEM_PAGE_SIZE, quality}));
+      setData(await InventoryService.listItems({current, size: ITEM_PAGE_SIZE, quality}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {

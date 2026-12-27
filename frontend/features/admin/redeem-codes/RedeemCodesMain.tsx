@@ -6,7 +6,7 @@ import {toast} from 'sonner';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
-import services from '@/lib/services';
+import {ConditionAdminService} from '@/lib/services/condition/admin';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {BatchOptions} from './BatchDialog';
@@ -25,7 +25,7 @@ export function RedeemCodesMain() {
   // 条件类型只在编辑使用条件时用到, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    services.conditionAdmin.listConditionTypes()
+    ConditionAdminService.listConditionTypes()
         .then((typeData) => setTypes(typeData.types))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);

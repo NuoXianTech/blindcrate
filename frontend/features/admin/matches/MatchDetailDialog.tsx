@@ -11,7 +11,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {IntelResult, Depot} from '@/features/auction';
 import {useScan} from '@/hooks/use-scan';
 import {OUTCOMES, modeLabel, parseMode} from '@/lib/auction';
-import services from '@/lib/services';
+import {AuctionAdminService} from '@/lib/services/auction/admin';
 import {AUCTION_OUTCOME, type AuctionAdminView, type AuctionPlayer, type LotView} from '@/lib/services/auction';
 import {toErrorMessage} from '@/lib/services/core';
 import {MATCH_STATUS, type AdminMatch, type AdminMatchPlayer} from '@/lib/services/match';
@@ -57,7 +57,7 @@ function MatchDetail({match: m, venueName, decimalsOf, onCancel}: {
 
   useEffect(() => {
     if (!isAuction) return;
-    services.auctionAdmin.getAuction(m.id)
+    AuctionAdminService.getAuction(m.id)
         .then(setAuction)
         .catch((err) => toast.error(toErrorMessage(err)))
         .finally(() => setLoading(false));

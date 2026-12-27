@@ -8,9 +8,8 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
 import {RedeemButton} from '@/features/redeem';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {ShopItem} from '@/lib/services/shop';
+import {ShopService, type ShopItem} from '@/lib/services/shop';
 import {WALLET_MESSAGES} from '@/lib/services/wallet';
 import {BuyDialog} from './BuyDialog';
 import {OrderList} from './OrderList';
@@ -58,7 +57,7 @@ function ShopContent() {
     setReading(true);
     setReadError('');
     try {
-      const next = (await services.shop.listItems()).items;
+      const next = (await ShopService.listItems()).items;
       if (id !== readID.current) return null;
       setItems(next);
       setBuying((selected) => selected ? next.find((it) => it.code === selected.code) ?? {...selected, max_quantity: 0} : null);

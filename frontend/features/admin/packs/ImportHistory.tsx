@@ -8,7 +8,7 @@ import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} fro
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import services from '@/lib/services';
+import {PackAdminService} from '@/lib/services/pack/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {ListPackImportsData, PackImport} from '@/lib/services/pack';
 import {formatDateTime} from '@/lib/utils';
@@ -30,7 +30,7 @@ export function ImportHistory() {
     if (!isAdmin) return;
     setLoading(true);
     try {
-      setData(await services.packAdmin.listPackImports({current, size: PAGE_SIZE}));
+      setData(await PackAdminService.listPackImports({current, size: PAGE_SIZE}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {
@@ -111,7 +111,7 @@ function ImportDetail({record}: { record: PackImport }) {
   const [entries, setEntries] = useState<PackImport['entries']>();
 
   useEffect(() => {
-    services.packAdmin.getPackImport(record.id)
+    PackAdminService.getPackImport(record.id)
         .then((res) => setEntries(res.entries ?? []))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [record.id]);

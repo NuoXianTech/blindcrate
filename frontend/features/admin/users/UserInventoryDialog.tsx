@@ -16,7 +16,8 @@ import {SubmitButton} from '@/components/form';
 import {ItemCombobox, ItemImage} from '@/features/item';
 import {useQualities} from '@/features/site';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {InventoryAdminService} from '@/lib/services/inventory/admin';
+import {ItemAdminService} from '@/lib/services/item/admin';
 import type {AdminUser} from '@/lib/services/auth';
 import {toErrorMessage} from '@/lib/services/core';
 import type {UserItem} from '@/lib/services/inventory';
@@ -56,7 +57,7 @@ function InventoryPanel({user}: { user: AdminUser }) {
 
   const load = useCallback(async () => {
     try {
-      setOwned(await services.inventoryAdmin.listUserInventory(user.id, {current: 1, size: ITEM_LIMIT}));
+      setOwned(await InventoryAdminService.listUserInventory(user.id, {current: 1, size: ITEM_LIMIT}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     }
@@ -68,7 +69,7 @@ function InventoryPanel({user}: { user: AdminUser }) {
   }, [load]);
 
   useEffect(() => {
-    services.itemAdmin.listItems({current: 1, size: ITEM_LIMIT, is_enabled: true})
+    ItemAdminService.listItems({current: 1, size: ITEM_LIMIT, is_enabled: true})
         .then((data) => setGrantable(data.items))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, []);
@@ -99,7 +100,7 @@ function InventoryPanel({user}: { user: AdminUser }) {
     check(itemID !== null ? null : '请选择物品');
     check(parsed !== null && parsed > 0 && parsed <= MAX_QUANTITY ? null : `数量需为 1-${MAX_QUANTITY} 的整数`);
     check(after !== null && after < 0 ? '扣除后数量不能为负' : null);
-    await services.inventoryAdmin.adjustUserInventory(user.id, {
+    await InventoryAdminService.adjustUserInventory(user.id, {
       item_id: itemID!,
       quantity: delta!,
       remark: remark.trim(),

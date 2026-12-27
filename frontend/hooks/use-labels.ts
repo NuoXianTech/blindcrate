@@ -1,31 +1,21 @@
 'use client';
 
 import {useEffect, useState} from 'react';
-import services from '@/lib/services';
 import type {CodeLabel} from '@/lib/services/core';
 
 /** 代码 -> 名称, 按后端登记的顺序 */
 export type Labels = Record<string, string>;
 
-/** 名称的来源, 都由后端各模块登记 */
-const loaders = {
-  /** 余额流水的业务类型 */
-  walletBiz: () => services.wallet.listBizTypes().then((d) => d.biz_types),
-  /** 背包流水的业务类型 */
-  inventoryBiz: () => services.inventory.listBizTypes().then((d) => d.biz_types),
-  /** 操作日志的操作类型, 只有管理员可以读取 */
-  auditActions: () => services.auditAdmin.listAuditActions().then((d) => d.actions),
-} satisfies Record<string, () => Promise<CodeLabel[]>>;
-
-export type LabelSource = keyof typeof loaders;
+/** 使用模块级函数作为缓存键，让不同业务独立加载和复用名称。 */
+type LabelSource = () => Promise<CodeLabel[]>;
 
 /** 每种名称在页面会话中只拉取一次, 失败时下次使用再重试 */
-const cache = new Map<LabelSource, Promise<Labels>>();
+const cache = new WeakMap<LabelSource, Promise<Labels>>();
 
 function load(source: LabelSource) {
   let pending = cache.get(source);
   if (!pending) {
-    pending = loaders[source]().then((list) => Object.fromEntries(list.map((t) => [t.code, t.label])));
+    pending = source().then((list) => Object.fromEntries(list.map((t) => [t.code, t.label])));
     pending.catch(() => cache.delete(source));
     cache.set(source, pending);
   }

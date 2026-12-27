@@ -17,7 +17,8 @@ import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components
 import {useQualities} from '@/features/site';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {ItemAdminService} from '@/lib/services/item/admin';
+import {WalletAdminService} from '@/lib/services/wallet/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminItem, ItemCategory, ItemEffect} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
@@ -45,7 +46,7 @@ export function ItemsMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.itemAdmin.listItems({
+        ItemAdminService.listItems({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -69,9 +70,9 @@ export function ItemsMain() {
     if (!isAdmin) return;
     void refreshQualities().catch((err) => toast.error(toErrorMessage(err)));
     Promise.all([
-      services.walletAdmin.listCurrencies(),
-      services.itemAdmin.listItemCategories(),
-      services.itemAdmin.listItemEffects(),
+      WalletAdminService.listCurrencies(),
+      ItemAdminService.listItemCategories(),
+      ItemAdminService.listItemEffects(),
     ])
         .then(([currencyData, categoryData, effectData]) => {
           setCurrencies(currencyData.currencies);
@@ -84,7 +85,7 @@ export function ItemsMain() {
   // 上下架也走修改接口, 需提交全部字段
   const toggleEnabled = async (item: AdminItem) => {
     try {
-      await services.itemAdmin.updateItem(item.id, {...toRequest(item), is_enabled: !item.is_enabled});
+      await ItemAdminService.updateItem(item.id, {...toRequest(item), is_enabled: !item.is_enabled});
       toast.success(item.is_enabled ? `已下架 ${item.name}` : `已上架 ${item.name}`);
       await load();
     } catch (err) {
@@ -234,7 +235,7 @@ export function ItemsMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          const {holder_count: holders} = await services.itemAdmin.deleteItem(deleting.id);
+          const {holder_count: holders} = await ItemAdminService.deleteItem(deleting.id);
           toast.success(holders > 0 ? `已删除 ${deleting.name}, ${holders} 名玩家的背包中保留为未知物品` : `已删除 ${deleting.name}`);
           load();
         }}

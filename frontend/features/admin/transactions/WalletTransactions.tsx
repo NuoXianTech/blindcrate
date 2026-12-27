@@ -8,9 +8,10 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {CurrencyIcon} from '@/features/wallet';
-import services from '@/lib/services';
+import {WalletAdminService} from '@/lib/services/wallet/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminWalletTransaction, Currency} from '@/lib/services/wallet';
+import {loadWalletBiz} from '@/features/wallet/labels';
 import {useLabels} from '@/hooks/use-labels';
 import {formatAmount, formatDateTime} from '@/lib/utils';
 import {Actor, BizTypeSelect, IDFilterForm} from './TransactionFilters';
@@ -20,7 +21,7 @@ import {ALL, PAGE_SIZE, type IDFilters} from './constants';
  * 全部用户的余额流水, 可按用户、操作人、货币和类型筛选
  */
 export function WalletTransactions({initialUserID}: { initialUserID?: number }) {
-  const bizLabels = useLabels('walletBiz');
+  const bizLabels = useLabels(loadWalletBiz);
   const isAdmin = !!useAuth().user?.is_admin;
   const [ids, setIDs] = useState<IDFilters>({user_id: initialUserID});
   const [currency, setCurrency] = useState(ALL);
@@ -32,7 +33,7 @@ export function WalletTransactions({initialUserID}: { initialUserID?: number }) 
 
   useEffect(() => {
     if (!isAdmin) return;
-    services.walletAdmin.listCurrencies()
+    WalletAdminService.listCurrencies()
         .then((data) => setCurrencies(data.currencies))
         .catch(() => {
         // 只影响货币名称和小数位, 失败时显示货币代码
@@ -45,7 +46,7 @@ export function WalletTransactions({initialUserID}: { initialUserID?: number }) 
     setLoading(true);
     try {
       setData(
-          await services.walletAdmin.listWalletTransactions({
+          await WalletAdminService.listWalletTransactions({
             current,
             size: PAGE_SIZE,
             ...ids,

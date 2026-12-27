@@ -7,10 +7,9 @@ import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 import {useAuth} from '@/features/auth';
 import {TierName} from '@/features/ranked';
 import {RewardList} from '@/features/reward';
-import services from '@/lib/services';
 import {tierOf} from '@/lib/ranked';
-import type {Tier} from '@/lib/services/ranked';
-import type {CurrentSeasonData, SeasonRewardView} from '@/lib/services/season';
+import {RankedService, type Tier} from '@/lib/services/ranked';
+import {SeasonService, type CurrentSeasonData, type SeasonRewardView} from '@/lib/services/season';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -38,11 +37,11 @@ export function SeasonBadge() {
 
   useEffect(() => {
     if (!user) return;
-    services.season.getCurrent()
+    SeasonService.getCurrent()
         .then((data) => {
           setData(data);
           // 段位只用于显示奖励的分数线, 失败时只显示分数
-          if (data.rewards.length) return services.ranked.listTiers().then((t) => setTiers(t.tiers));
+          if (data.rewards.length) return RankedService.listTiers().then((t) => setTiers(t.tiers));
         })
         .catch(() => {
           // 只是提示信息, 失败时不显示

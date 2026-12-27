@@ -11,9 +11,8 @@ import {RewardResultDialog} from '@/features/reward';
 import {afterJitter, refreshMailCounts, useMailCounts} from '@/hooks/use-mail-counts';
 import {useSubmit} from '@/hooks/use-submit';
 import {useWsEvent} from '@/hooks/use-ws';
-import services from '@/lib/services';
 import {ApiError, toErrorMessage} from '@/lib/services/core';
-import {MAILBOX_MESSAGES, type ClaimMailsResult, type ListMailsData, type Mail} from '@/lib/services/mailbox';
+import {MailboxService, MAILBOX_MESSAGES, type ClaimMailsResult, type ListMailsData, type Mail} from '@/lib/services/mailbox';
 import {MailDetail} from './MailDetail';
 import {MailList} from './MailList';
 import {MAIL_PAGE_SIZE} from './constants';
@@ -36,7 +35,7 @@ export function MailMain() {
   const load = useCallback(async () => {
     if (!user) return;
     try {
-      setData(await services.mailbox.list({current, size: MAIL_PAGE_SIZE}));
+      setData(await MailboxService.list({current, size: MAIL_PAGE_SIZE}));
     } catch (err) {
       toast.error(toErrorMessage(err));
     }
@@ -60,7 +59,7 @@ export function MailMain() {
     setSelectedId(mail.id);
     if (mail.read_at) return;
     patch(mail.id, {read_at: new Date().toISOString()});
-    services.mailbox
+    MailboxService
         .read(mail.id)
         .then(() => refreshMailCounts())
         .catch(() => {
@@ -71,7 +70,7 @@ export function MailMain() {
   const handleClaim = (mail: Mail) =>
     claimSubmit.submit(async () => {
       try {
-        setResult(await services.mailbox.claim(mail.id));
+        setResult(await MailboxService.claim(mail.id));
       } catch (err) {
         // 已在别处领取、过期或被删除, 刷新后再提示
         if (err instanceof ApiError && (err.status === 404 || err.status === 409)) void load();
@@ -84,7 +83,7 @@ export function MailMain() {
     })();
 
   const handleClaimAll = bulkSubmit.submit(async () => {
-    const res = await services.mailbox.claimAll();
+    const res = await MailboxService.claimAll();
     if (res.claimed > 0) setResult(res);
     else if (res.skipped > 0) toast.error(`${res.skipped} 封邮件的附件暂时无法领取, 请稍后再试`);
     else toast.info('没有可以领取的附件');
@@ -92,14 +91,14 @@ export function MailMain() {
   });
 
   const handleReadAll = bulkSubmit.submit(async () => {
-    const {read} = await services.mailbox.readAll();
+    const {read} = await MailboxService.readAll();
     toast.success(read ? `已将 ${read} 封邮件标为已读` : '没有未读的邮件');
     await Promise.all([load(), refreshMailCounts()]);
   });
 
   const handleDelete = async () => {
     if (!deleting) return;
-    await services.mailbox.remove(deleting.id);
+    await MailboxService.remove(deleting.id);
     if (deleting.id === selectedId) setSelectedId(null);
     toast.success('已删除');
     // 删掉了这一页的最后一封时回到上一页, 由翻页触发拉取

@@ -6,7 +6,8 @@ import {toast} from 'sonner';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
-import services from '@/lib/services';
+import {ConditionAdminService} from '@/lib/services/condition/admin';
+import {MailboxAdminService} from '@/lib/services/mailbox/admin';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage, type CodeLabel} from '@/lib/services/core';
 import type {BroadcastOptions} from './BroadcastDialog';
@@ -28,8 +29,8 @@ export function MailsMain() {
   useEffect(() => {
     if (!isAdmin) return;
     Promise.all([
-      services.conditionAdmin.listConditionTypes(),
-      services.mailboxAdmin.listSources(),
+      ConditionAdminService.listConditionTypes(),
+      MailboxAdminService.listSources(),
     ])
         .then(([typeData, sourceData]) => {
           setTypes(typeData.types);

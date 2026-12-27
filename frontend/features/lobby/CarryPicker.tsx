@@ -10,7 +10,7 @@ import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 import {SubmitButton} from '@/components/form';
 import {CurrencyIcon} from '@/features/wallet';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {AuctionService} from '@/lib/services/auction';
 import type {Venue} from '@/lib/services/venue';
 import {amountInput, formatAmount, parseAmount} from '@/lib/utils';
 
@@ -39,7 +39,7 @@ export function CarryPicker({venue: v, carry, decimals, disabled, onSaved}: {
   const form = useForm<CarryValues>({defaultValues: {amount: amountInput(carry, decimals)}});
 
   const handleSubmit = form.handleSubmit(({amount}) => submit(async () => {
-    const saved = await services.auction.setCarry({venue: v.code, amount: parseAmount(amount, decimals) ?? 0});
+    const saved = await AuctionService.setCarry({venue: v.code, amount: parseAmount(amount, decimals) ?? 0});
     onSaved(saved.amount);
     setOpen(false);
   })());

@@ -10,7 +10,7 @@ import {Switch} from '@/components/ui/switch';
 import {Textarea} from '@/components/ui/textarea';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {LootAdminService} from '@/lib/services/loot/admin';
 import type {LootPoolListItem, LootPoolRequest} from '@/lib/services/loot';
 import {CODE_PATTERN} from './constants';
 
@@ -67,10 +67,10 @@ function LootPoolForm({pool, onClose, onSaved}: Omit<LootPoolDialogProps, 'pool'
     check(body.name.length === 0 || [...body.name].length > 64 ? '名称需为 1-64 个字符' : null);
     check([...body.description].length > 255 ? '描述最多 255 个字符' : null);
     if (pool) {
-      await services.lootAdmin.updateLootPool(pool.id, body);
+      await LootAdminService.updateLootPool(pool.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
-      await services.lootAdmin.createLootPool(body);
+      await LootAdminService.createLootPool(body);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

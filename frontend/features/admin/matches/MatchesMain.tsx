@@ -13,7 +13,9 @@ import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
 import {MODES, modeLabel, parseMode, type ModeKind} from '@/lib/auction';
 import {isMatchId} from '@/lib/match-id';
-import services from '@/lib/services';
+import {MatchAdminService} from '@/lib/services/match/admin';
+import {VenueAdminService} from '@/lib/services/venue/admin';
+import {WalletAdminService} from '@/lib/services/wallet/admin';
 import {MATCH_STATUS, type AdminMatch} from '@/lib/services/match';
 import type {AdminVenue} from '@/lib/services/venue';
 import type {Currency} from '@/lib/services/wallet';
@@ -43,7 +45,7 @@ export function MatchesMain() {
   const [cancelling, setCancelling] = useState<AdminMatch | null>(null);
 
   const {isAdmin, data, loading, current, setCurrent, keywordInput, setKeywordInput, handleSearch, reload} = useAdminList(
-      ({current, keyword}) => services.matchAdmin.listMatches({
+      ({current, keyword}) => MatchAdminService.listMatches({
         current,
         size: PAGE_SIZE,
         public_id: keyword || undefined,
@@ -58,12 +60,12 @@ export function MatchesMain() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    services.venueAdmin.listVenues({current: 1, size: VENUE_LIMIT})
+    VenueAdminService.listVenues({current: 1, size: VENUE_LIMIT})
         .then((res) => setVenues(res.venues))
         .catch(() => {
           // 只影响地图筛选的选项和地图名称
         });
-    services.walletAdmin.listCurrencies()
+    WalletAdminService.listCurrencies()
         .then((res) => setCurrencies(res.currencies))
         .catch(() => {
           // 只影响金额的小数位, 失败时按整数展示

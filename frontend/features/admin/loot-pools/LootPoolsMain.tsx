@@ -15,7 +15,7 @@ import {
 } from '@/features/admin/constants';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {LootAdminService} from '@/lib/services/loot/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {LootPoolListItem} from '@/lib/services/loot';
 import {EntriesDialog} from './EntriesDialog';
@@ -39,7 +39,7 @@ export function LootPoolsMain() {
     reload: load,
   } = useAdminList(
       ({current: page, keyword: kw}) =>
-        services.lootAdmin.listLootPools({
+        LootAdminService.listLootPools({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -56,7 +56,7 @@ export function LootPoolsMain() {
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (pool: LootPoolListItem) => {
     try {
-      await services.lootAdmin.updateLootPool(pool.id, {...toRequest(pool), is_enabled: !pool.is_enabled});
+      await LootAdminService.updateLootPool(pool.id, {...toRequest(pool), is_enabled: !pool.is_enabled});
       toast.success(pool.is_enabled ? `已停用 ${pool.name}` : `已启用 ${pool.name}`);
       await load();
     } catch (err) {
@@ -153,7 +153,7 @@ export function LootPoolsMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          const {entry_count: entries} = await services.lootAdmin.deleteLootPool(deleting.id);
+          const {entry_count: entries} = await LootAdminService.deleteLootPool(deleting.id);
           toast.success(entries > 0 ? `已删除 ${deleting.name} 和 ${entries} 个条目` : `已删除 ${deleting.name}`);
           load();
         }}

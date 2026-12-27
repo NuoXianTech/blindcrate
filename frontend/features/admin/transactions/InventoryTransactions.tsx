@@ -6,9 +6,10 @@ import {cn} from 'cn';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import services from '@/lib/services';
+import {InventoryAdminService} from '@/lib/services/inventory/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminInventoryTransaction} from '@/lib/services/inventory';
+import {loadInventoryBiz} from '@/features/inventory/labels';
 import {useLabels} from '@/hooks/use-labels';
 import {formatDateTime} from '@/lib/utils';
 import {Actor, BizTypeSelect, IDFilterForm} from './TransactionFilters';
@@ -18,7 +19,7 @@ import {ALL, PAGE_SIZE, type IDFilters} from './constants';
  * 全部用户的背包流水, 可按用户、操作人、物品和类型筛选
  */
 export function InventoryTransactions({initialUserID}: { initialUserID?: number }) {
-  const bizLabels = useLabels('inventoryBiz');
+  const bizLabels = useLabels(loadInventoryBiz);
   const isAdmin = !!useAuth().user?.is_admin;
   const [ids, setIDs] = useState<IDFilters>({user_id: initialUserID});
   const [bizType, setBizType] = useState(ALL);
@@ -31,7 +32,7 @@ export function InventoryTransactions({initialUserID}: { initialUserID?: number 
     setLoading(true);
     try {
       setData(
-          await services.inventoryAdmin.listInventoryTransactions({
+          await InventoryAdminService.listInventoryTransactions({
             current,
             size: PAGE_SIZE,
             ...ids,

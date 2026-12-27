@@ -3,8 +3,7 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {toast} from 'sonner';
-import services from '@/lib/services';
-import type {UserInfo} from '@/lib/services/auth';
+import {AuthService, type UserInfo} from '@/lib/services/auth';
 import {ApiError, UNAUTHORIZED_EVENT, wsClient} from '@/lib/services/core';
 import {ROUTES, loginHref, requiresAuth} from '@/lib/access';
 
@@ -34,7 +33,7 @@ export function AuthProvider({children}: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      setUser(await services.auth.getUserInfo());
+      setUser(await AuthService.getUserInfo());
     } catch (err) {
       // 网络等错误不当作登出, 保留现有状态; 401 由下面的事件处理
       if (err instanceof ApiError && err.status === 401) setUser(null);
@@ -44,7 +43,7 @@ export function AuthProvider({children}: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await services.auth.logout();
+    await AuthService.logout();
     setUser(null);
     router.replace(ROUTES.landing);
   }, [router]);

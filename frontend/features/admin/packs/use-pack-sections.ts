@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect, useState} from 'react';
-import services from '@/lib/services';
+import {PackAdminService} from '@/lib/services/pack/admin';
 import type {PackSectionInfo} from '@/lib/services/pack';
 
 /** 配置种类在页面会话中只拉取一次, 失败时下次使用再重试 */
@@ -9,7 +9,7 @@ let cache: Promise<PackSectionInfo[]> | null = null;
 
 function load() {
   if (!cache) {
-    cache = services.packAdmin.listPackSections();
+    cache = PackAdminService.listPackSections();
     cache.catch(() => {
       cache = null;
     });

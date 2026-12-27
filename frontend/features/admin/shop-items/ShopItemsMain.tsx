@@ -11,7 +11,8 @@ import {ADMIN_PAGE_SIZE, statusToEnabled, type StatusFilter} from '@/features/ad
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminCatalog} from '@/hooks/use-admin-catalog';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {ConditionAdminService} from '@/lib/services/condition/admin';
+import {ShopAdminService} from '@/lib/services/shop/admin';
 import type {ConditionType} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminShopItem} from '@/lib/services/shop';
@@ -39,7 +40,7 @@ export function ShopItemsMain() {
     reload: load,
   } = useAdminList(
       async ({current: page, keyword: kw}) => {
-        const res = await services.shopAdmin.listShopItems({
+        const res = await ShopAdminService.listShopItems({
           current: page,
           size: ADMIN_PAGE_SIZE,
           keyword: kw || undefined,
@@ -61,7 +62,7 @@ export function ShopItemsMain() {
   // 条件类型只在编辑购买条件时用到, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    services.conditionAdmin.listConditionTypes()
+    ConditionAdminService.listConditionTypes()
         .then((typeData) => setTypes(typeData.types))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);
@@ -78,7 +79,7 @@ export function ShopItemsMain() {
   // 上下架也走修改接口, 需提交全部字段
   const toggleEnabled = async (item: AdminShopItem) => {
     try {
-      await services.shopAdmin.updateShopItem(item.id, {...toRequest(item), is_enabled: !item.is_enabled});
+      await ShopAdminService.updateShopItem(item.id, {...toRequest(item), is_enabled: !item.is_enabled});
       toast.success(item.is_enabled ? `已下架 ${item.name}` : `已上架 ${item.name}`);
       await load();
     } catch (err) {
@@ -199,7 +200,7 @@ export function ShopItemsMain() {
         confirmLabel="删除"
         onConfirm={async () => {
           if (!deleting) return;
-          await services.shopAdmin.deleteShopItem(deleting.id);
+          await ShopAdminService.deleteShopItem(deleting.id);
           toast.success(`已删除 ${deleting.name}`);
           load();
         }}

@@ -7,7 +7,7 @@ import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {SettingsAdminService} from '@/lib/services/settings/admin';
 import type {SettingGroup, UpdateSettingRequest} from '@/lib/services/settings';
 import {refreshPublicSettings} from '@/lib/site-actions';
 import {formatDateTime} from '@/lib/utils';
@@ -72,7 +72,7 @@ export function SettingGroupCard({group, onSaved}: { group: SettingGroup; onSave
         body.value[f.key] = v as string | boolean;
       }
     }
-    const updated = await services.settingsAdmin.updateSetting(group.key, body);
+    const updated = await SettingsAdminService.updateSetting(group.key, body);
     toast.success(`已保存${group.label}设置`);
     await applySaved(updated);
   });

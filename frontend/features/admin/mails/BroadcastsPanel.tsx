@@ -10,7 +10,7 @@ import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/c
 import {bundleText} from '@/features/admin/editors';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminList} from '@/hooks/use-admin-list';
-import services from '@/lib/services';
+import {MailboxAdminService} from '@/lib/services/mailbox/admin';
 import type {MailBroadcast} from '@/lib/services/mailbox';
 import {formatDateTime} from '@/lib/utils';
 import {BroadcastDialog, type BroadcastOptions} from './BroadcastDialog';
@@ -27,7 +27,7 @@ export function BroadcastsPanel({options}: { options: BroadcastOptions }) {
 
   const {data, loading, current, setCurrent, keywordInput, setKeywordInput, handleSearch, reload} = useAdminList(
       async ({current, keyword}) => {
-        const res = await services.mailboxAdmin.listBroadcasts({current, size: PAGE_SIZE, keyword: keyword || undefined});
+        const res = await MailboxAdminService.listBroadcasts({current, size: PAGE_SIZE, keyword: keyword || undefined});
         setLoadedAt(Date.now());
         return res;
       },
@@ -35,7 +35,7 @@ export function BroadcastsPanel({options}: { options: BroadcastOptions }) {
 
   const handleRevoke = async () => {
     if (!revoking) return;
-    const {removed} = await services.mailboxAdmin.revokeBroadcast(revoking.id);
+    const {removed} = await MailboxAdminService.revokeBroadcast(revoking.id);
     toast.success(removed ? `已撤回, ${removed} 封未领取的邮件移出了信箱` : '已撤回');
     await reload();
   };

@@ -16,11 +16,10 @@ import {OUTCOMES, parseMode} from '@/lib/auction';
 import {tierOf} from '@/lib/ranked';
 import {useCaptchaDialog} from '@/features/captcha';
 import {CancelledError} from '@/hooks/use-submit';
-import services from '@/lib/services';
 import {AUCTION_OUTCOME, type AuctionView, type LotView} from '@/lib/services/auction';
 import {toErrorMessage} from '@/lib/services/core';
-import type {MatchPlayer} from '@/lib/services/match';
-import type {Tier} from '@/lib/services/ranked';
+import {MatchService, type MatchPlayer} from '@/lib/services/match';
+import {RankedService, type Tier} from '@/lib/services/ranked';
 import {formatAmount} from '@/lib/utils';
 
 /**
@@ -52,7 +51,7 @@ export function ResultPanel({view, lot, players, decimals, scan, finished, relea
 
   useEffect(() => {
     if (!rated) return;
-    services.ranked.listTiers()
+    RankedService.listTiers()
         .then((data) => setTiers(data.tiers))
         .catch(() => {
           // 只影响段位的展示, 失败时只显示段位分
@@ -86,7 +85,7 @@ export function ResultPanel({view, lot, players, decimals, scan, finished, relea
     setJoining(true);
     try {
       const token = await captcha.verify(parseMode(view.mode)?.kind === 'ranked' ? 'ranked' : 'match');
-      const status = await services.match.joinMatchmaking(view.mode, token);
+      const status = await MatchService.joinMatchmaking(view.mode, token);
       router.push(status.match_id ? matchHref(status.match_id) : ROUTES.gameHome);
     } catch (err) {
       // 关闭了验证弹窗时不提示

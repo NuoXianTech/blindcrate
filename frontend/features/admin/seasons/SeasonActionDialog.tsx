@@ -2,7 +2,7 @@
 
 import {toast} from 'sonner';
 import {ConfirmDialog} from '@/components/common';
-import services from '@/lib/services';
+import {SeasonAdminService} from '@/lib/services/season/admin';
 import type {Season} from '@/lib/services/season';
 
 /** 需要二次确认的操作: 删除未开始的赛季或提前结束进行中的赛季 */
@@ -39,10 +39,10 @@ export function SeasonActionDialog({target, onClose, onSaved}: {
       onConfirm={async () => {
         if (!target) return;
         if (target.action === 'delete') {
-          await services.seasonAdmin.deleteSeason(target.season.id);
+          await SeasonAdminService.deleteSeason(target.season.id);
           toast.success(`已删除 ${target.season.name}`);
         } else {
-          await services.seasonAdmin.endSeason(target.season.id);
+          await SeasonAdminService.endSeason(target.season.id);
           toast.success(`已结束 ${target.season.name}`);
         }
         onSaved();

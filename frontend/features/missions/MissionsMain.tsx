@@ -11,9 +11,8 @@ import {useAuth} from '@/features/auth';
 import {useCaptchaDialog} from '@/features/captcha';
 import {RewardResultDialog} from '@/features/reward';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {ClaimMissionResult, Mission, MissionsData} from '@/lib/services/mission';
+import {MissionService, type ClaimMissionResult, type Mission, type MissionsData} from '@/lib/services/mission';
 import {MissionCard} from './MissionCard';
 import {ResetCountdown} from './ResetCountdown';
 import {claimableCount, missionRank} from './constants';
@@ -40,7 +39,7 @@ export function MissionsMain() {
   const load = useCallback(async () => {
     if (!user) return;
     try {
-      const next = await services.mission.list();
+      const next = await MissionService.list();
       setData(next);
       // 只在第一次加载时自动选择, 之后刷新不切换页签
       setTab((prev) => prev || initialTab(next));
@@ -58,7 +57,7 @@ export function MissionsMain() {
     setClaiming(mission.code);
     try {
       const token = await captcha.verify();
-      setResult(await services.mission.claim(mission.code, token));
+      setResult(await MissionService.claim(mission.code, token));
     } finally {
       setClaiming(null);
       void load();
@@ -69,7 +68,7 @@ export function MissionsMain() {
     setClaimingAll(true);
     try {
       const token = await captcha.verify();
-      const res = await services.mission.claimAll(token);
+      const res = await MissionService.claimAll(token);
       toast.success(`已领取 ${res.claimed_count} 个任务奖励`);
       setResult({received: res.received});
     } finally {

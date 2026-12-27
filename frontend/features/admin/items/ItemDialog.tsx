@@ -15,7 +15,7 @@ import {ItemImage} from '@/features/item';
 import {CurrencyIcon} from '@/features/wallet';
 import {useQualities, useSite} from '@/features/site';
 import {check, useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {ItemAdminService} from '@/lib/services/item/admin';
 import type {AdminItem, ItemCategory, ItemEffect, ItemRequest} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {amountInput, parseAmount} from '@/lib/utils';
@@ -135,10 +135,10 @@ function ItemForm({item, items, currencies, categories, effects, onClose, onSave
         null,
     );
     if (item) {
-      await services.itemAdmin.updateItem(item.id, body);
+      await ItemAdminService.updateItem(item.id, body);
       toast.success(`已保存 ${body.name}`);
     } else {
-      await services.itemAdmin.createItem(body);
+      await ItemAdminService.createItem(body);
       toast.success(`已新建 ${body.name}`);
     }
     onSaved();

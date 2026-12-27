@@ -14,7 +14,8 @@ import {SiteLogo, useLiveSite} from '@/features/site';
 import {SubmitButton} from '@/components/form';
 import {CurrencyIcon} from '@/features/wallet';
 import {useSubmit} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {AuthService} from '@/lib/services/auth';
+import {WalletService} from '@/lib/services/wallet';
 import {ROUTES, loginHref, safeRedirect} from '@/lib/access';
 import {formatAmount} from '@/lib/utils';
 import {checkEmail, checkPassword, checkPasswordConfirm, checkUsername} from '@/lib/validation';
@@ -71,7 +72,7 @@ export function AuthForm({mode}: { mode: Mode }) {
   // 发送前只校验邮箱一栏, 其他字段可以稍后再填
   const handleSend = send.submit(async () => {
     if (!(await form.trigger('email'))) return;
-    await services.auth.sendRegisterCode(form.getValues('email').trim(), captcha.take());
+    await AuthService.sendRegisterCode(form.getValues('email').trim(), captcha.take());
     setCooldown(EMAIL_CODE_COOLDOWN);
     toast.success('验证码已发送, 10 分钟内有效');
   });
@@ -86,12 +87,12 @@ export function AuthForm({mode}: { mode: Mode }) {
     const body = {username: username.trim(), password};
     const token = captcha.take();
     if (mode === 'login') {
-      const info = await services.auth.login(body, token);
+      const info = await AuthService.login(body, token);
       toast.success(`欢迎回来, ${info.nickname}`);
       setUser(info);
       return;
     }
-    const info = await services.auth.register(emailRequired ? {...body, email: email.trim(), code: code.trim()} : body, token);
+    const info = await AuthService.register(emailRequired ? {...body, email: email.trim(), code: code.trim()} : body, token);
     toast.success(`注册成功, 欢迎 ${info.nickname}`, {description: await grantedText(economy.base_currency)});
     setUser(info);
   })());
@@ -264,7 +265,7 @@ export function AuthForm({mode}: { mode: Mode }) {
  */
 async function grantedText(currency: string): Promise<string | undefined> {
   try {
-    const {balances} = await services.wallet.listBalances();
+    const {balances} = await WalletService.listBalances();
     const granted = balances.find((b) => b.currency === currency);
     return granted && granted.balance > 0 ?
       `新手资金 ${formatAmount(granted.balance, granted.decimals)} ${granted.name}已到账` :

@@ -6,10 +6,9 @@ import {toast} from 'sonner';
 import {Skeleton} from '@/components/ui/skeleton';
 import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import {LEADERBOARD_PERIOD, type Leaderboard, type LeaderboardDetail} from '@/lib/services/leaderboard';
-import type {BalanceItem} from '@/lib/services/wallet';
+import {LeaderboardService, LEADERBOARD_PERIOD, type Leaderboard, type LeaderboardDetail} from '@/lib/services/leaderboard';
+import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {BoardValue, LeaderboardTable, RankBadge} from './LeaderboardTable';
 
 /** 榜单的统计说明, 如 "排位 · 今日 2026-10-28 · 至少完成 3 局才上榜" */
@@ -42,13 +41,13 @@ export function LeaderboardMain() {
 
   useEffect(() => {
     if (!user) return;
-    services.leaderboard.listBoards()
+    LeaderboardService.listBoards()
         .then((data) => {
           setBoards(data.boards);
           setCode((prev) => prev || (data.boards[0]?.code ?? ''));
         })
         .catch((err) => toast.error(toErrorMessage(err)));
-    services.wallet.listBalances()
+    WalletService.listBalances()
         .then((data) => setCurrencies(data.balances))
         .catch(() => {
         // 只影响净收益的小数位, 失败时按整数显示
@@ -58,7 +57,7 @@ export function LeaderboardMain() {
   useEffect(() => {
     if (!code) return;
     let cancelled = false;
-    services.leaderboard.getBoard(code)
+    LeaderboardService.getBoard(code)
         .then((data) => {
           if (!cancelled) setDetail(data);
         })

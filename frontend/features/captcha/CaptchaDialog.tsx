@@ -4,7 +4,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {useSite} from '@/features/site';
 import {CancelledError} from '@/hooks/use-submit';
-import services from '@/lib/services';
+import {SettingsService} from '@/lib/services/settings';
 import {Captcha, loadTurnstile, type CaptchaScene} from './Captcha';
 
 /**
@@ -51,7 +51,7 @@ interface Verification {
 /**
  * 弹窗形式的人机验证, 用在点一下按钮就执行的操作上(签到、购买等): 点击后弹出验证, 通过后自动关闭并继续, 用法:
  *   const captcha = useCaptchaDialog('checkin');
- *   await services.checkin.checkin(await captcha.verify());
+ *   await CheckinService.checkin(await captcha.verify());
  *   ... {captcha.dialog} ...
  * 每次操作先读取最新配置; 场景没有开启时不弹窗, verify 返回 undefined
  */
@@ -94,7 +94,7 @@ export function useCaptchaDialog(scene: CaptchaScene): {
     setWaiting(null);
     let current;
     try {
-      current = await services.settings.captchaStatus(target);
+      current = await SettingsService.captchaStatus(target);
     } catch (err) {
       if (id !== requestId.current) throw new CancelledError();
       throw err;

@@ -7,9 +7,9 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import services from '@/lib/services';
 import {toErrorMessage} from '@/lib/services/core';
-import type {BalanceItem, WalletTransaction} from '@/lib/services/wallet';
+import {WalletService, type BalanceItem, type WalletTransaction} from '@/lib/services/wallet';
+import {loadWalletBiz} from '@/features/wallet/labels';
 import {useLabels} from '@/hooks/use-labels';
 import {formatAmount, formatDateTime} from '@/lib/utils';
 import {CurrencyIcon} from './CurrencyIcon';
@@ -19,7 +19,7 @@ import {ALL, PAGE_SIZE} from './constants';
  * 当前用户的余额流水, 可按货币筛选
  */
 export function TransactionList({balances}: { balances: BalanceItem[] }) {
-  const bizLabels = useLabels('walletBiz');
+  const bizLabels = useLabels(loadWalletBiz);
   const {user} = useAuth();
   const [currency, setCurrency] = useState<string>(ALL);
   const [current, setCurrent] = useState(1);
@@ -31,7 +31,7 @@ export function TransactionList({balances}: { balances: BalanceItem[] }) {
     setLoading(true);
     try {
       setData(
-          await services.wallet.listTransactions({
+          await WalletService.listTransactions({
             current,
             size: PAGE_SIZE,
             currency: currency === ALL ? undefined : currency,
