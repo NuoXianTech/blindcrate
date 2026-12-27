@@ -26,5 +26,6 @@
 ## 前端规范
 
 - TypeScript 代码严禁使用 any 类型，优先使用 unknown 进行类型安全处理
-- 组件按功能分类：公共组件放在 components/common，UI 组件放在 components/ui
+- 业务组件放在 features，公共组件放在 components/common，UI 组件放在 components/ui
+- 文件命名遵循 frontend/README.md 中的命名规范
 - 自定义图标统一放置在 components/icons 目录，常规图标使用 Lucide 库

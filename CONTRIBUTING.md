@@ -45,6 +45,13 @@
 
 需要通过 CodeQL 扫描，较长的代码建议增加 Copilot 检查。
 
+**目录与命名**
+
+- 业务模块放在 `internal/apps`，管理接口放在对应的子包，如 `match/matchadmin`
+- 包名用小写，如 `tracing`。文件名用小写，单词间用下划线分隔，如 `public_id.go`
+- 路由在 `internal/router` 注册，业务包用 `handler.go` 处理 HTTP 请求
+- 中间件用 `middleware.go`，错误定义用 `errors.go`，业务逻辑按职责拆分
+
 **API 文档**
 
 所有接口需要写 Swagger 文档，提交前通过 make swagger 更新文档后再提交。
@@ -93,58 +100,68 @@
 
 **组件规范**
 
-- 组件应按功能分类
-- 公共组件放在 `components/common` 目录
-- ShadcnUI 组件放在 `components/ui` 目录
-- 自定义图标应放置在 `/components/icons/` 目录下以命名导出形式管理，对于常规的图标，我们使用 Lucide 库
+- 业务组件放在 `features`，公共组件放在 `components/common`
+- 布局、表单和 Shadcn UI 组件分别放在 `components/layout`、`components/form` 和 `components/ui`
+- 通用 Hooks 放在 `hooks`，业务专用 Hooks 放在对应模块的 `hooks` 目录
+- 常规图标使用 Lucide，自定义图标放在 `components/icons`，使用命名导出
+- 业务组件文件用 PascalCase，如 `VenueCard.tsx`
+- 目录、工具和 Shadcn UI 组件文件用 kebab-case，Hook 文件以 `use-` 开头
 
 **服务层**
 
-服务层架构是前端与API交互的统一入口，基于以下原则：
-1. 关注点分离 - 每个服务负责一个业务领域
-2. 统一入口 - 通过services对象导出所有服务
-3. 类型安全 - 所有请求和响应有明确类型定义
-
+- 接口服务按业务划分，请求和响应类型统一放在各模块的 `types.ts` 中
+- 玩家页面只引入玩家服务，管理页面按需引入管理服务
 
 **如何新建接口服务**
 
-1. **创建目录结构**:
+1. **创建目录**，以对局服务为例，管理端文件按需添加。
+
    ```
-   /services/新服务名/
-     - types.ts       // 类型定义
-     - 服务名.service.ts  // 服务实现
-     - index.ts       // 导出服务
+   lib/services/match/
+   ├── types.ts                # 请求和响应类型
+   ├── match.service.ts        # 玩家服务
+   ├── match-admin.service.ts  # 管理服务
+   ├── index.ts                # 玩家服务和类型入口
+   └── admin.ts                # 管理服务入口
    ```
 
-2. **实现服务类**:
+2. **实现服务类**，继承 `BaseService`，路径省略统一前缀 `/api/v1`。管理服务的 `basePath` 设为 `/admin`。
+
    ```typescript
-   // 新服务名/服务名.service.ts
-   import {BaseService} from '../core/base.service';
+   // match.service.ts
+   import {BaseService} from '../core';
+   import type {MatchView} from './types';
 
-   export class 新服务类 extends BaseService {
-     protected static readonly basePath = '/api/v1/路径';
-
-     static async 方法名(参数): Promise<返回类型> {
-       return this.get<返回类型>('/endpoint');
+   export class MatchService extends BaseService {
+     static getCurrentMatch() {
+       return this.get<MatchView | null>('/matches/current');
      }
    }
    ```
 
-3. **在services/index.ts注册**:
-   ```typescript
-   import {新服务类} from './新服务名';
+3. **分别导出玩家和管理服务**
 
-   const services = {
-     auth: AuthService,
-     新服务名: 新服务类
-   };
+   ```typescript
+   // index.ts
+   export * from './match.service';
+   export * from './types';
+
+   // admin.ts
+   export {MatchAdminService} from './match-admin.service';
    ```
 
 **使用方法**
 
 ```typescript
-import services from '@/lib/services';
+// 玩家页面
+import {MatchService} from '@/lib/services/match';
 
-// 调用服务方法
-const 结果 = await services.新服务名.方法名(参数);
+const match = await MatchService.getCurrentMatch();
+```
+
+```typescript
+// 管理页面
+import {MatchAdminService} from '@/lib/services/match/admin';
+
+const page = await MatchAdminService.listMatches({current: 1, size: 20});
 ```
