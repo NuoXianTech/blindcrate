@@ -8,6 +8,8 @@ import {Label} from '@/components/ui/label';
 import {Switch} from '@/components/ui/switch';
 import {toErrorMessage} from '@/lib/services/core';
 import type {SettingsPatch} from '@/lib/services/player-settings';
+import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
+import {AgentSettings} from './AgentSettings';
 import {AudioSettings} from './AudioSettings';
 import {usePlayerSettings} from './PlayerSettingsProvider';
 
@@ -21,10 +23,19 @@ export function GameSettingsDialog() {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>游戏设置</DialogTitle>
-          <DialogDescription>调整你的游戏习惯。设置自动保存到账号，在其他设备登录后也会生效。</DialogDescription>
+          <DialogDescription>调整游戏偏好，管理智能体访问权限。</DialogDescription>
         </DialogHeader>
         {/* 每次打开都重新读取, 保存提示也从头开始 */}
-        {dialogOpen && <GameSettings />}
+        {dialogOpen && (
+          <Tabs defaultValue="game" className="min-w-0 gap-4">
+            <TabsList>
+              <TabsTrigger value="game">游戏偏好</TabsTrigger>
+              <TabsTrigger value="agent">智能体接入</TabsTrigger>
+            </TabsList>
+            <TabsContent value="game"><GameSettings /></TabsContent>
+            <TabsContent value="agent" className="min-w-0"><AgentSettings /></TabsContent>
+          </Tabs>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -269,6 +269,7 @@ function SeatRow({player: p, auction: a, settled, winner, decimals}: {
       <TableCell>
         <span className="flex items-center gap-1.5">
           {p.nickname}
+          {p.is_agent && <Badge variant="secondary">智能体</Badge>}
           {p.is_bot ? (
             <Badge variant="secondary" title={a?.persona.code}>
               {a?.persona.name ? `人机 · ${a.persona.name}` : '人机'}

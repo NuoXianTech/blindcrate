@@ -46,6 +46,7 @@ export interface MatchPlayer {
   avatar_url: string;
   /** 结束时的名次, 0 表示没有名次 */
   rank: number;
+  is_agent: boolean;
   is_self: boolean;
 }
 
@@ -143,6 +144,7 @@ export interface AdminMatchPlayer {
   /** 结束时的名次, 0 表示没有名次 */
   rank: number;
   created_at: string;
+  is_agent: boolean;
   is_bot: boolean;
   /** 真人的昵称, 未设置时为用户名; 人机为人机的昵称 */
   nickname: string;

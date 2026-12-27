@@ -1,4 +1,4 @@
-import {MODES, type ModeKind} from '@/features/auction/mode';
+import {MODES, STAT_MODES} from '@/features/auction/mode';
 import type {AdminItem} from '@/lib/services/item';
 import type {Bundle} from '@/lib/services/reward';
 import type {Currency} from '@/lib/services/wallet';
@@ -23,7 +23,7 @@ export interface ScopeOption {
 
 /** 任务和榜单的统计范围候选项: 全部对局、每种模式、每张地图和地图的每种模式 */
 export function scopeOptions(venues: { code: string; name: string }[]): ScopeOption[] {
-  const modes = (Object.keys(MODES) as ModeKind[]).map((kind) => ({value: kind, label: MODES[kind].label}));
+  const modes = STAT_MODES.map((kind) => ({value: kind, label: MODES[kind].label}));
   return [
     {value: 'all', label: '全部对局'},
     ...modes.map((m) => ({value: `mode:${m.value}`, label: `全部${m.label}对局`})),
