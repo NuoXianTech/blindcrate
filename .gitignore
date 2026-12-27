@@ -39,6 +39,7 @@ Thumbs.db
 go.work
 go.work.sum
 blindcrate
+!/skills/blindcrate/
 main
 
 # Binaries for programs and plugins
