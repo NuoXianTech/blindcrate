@@ -26,9 +26,10 @@ package agent
 
 import (
 	"encoding/json"
-	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"strings"
 	"testing"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 )
 
 func TestTokenScope(t *testing.T) {
@@ -48,6 +49,7 @@ func TestTokenScope(t *testing.T) {
 		}
 	}
 }
+
 func TestTokenSecrets(t *testing.T) {
 	a, h := newSecret()
 	b, _ := newSecret()

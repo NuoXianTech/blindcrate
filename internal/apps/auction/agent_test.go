@@ -25,8 +25,9 @@
 package auction
 
 import (
-	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"testing"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 )
 
 func TestAgentModes(t *testing.T) {
