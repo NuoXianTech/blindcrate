@@ -7,7 +7,7 @@ import {Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigg
 import {Skeleton} from '@/components/ui/skeleton';
 import {useAuth} from '@/features/auth';
 import {CurrencyIcon} from '@/features/wallet';
-import {MODES, type ModeKind} from '@/features/auction/mode';
+import {MODES, STAT_MODES} from '@/features/auction/mode';
 import {toErrorMessage} from '@/lib/services/core';
 import {StatsService, PROFIT_METRIC_PREFIX, STATS_METRIC, STATS_SCOPE_ALL, type UserStats} from '@/lib/services/stats';
 import {VenueService, type Venue} from '@/lib/services/venue';
@@ -75,7 +75,7 @@ export function StatsMain() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={STATS_SCOPE_ALL}>全部对局</SelectItem>
-            {(Object.keys(MODES) as ModeKind[]).map((k) => (
+            {STAT_MODES.map((k) => (
               <SelectItem key={k} value={`mode:${k}`}>
                 {MODES[k].label}
               </SelectItem>
@@ -93,7 +93,7 @@ export function StatsMain() {
           </SelectContent>
         </Select>
       </div>
-      <p className="-mt-2 text-xs text-muted-foreground">练习局不计入; 净收益按货币分开统计</p>
+      <p className="-mt-2 text-xs text-muted-foreground">AI 对局计入人机统计，练习局不计入。净收益按货币分开统计。</p>
 
       {!current ? (
         <div className="flex flex-col gap-4">

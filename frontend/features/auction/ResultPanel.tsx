@@ -46,6 +46,7 @@ export function ResultPanel({view, lot, players, decimals, scan, finished, relea
   const joiningRef = useRef(false);
   const [tiers, setTiers] = useState<Tier[] | null>(null);
   const {warehouse, self} = view;
+  const agentOnly = parseMode(view.mode)?.kind === 'ai';
   const sold = lot.outcome === AUCTION_OUTCOME.sold;
   // 排位至少成交一个拍品时按名次加减段位分, 全部流拍和练习局不计分
   const rated = warehouse?.outcome === AUCTION_OUTCOME.sold && parseMode(view.mode)?.kind === 'ranked' && !self.is_practice;
@@ -218,21 +219,23 @@ export function ResultPanel({view, lot, players, decimals, scan, finished, relea
         )
       ) : released ? (
         <div className="flex flex-col gap-2">
-          <div className="grid grid-cols-2 gap-2">
+          <div className={cn('grid gap-2', !agentOnly && 'grid-cols-2')}>
             <Button variant="outline" asChild>
               <Link href={ROUTES.gameHome}>{finished ? '返回大厅' : '离开'}</Link>
             </Button>
-            <Button disabled={joining} onClick={again}>
-              {joining ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}
-              再来一局
-            </Button>
+            {!agentOnly && (
+              <Button disabled={joining} onClick={again}>
+                {joining ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}
+                再来一局
+              </Button>
+            )}
           </div>
           {!finished && (
             <span className="text-center text-xs text-muted-foreground">已结算, 可以留下看完开箱, 也可以直接离开</span>
           )}
         </div>
       ) : (
-        <span className="text-center text-xs text-muted-foreground">开箱中, 稍后可以再来一局</span>
+        <span className="text-center text-xs text-muted-foreground">开箱中，请稍候</span>
       )}
       {captcha.dialog}
     </div>
