@@ -1,7 +1,7 @@
-import {Announcement} from '@/components/common/site';
-import {ManagementBar} from '@/components/common/layout';
-import {CurrentMatchBanner} from '@/components/common/lobby';
-import {BalanceBar} from '@/components/common/wallet';
+import {Announcement} from '@/features/site';
+import {ManagementBar} from '@/components/layout';
+import {CurrentMatchBanner} from '@/features/lobby';
+import {BalanceBar} from '@/features/wallet';
 
 /** 游戏内页面布局(游戏首页、管理页等): 顶部公告、余额栏和对局提示 + 居中内容 + 底部悬浮 dock 导航, 底部留白避免 dock 遮挡内容; 访问规则见 lib/access.ts */
 export default function MainLayout({children}: LayoutProps<'/'>) {

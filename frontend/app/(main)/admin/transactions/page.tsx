@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import type {Metadata} from 'next';
-import {TransactionsMain} from '@/components/common/admin/transactions';
+import {TransactionsMain} from '@/features/admin/transactions';
 
 export const metadata: Metadata = {title: '流水查询'};
 

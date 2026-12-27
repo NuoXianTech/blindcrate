@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {MissionsMain} from '@/components/common/missions';
+import {MissionsMain} from '@/features/missions';
 
 export const metadata: Metadata = {title: '任务'};
 

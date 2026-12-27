@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {ItemsMain} from '@/components/common/admin/items';
+import {ItemsMain} from '@/features/admin/items';
 
 export const metadata: Metadata = {title: '物品管理'};
 

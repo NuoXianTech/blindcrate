@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {MailMain} from '@/components/common/mail';
+import {MailMain} from '@/features/mailbox';
 
 export const metadata: Metadata = {title: '邮件'};
 

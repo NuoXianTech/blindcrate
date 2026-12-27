@@ -1,5 +1,5 @@
-import {Announcement, SiteFooter} from '@/components/common/site';
-import {CrateHero, StartGameButton} from '@/components/common/home';
+import {Announcement, SiteFooter} from '@/features/site';
+import {CrateHero, StartGameButton} from '@/features/landing';
 import {getPublicSettings} from '@/lib/site';
 
 /** 首页: 独立于 (main), 不显示 dock 导航; 名称、简介和公告来自系统设置 */

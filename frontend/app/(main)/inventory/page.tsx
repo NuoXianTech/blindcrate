@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {InventoryMain} from '@/components/common/inventory';
+import {InventoryMain} from '@/features/inventory';
 
 export const metadata: Metadata = {title: '背包'};
 

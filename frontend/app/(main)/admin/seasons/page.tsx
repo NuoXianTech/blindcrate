@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {SeasonsMain} from '@/components/common/admin/seasons';
+import {SeasonsMain} from '@/features/admin/seasons';
 
 export const metadata: Metadata = {title: '赛季管理'};
 

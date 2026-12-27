@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {TiersMain} from '@/components/common/admin/tiers';
+import {TiersMain} from '@/features/admin/tiers';
 
 export const metadata: Metadata = {title: '段位管理'};
 

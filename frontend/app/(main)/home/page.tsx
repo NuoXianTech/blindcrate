@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {LobbyMain} from '@/components/common/lobby';
+import {LobbyMain} from '@/features/lobby';
 
 export const metadata: Metadata = {title: '游戏大厅'};
 
