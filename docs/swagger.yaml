@@ -4122,8 +4122,6 @@ definitions:
     type: object
   settings.AgentSettings:
     properties:
-      ai:
-        type: boolean
       daily_limit:
         maximum: 10000
         minimum: 1

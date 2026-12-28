@@ -35,10 +35,10 @@ func TestAgentModes(t *testing.T) {
 		kind     string
 		min, max int
 		practice bool
-	}{{venue.ModeAI, 4, 4, true}, {venue.ModePve, 1, 1, true}, {venue.ModeRanked, rankedMinHumans, 4, false}} {
+	}{{venue.ModePve, 1, 1, true}, {venue.ModeRanked, rankedMinHumans, 4, false}} {
 		vm := venueMode{kind: tc.kind, venue: &venue.Venue{IsEnabled: true, PveEnabled: true, RankedEnabled: true}}
 		vm.venue.Pve.PracticeOnly = true
-		if (economyMode(tc.kind) == venue.ModePve) != tc.practice {
+		if (tc.kind == venue.ModePve) != tc.practice {
 			t.Fatal(tc.kind)
 		}
 		practice, err := vm.practice(nil, 1)

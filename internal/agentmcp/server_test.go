@@ -99,9 +99,9 @@ func TestOrigin(t *testing.T) {
 }
 
 func TestModeFilter(t *testing.T) {
-	c := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true, PVE: true, AI: true, Ranked: true, Venues: "dock, yard"}}
+	c := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: "dock, yard"}}
 	row := info(c, venue.VenueView{Code: "yard", PveEnabled: true, RankedEnabled: true})
-	if strings.Join(row.Modes, ",") != "pve,ai" || c.allowed("pve:other") || c.allowed("ranked:dock") {
+	if strings.Join(row.Modes, ",") != "pve" || c.allowed("pve:other") || c.allowed("ranked:dock") {
 		t.Fatal(row)
 	}
 }

@@ -28,7 +28,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -75,9 +74,6 @@ type MatchmakingRejectedMessage struct {
 // 已在同一个队列中时不重复加入; 已在其他队列中返回 AlreadyQueued, 已在对局中返回 InMatch;
 // 玩法实现了 JoinChecker 且拒绝时返回 *RejectedError。每局不止一个真人的玩法记录来源, 组局时防串通。
 func Join(ctx context.Context, userID uint64, modeCode string, from Origin) (*MatchmakingStatus, error) {
-	if from.Agent == nil && strings.HasPrefix(modeCode, "ai:") {
-		return nil, fault.Forbidden("仅限智能体参与")
-	}
 	mode, err := lookupMode(ctx, modeCode)
 	if err != nil {
 		return nil, err

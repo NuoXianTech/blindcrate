@@ -124,7 +124,7 @@ function ProfitCapLine({cap, currency, decimals}: { cap: ProfitCap; currency: st
   return (
     <span
       className={cn('flex items-center justify-between gap-2 text-xs whitespace-nowrap', reached ? 'text-quality-red' : 'text-muted-foreground')}
-      title={`${global ? '全部地图' : '这张地图'}今日人机和 AI 模式合计净收益 / 每日上限。${reached ? '已达上限，后续转为练习局' : '达到上限后转为练习局'}`}
+      title={`${global ? '全部地图' : '这张地图'}今天的人机净收益 / 每日上限; ${reached ? '已达上限, 今天的人机对局都是练习局' : '达到上限后, 今天的人机对局转为练习局'}`}
     >
       {global ? '今日收益' : '本图今日'}
       <span className="flex items-center gap-1 font-mono tabular-nums">

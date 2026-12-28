@@ -39,7 +39,6 @@ import (
 )
 
 func init() {
-	match.RegisterProvider(venue.ModeAI, &provider{kind: venue.ModeAI})
 	match.RegisterProvider(venue.ModePve, &provider{kind: venue.ModePve})
 	match.RegisterProvider(venue.ModeRanked, &provider{kind: venue.ModeRanked})
 	stats.RegisterMetric(MetricBidWon, "成交次数")
@@ -59,7 +58,7 @@ func init() {
 
 // provider 按地图提供一种模式的玩法
 type provider struct {
-	kind string
+	kind string // venue.ModePve 或 venue.ModeRanked
 }
 
 // Mode 按玩法代码中的地图代码查找地图, 已删除的地图也返回, 进行中的对局还要用它打完
@@ -89,9 +88,6 @@ func (vm *venueMode) PlayerCount() int { return playerCount }
 func (vm *venueMode) MinHumans() int {
 	if vm.kind == venue.ModePve {
 		return 1
-	}
-	if vm.kind == venue.ModeAI {
-		return playerCount
 	}
 	return rankedMinHumans
 }

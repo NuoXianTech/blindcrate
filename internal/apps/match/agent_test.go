@@ -35,9 +35,6 @@ func TestAgentOrigin(t *testing.T) {
 	if err != nil || len(users) != 1 || users[0].Agent == nil || users[0].Agent.TokenID != 9007199254740993 || users[0].Origin != raw {
 		t.Fatalf("%+v %v", users, err)
 	}
-	if checkAgentEntry(nil, "ai:dock", queuedUser{}) == nil {
-		t.Fatal("human entered AI queue")
-	}
 	users[0].JoinedAt = time.Now().Add(-agentQueueLifetime).UnixMilli()
 	if checkAgentEntry(nil, "ranked:dock", users[0]) == nil {
 		t.Fatal("stale ticket")

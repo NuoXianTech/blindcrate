@@ -65,7 +65,7 @@ func info(c caller, v venue.VenueView) venueInfo {
 	if !agent.AllowsVenue(c.cfg, v.Code) {
 		return out
 	}
-	for _, kind := range []string{venue.ModePve, venue.ModeAI, venue.ModeRanked} {
+	for _, kind := range []string{venue.ModePve, venue.ModeRanked} {
 		enabled := v.PveEnabled
 		if kind == venue.ModeRanked {
 			enabled = v.RankedEnabled

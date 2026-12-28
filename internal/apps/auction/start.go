@@ -138,7 +138,7 @@ func (vm *venueMode) Start(tx *gorm.DB, m *match.Match, players []match.Player) 
 func (vm *venueMode) newLots(tx *gorm.DB, matchID uint64) ([]Lot, []DepotItem, error) {
 	v := vm.venue
 	valueFactor := int32(venue.BasisPoints)
-	if economyMode(vm.kind) == venue.ModePve {
+	if vm.kind == venue.ModePve {
 		valueFactor = v.Pve.ValueFactor
 	}
 	lineup, err := venue.NewLineup(tx, v)

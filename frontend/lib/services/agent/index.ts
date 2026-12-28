@@ -12,7 +12,6 @@ export interface AgentAccess {
   settings: {
     enabled: boolean;
     pve: boolean;
-    ai: boolean;
     ranked: boolean;
     daily_limit: number;
     venues: string;

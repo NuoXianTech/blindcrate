@@ -40,11 +40,11 @@ export function BotTab({form, onChange, disabled, currency, personas}: FormTabPr
         disabled={disabled}
       />
 
-      <FieldGroup title="人机和 AI 模式" help="两个模式共用这张地图的收益额度，全局人机每日收益上限同时生效">
+      <FieldGroup title="人机模式" help="防止玩家反复打人机刷收益; 全局的人机每日收益上限另外生效">
         <SwitchField
           id="venue-practice-only"
           label="只能练习"
-          help="两个模式都只能练习，不扣入场代价，也不结算收益"
+          help="人机模式只能打练习局, 不扣入场代价, 也不结算收益"
           checked={form.practiceOnly}
           onChange={(practiceOnly) => onChange({practiceOnly})}
           disabled={disabled}

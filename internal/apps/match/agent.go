@@ -53,11 +53,7 @@ const agentQueuesKey = "blindcrate:matchmaking:agent_deadlines"
 // checkAgentEntry 入队和组局都在账号锁内重查，防止等待期间被撤销或重复开局。
 func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 	ticket := u.Agent
-	kind, _, _ := strings.Cut(code, ":")
 	if ticket == nil {
-		if kind == "ai" {
-			return Reject("仅限智能体参与")
-		}
 		return nil
 	}
 	if ticket.RequestID == "" || ticket.TokenID == 0 || time.Since(time.UnixMilli(u.JoinedAt)) >= agentQueueLifetime {

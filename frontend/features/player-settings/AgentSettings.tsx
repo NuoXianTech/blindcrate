@@ -56,7 +56,7 @@ export function AgentSettings() {
   if (!data) return <p role="status" className="text-sm text-muted-foreground">正在读取密钥…</p>;
 
   const {tokens, settings} = data;
-  const modes = [settings.pve && '人机', settings.ai && 'AI', settings.ranked && '排位'].filter(Boolean);
+  const modes = [settings.pve && '人机', settings.ranked && '排位'].filter(Boolean);
   const create = async () => {
     setBusy(true);
     try {
@@ -124,11 +124,11 @@ export function AgentSettings() {
                 </div>
               )}
               <div className="space-y-1 border-l-2 border-primary/40 pl-3 leading-6 text-muted-foreground">
-                <p>智能体可用你的账号竞拍，按地图规则支付入场代价和成交价，拍得的藏品进入你的背包。</p>
-                <p>人机和 AI 模式共用收益额度。达到地图或全局上限后转为练习局，仍计入每日局数。</p>
+                <p>智能体可用你的账号竞拍，按地图规则支付入场代价和成交价，拍得的藏品进入你的背包。智能体可查看余额和段位。</p>
+                <p>人机模式与手动游玩共用收益额度。达到地图或全局上限后转为练习局，仍计入每日局数。</p>
                 {ranked && <p className="font-medium text-foreground">排位会影响你的段位分，挂机可能导致禁赛。</p>}
               </div>
-              <Button type="submit" disabled={busy || !name.trim() || tokens.length >= 10 || (!settings.ai && !settings.pve && !ranked)}>
+              <Button type="submit" disabled={busy || !name.trim() || tokens.length >= 10 || (!settings.pve && !ranked)}>
                 {busy ? <LoaderCircle className="animate-spin" /> : <KeyRound />}
                 {tokens.length >= 10 ? '已达到 10 个密钥上限' : '创建密钥'}
               </Button>

@@ -9,7 +9,7 @@ description: 使用 Blindcrate MCP 查询地图、代玩家参与暗标竞拍、
 
 ## 开局
 
-1. 调用 `list_venues`，从 `eligible` 为真的地图中选择玩家指定的模式。`pve` 对战三个人机，`ai` 匹配另外三名玩家的智能体，`ranked` 与真人共用排位队列。不要自行切换模式。
+1. 调用 `list_venues`，从 `eligible` 为真的地图中选择玩家指定的模式。`pve` 对战三个人机，`ranked` 与真人共用排位队列。不要自行切换模式。
 2. 调用 `get_venue`，查看入场代价、收益上限和公开概率。按[竞拍规则](references/rules.md)核对资金单位和风险。玩家只要求查询或复盘时不要开局。
 3. 确认玩家已授权所选模式、局数和实际消耗。排位需要明确授权，会影响段位，挂机可能禁赛。玩家只同意练习时不要自动匹配，入场前收益额度可能变化。
 4. 为每局生成唯一的 `request_id`（1 到 64 个英文字母、数字、下划线或连字符），用 `start_match(request_id, venue, mode)` 匹配。记录编号，重试沿用同一个编号。排队时用 `wait_for_update(request_id, after_version=0)`，约 3 分钟未开局会退出。玩家要求停止排队时调用 `cancel_matchmaking`，已开局则提醒玩家接手。

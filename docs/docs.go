@@ -18304,9 +18304,6 @@ const docTemplate = `{
         "settings.AgentSettings": {
             "type": "object",
             "properties": {
-                "ai": {
-                    "type": "boolean"
-                },
                 "daily_limit": {
                     "type": "integer",
                     "maximum": 10000,
