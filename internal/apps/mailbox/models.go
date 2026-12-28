@@ -69,6 +69,8 @@ func (m *Mail) Claimable(now time.Time) bool {
 
 // Broadcast 全服邮件, 玩家打开信箱时展开成自己的邮件, 发送后不能修改, 只能撤回
 type Broadcast struct {
+	ArchivedExpanded int64                 `gorm:"not null;default:0" json:"-"`
+	ArchivedClaimed  int64                 `gorm:"not null;default:0" json:"-"`
 	ID               uint64                `gorm:"primaryKey" json:"id"`
 	Sender           string                `gorm:"size:32;not null" json:"sender"`
 	Title            string                `gorm:"size:64;not null" json:"title"`

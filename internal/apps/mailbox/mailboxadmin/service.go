@@ -208,7 +208,8 @@ func QueryBroadcasts(ctx context.Context, req *ListBroadcastsRequest) (int64, []
 	items := []BroadcastItem{}
 	if err := query.
 		Select("mail_broadcasts.*, COALESCE(creators.username, '') AS created_username, COALESCE(revokers.username, '') AS revoked_username, "+
-			"(SELECT COUNT(*) "+mailsOf+") AS expanded, (SELECT COUNT(*) "+mailsOf+" AND mails.claimed_at IS NOT NULL) AS claimed",
+			"mail_broadcasts.archived_expanded + (SELECT COUNT(*) "+mailsOf+") AS expanded, "+
+			"mail_broadcasts.archived_claimed + (SELECT COUNT(*) "+mailsOf+" AND mails.claimed_at IS NOT NULL) AS claimed",
 			map[string]any{"source": mailbox.SourceBroadcast}).
 		Joins("LEFT JOIN users AS creators ON creators.id = mail_broadcasts.created_by").
 		Joins("LEFT JOIN users AS revokers ON revokers.id = mail_broadcasts.revoked_by").
@@ -293,7 +294,7 @@ func doRevokeBroadcast(ctx context.Context, operatorID, broadcastID uint64) (*ma
 		now := time.Now()
 		target.RevokedAt = &now
 		target.RevokedBy = operatorID
-		if err := tx.Save(&target).Error; err != nil {
+		if err := tx.Select("revoked_at", "revoked_by").Updates(&target).Error; err != nil {
 			return err
 		}
 		result := tx.Where("source = ? AND source_id = ? AND claimed_at IS NULL", mailbox.SourceBroadcast, strconv.FormatUint(target.ID, 10)).

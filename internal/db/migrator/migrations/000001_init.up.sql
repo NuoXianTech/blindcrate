@@ -770,6 +770,8 @@ CREATE TABLE IF NOT EXISTS mail_broadcasts
     content           VARCHAR(2000) NOT NULL DEFAULT '',
     attachments       JSONB         NOT NULL DEFAULT '{}', -- 附件 reward.Bundle
     requirements      JSONB         NOT NULL DEFAULT '[]', -- 收件条件, 需要全部满足
+    archived_expanded BIGINT        NOT NULL DEFAULT 0, -- 已清理的投递记录数
+    archived_claimed  BIGINT        NOT NULL DEFAULT 0, -- 已清理的领取记录数
     registered_before TIMESTAMPTZ,                        -- 只发给这个时间之前注册的用户, 为空时不限
     expires_at        TIMESTAMPTZ   NOT NULL,             -- 展开的邮件同时过期
     idempotency_key   VARCHAR(64)   NOT NULL,             -- 幂等键, 重复提交只发送一次
