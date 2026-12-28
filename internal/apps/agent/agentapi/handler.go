@@ -55,10 +55,11 @@ type Access struct {
 }
 
 type CreateRequest struct {
-	Name     string `json:"name" binding:"required,max=48"`
-	Days     int    `json:"days" binding:"oneof=1 7 30 90"`
-	Ranked   bool   `json:"ranked"`
-	UseItems bool   `json:"use_items"`
+	Limits   agent.Limits `json:"limits"`
+	Name     string       `json:"name" binding:"required,max=48"`
+	Days     int          `json:"days" binding:"oneof=1 7 30 90"`
+	Ranked   bool         `json:"ranked"`
+	UseItems bool         `json:"use_items"`
 }
 
 type Created struct {
@@ -106,7 +107,7 @@ func Create(c *gin.Context) {
 	if !captcha.Check(c, scene) {
 		return
 	}
-	t := agent.Token{UserID: auth.CurrentUser(c).ID, Device: match.DeviceOf(c), Name: req.Name, Ranked: req.Ranked, UseItems: req.UseItems, ExpiresAt: time.Now().AddDate(0, 0, req.Days)}
+	t := agent.Token{Limits: req.Limits, UserID: auth.CurrentUser(c).ID, Device: match.DeviceOf(c), Name: req.Name, Ranked: req.Ranked, UseItems: req.UseItems, ExpiresAt: time.Now().AddDate(0, 0, req.Days)}
 	raw, err := agent.Issue(db.DB(c.Request.Context()), &t)
 	if err != nil {
 		reply.Fail(c, err, "[Agent] create")

@@ -61,7 +61,7 @@ func TestSharedControl(t *testing.T) {
 	}{
 		{1, 0, false, false}, {1, 0, true, true}, {2, 0, false, true}, {1, 8, true, false}, {3, 0, true, false},
 	} {
-		if err := checkControl(nil, nil, players, tc.uid, tc.token, tc.shared, false); (err == nil) != tc.allowed {
+		if err := checkControl(nil, nil, players, tc.uid, tc.token, tc.shared, 0); (err == nil) != tc.allowed {
 			t.Fatal(tc, err)
 		}
 	}

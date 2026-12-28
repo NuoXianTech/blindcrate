@@ -12253,6 +12253,42 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "agent.Limits": {
+            "type": "object",
+            "properties": {
+                "daily_games": {
+                    "type": "integer"
+                },
+                "daily_spend": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                },
+                "disable_pve": {
+                    "type": "boolean"
+                },
+                "history": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "max_carry": {
+                    "type": "integer"
+                },
+                "venues": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "agent.Token": {
             "type": "object",
             "properties": {
@@ -12267,6 +12303,9 @@ const docTemplate = `{
                 },
                 "last_used_at": {
                     "type": "string"
+                },
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
                 },
                 "name": {
                     "type": "string"
@@ -12307,6 +12346,9 @@ const docTemplate = `{
                         30,
                         90
                     ]
+                },
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
                 },
                 "name": {
                     "type": "string",

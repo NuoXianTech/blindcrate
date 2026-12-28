@@ -1,4 +1,28 @@
 definitions:
+  agent.Limits:
+    properties:
+      daily_games:
+        type: integer
+      daily_spend:
+        additionalProperties:
+          format: int64
+          type: integer
+        type: object
+      disable_pve:
+        type: boolean
+      history:
+        type: boolean
+      items:
+        items:
+          type: integer
+        type: array
+      max_carry:
+        type: integer
+      venues:
+        items:
+          type: string
+        type: array
+    type: object
   agent.Token:
     properties:
       created_at:
@@ -9,6 +33,8 @@ definitions:
         type: integer
       last_used_at:
         type: string
+      limits:
+        $ref: '#/definitions/agent.Limits'
       name:
         type: string
       ranked:
@@ -34,6 +60,8 @@ definitions:
         - 30
         - 90
         type: integer
+      limits:
+        $ref: '#/definitions/agent.Limits'
       name:
         maxLength: 48
         type: string

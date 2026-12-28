@@ -50,7 +50,7 @@ end
 if current then
 	local previous = cjson.decode(redis.call('HGET', KEYS[3], ARGV[1]) or '{}').agent
 	local nextTicket = cjson.decode(ARGV[4]).agent
-	if (previous or nextTicket) and (not previous or not nextTicket or previous.token_id ~= nextTicket.token_id or previous.request_id ~= nextTicket.request_id) then
+	if (previous or nextTicket) and (not previous or not nextTicket or previous.token_id ~= nextTicket.token_id or previous.request_id ~= nextTicket.request_id or previous.practice_policy ~= nextTicket.practice_policy) then
 		return {2, current}
 	end
 	if current ~= ARGV[2] then

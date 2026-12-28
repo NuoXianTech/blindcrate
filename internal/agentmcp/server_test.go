@@ -169,3 +169,11 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(tools, err)
 	}
 }
+
+func TestMissingCosts(t *testing.T) {
+	lines := []venue.CostLine{{Currency: "coin", Amount: 10}, {ItemID: 2, Amount: 3}}
+	got := missingCosts(lines, "coin", 100, map[string]int64{"coin": 105}, map[uint64]int64{2: 1})
+	if len(got) != 2 || got[0].Amount != 5 || got[1].Amount != 2 {
+		t.Fatal(got)
+	}
+}

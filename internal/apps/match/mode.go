@@ -63,7 +63,7 @@ type Mode interface {
 	//
 	// 返回 Reject 的错误时该玩家不参加这一局, 其写入被撤销, 推送 MessageMatchmakingRejected 并移出队列;
 	// 剩下的真人不够 MinHumans 时不开局, 剩下的人回到队列中。返回其他错误时这一批排队的玩家都被移出队列。
-	Admit(tx *gorm.DB, m *Match, userID uint64) error
+	Admit(tx *gorm.DB, m *Match, userID uint64, ticket *AgentTicket) error
 	// Start 对局创建后初始化, 返回第一个阶段, 不能为 nil; 返回错误时这一批排队的玩家都被移出队列
 	Start(tx *gorm.DB, m *Match, players []Player) (*Phase, error)
 	// OnTimeout 当前阶段到期, 返回下一个阶段, 不能为 nil

@@ -30,9 +30,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"gorm.io/gorm"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
@@ -43,6 +44,7 @@ const Disabled = "智能体接入未开启"
 const InvalidToken = "智能体密钥无效或已过期"
 
 type Token struct {
+	Limits     Limits     `gorm:"type:jsonb;serializer:json;not null" json:"limits"`
 	ID         uint64     `gorm:"primaryKey" json:"id"`
 	UserID     uint64     `gorm:"not null;index:idx_agent_tokens_user" json:"-"`
 	Name       string     `gorm:"size:48;not null" json:"name"`
@@ -58,7 +60,7 @@ type Token struct {
 func (Token) TableName() string { return "agent_tokens" }
 
 func (t Token) Allows(cfg *settings.AgentSettings, mode string) bool {
-	return AllowsMode(cfg, mode) && (mode != "ranked" || t.Ranked)
+	return AllowsMode(cfg, mode) && (mode != "ranked" || t.Ranked) && (mode != "pve" || !t.Limits.DisablePVE)
 }
 
 func AllowsMode(cfg *settings.AgentSettings, mode string) bool {
@@ -96,7 +98,7 @@ func newSecret() (string, []byte) {
 
 func Issue(tx *gorm.DB, t *Token) (string, error) {
 	t.Name = strings.TrimSpace(t.Name)
-	if t.Name == "" {
+	if t.Name == "" || !t.Limits.valid() || t.Limits.DisablePVE && !t.Ranked || !t.UseItems && len(t.Limits.Items) > 0 {
 		return "", fault.Invalid(fault.InvalidParams)
 	}
 	raw, hash := newSecret()

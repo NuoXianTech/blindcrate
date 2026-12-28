@@ -46,6 +46,7 @@ type ticket struct {
 }
 
 type startInput struct {
+	PracticePolicy string `json:"practice_policy,omitempty" jsonschema:"allow、practice_only 或 reward_only，排位仅允许 allow"`
 	ticket
 	Venue string `json:"venue" jsonschema:"地图代码"`
 	Mode  string `json:"mode" jsonschema:"pve 或 ranked"`
@@ -93,7 +94,7 @@ var requestPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 func (c caller) allowed(code string) bool {
 	kind, mapCode, ok := strings.Cut(code, ":")
-	return ok && c.token.Allows(c.cfg, kind) && agent.AllowsVenue(c.cfg, mapCode)
+	return ok && c.token.Allows(c.cfg, kind) && c.token.AllowsVenue(c.cfg, mapCode)
 }
 
 func (c caller) current(ctx context.Context, in ticket) (*match.Match, error) {
@@ -111,6 +112,12 @@ func (c caller) current(ctx context.Context, in ticket) (*match.Match, error) {
 }
 
 func startMatch(ctx context.Context, c caller, in startInput) (game, error) {
+	if in.PracticePolicy == "allow" {
+		in.PracticePolicy = ""
+	}
+	if in.PracticePolicy != "" && (in.Mode != "pve" || in.PracticePolicy != "practice_only" && in.PracticePolicy != "reward_only") {
+		return game{}, fault.Invalid("无效的练习条件")
+	}
 	code := in.Mode + ":" + in.Venue
 	if !c.token.Allows(c.cfg, in.Mode) || !c.allowed(code) || len(code) > 32 || in.Venue == "" || strings.Contains(in.Venue, ":") {
 		return game{}, fault.Forbidden("未授权该模式或地图")
@@ -128,7 +135,7 @@ func startMatch(ctx context.Context, c caller, in startInput) (game, error) {
 	if ok, _ := ratelimit.Allow(ctx, ratelimit.UserKey("match:join", c.token.UserID), ratelimit.PerMinute(30)); !ok {
 		return game{}, fault.TooFrequent("匹配过于频繁")
 	}
-	from := match.Origin{Device: c.token.Device, IP: c.ip, Agent: &match.AgentTicket{TokenID: c.token.ID, RequestID: in.RequestID}}
+	from := match.Origin{Device: c.token.Device, IP: c.ip, Agent: &match.AgentTicket{PracticePolicy: in.PracticePolicy, TokenID: c.token.ID, RequestID: in.RequestID}}
 	if _, err := match.Join(ctx, c.token.UserID, code, from); err != nil {
 		return game{}, err
 	}

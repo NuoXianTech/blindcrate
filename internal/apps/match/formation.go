@@ -136,7 +136,7 @@ func createMatch(ctx context.Context, mode Mode, queued []queuedUser) (*formResu
 				if err := checkAgentEntry(tx, mode.Code(), user); err != nil {
 					return err
 				}
-				return mode.Admit(tx, m, user.UserID)
+				return mode.Admit(tx, m, user.UserID, user.Agent)
 			})
 			var rejected *RejectedError
 			switch {
