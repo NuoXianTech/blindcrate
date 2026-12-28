@@ -55,9 +55,10 @@ type Access struct {
 }
 
 type CreateRequest struct {
-	Name   string `json:"name" binding:"required,max=48"`
-	Days   int    `json:"days" binding:"oneof=1 7 30 90"`
-	Ranked bool   `json:"ranked"`
+	Name     string `json:"name" binding:"required,max=48"`
+	Days     int    `json:"days" binding:"oneof=1 7 30 90"`
+	Ranked   bool   `json:"ranked"`
+	UseItems bool   `json:"use_items"`
 }
 
 type Created struct {
@@ -105,13 +106,13 @@ func Create(c *gin.Context) {
 	if !captcha.Check(c, scene) {
 		return
 	}
-	t := agent.Token{UserID: auth.CurrentUser(c).ID, Device: match.DeviceOf(c), Name: req.Name, Ranked: req.Ranked, ExpiresAt: time.Now().AddDate(0, 0, req.Days)}
+	t := agent.Token{UserID: auth.CurrentUser(c).ID, Device: match.DeviceOf(c), Name: req.Name, Ranked: req.Ranked, UseItems: req.UseItems, ExpiresAt: time.Now().AddDate(0, 0, req.Days)}
 	raw, err := agent.Issue(db.DB(c.Request.Context()), &t)
 	if err != nil {
 		reply.Fail(c, err, "[Agent] create")
 		return
 	}
-	audit.Record(c, t.UserID, audit.ScopeUser, actionCreate, "agent_token", t.ID, map[string]interface{}{"ranked": t.Ranked, "days": req.Days})
+	audit.Record(c, t.UserID, audit.ScopeUser, actionCreate, "agent_token", t.ID, map[string]interface{}{"ranked": t.Ranked, "use_items": t.UseItems, "days": req.Days})
 	reply.OK(c, Created{Key: raw, Token: t})
 }
 

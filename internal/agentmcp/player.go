@@ -1,0 +1,130 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package agentmcp
+
+import (
+	"context"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
+	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/db"
+	"time"
+)
+
+type playerInfo struct {
+	UseItems  bool                 `json:"use_items"`
+	Balances  []wallet.BalanceItem `json:"balances"`
+	Rating    int32                `json:"rating"`
+	Tier      string               `json:"tier,omitempty"`
+	Today     int64                `json:"today"`
+	Remaining int64                `json:"games_left"`
+	Busy      bool                 `json:"busy"`
+}
+
+func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
+	uid := c.token.UserID
+	tx := db.DB(ctx)
+	p := playerInfo{UseItems: c.token.UseItems}
+	balances, err := wallet.QueryBalances(ctx, uid, false)
+	if err != nil {
+		return p, err
+	}
+	p.Balances = balances
+	rating, err := ranked.Query(tx, uid, time.Now())
+	if err != nil {
+		return p, err
+	}
+	p.Rating = rating.Rating
+	if rating.Tier != nil {
+		p.Tier = rating.Tier.Name
+	}
+	p.Today, err = match.AgentGamesToday(tx, uid)
+	if err != nil {
+		return p, err
+	}
+	p.Remaining = max(0, int64(c.cfg.DailyLimit)-p.Today)
+	st, err := match.QueryMatchmakingStatus(ctx, uid)
+	if err != nil {
+		return p, err
+	}
+	p.Busy = st.Queue != nil || st.MatchID != nil
+	return p, nil
+}
+
+func currentMatch(ctx context.Context, c caller, _ struct{}) (game, error) {
+	id, err := match.CurrentAgentRequest(ctx, c.token)
+	if err != nil {
+		return game{}, err
+	}
+	if id == "" {
+		return game{Status: "idle"}, nil
+	}
+	return getMatch(ctx, c, ticket{RequestID: id})
+}
+
+type itemList struct {
+	Items []auction.UsableItem `json:"items"`
+}
+
+func listItems(ctx context.Context, c caller, in ticket) (itemList, error) {
+	if !c.token.UseItems {
+		return itemList{}, fault.Forbidden("密钥未授权使用道具")
+	}
+	m, err := c.current(ctx, in)
+	if err != nil {
+		return itemList{}, err
+	}
+	if m == nil {
+		return itemList{}, fault.NotFound(match.MatchNotFound)
+	}
+	items, err := auction.QueryUsableItems(ctx, c.token.UserID, m.PublicID)
+	return itemList{Items: items}, err
+}
+
+type itemInput struct {
+	ticket
+	Round  int32  `json:"round"`
+	ItemID uint64 `json:"item_id"`
+}
+
+func useItem(ctx context.Context, c caller, in itemInput) (game, error) {
+	if !c.token.UseItems {
+		return game{}, fault.Forbidden("密钥未授权使用道具")
+	}
+	m, err := c.current(ctx, in.ticket)
+	if err != nil {
+		return game{}, err
+	}
+	if m == nil {
+		return game{}, fault.NotFound(match.MatchNotFound)
+	}
+	v, err := auction.UseItem(ctx, c.token.UserID, &auction.UseRequest{AgentTokenID: c.token.ID, MatchID: m.PublicID, Round: in.Round, ItemID: in.ItemID})
+	if err != nil {
+		return game{}, err
+	}
+	return observe(in.ticket, v, time.Now()), nil
+}

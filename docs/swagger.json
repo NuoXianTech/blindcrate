@@ -12339,6 +12339,9 @@
                 },
                 "ranked": {
                     "type": "boolean"
+                },
+                "use_items": {
+                    "type": "boolean"
                 }
             }
         },
@@ -12376,6 +12379,9 @@
                     "maxLength": 48
                 },
                 "ranked": {
+                    "type": "boolean"
+                },
+                "use_items": {
                     "type": "boolean"
                 }
             }

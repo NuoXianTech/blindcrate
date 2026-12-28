@@ -135,6 +135,10 @@ func newServer() *mcp.Server {
 			})
 		}
 	}
+	tool(s, "get_player", "查询余额、段位、今日智能体局数和账号占用状态。", true, getPlayer)
+	tool(s, "get_current_match", "找回当前密钥的排队或对局，空闲时返回 idle。", true, currentMatch)
+	tool(s, "list_items", "列出本局地图允许的背包道具。", true, listItems)
+	tool(s, "use_item", "消耗一件道具。仅在玩家明确授权后使用。", false, useItem)
 	tool(s, "list_venues", "列出可用地图、模式和入场资格。", true, listVenues)
 	tool(s, "get_venue", "查看地图的公开概率、规则和入场代价。", true, getVenue)
 	tool(s, "start_match", "按地图代码匹配。pve 与人机对局（可消耗资金、获得藏品，达到上限后练习），ranked 与真人排位，会扣费并影响段位。", false, startMatch)

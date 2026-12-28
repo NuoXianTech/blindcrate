@@ -12348,6 +12348,9 @@ const docTemplate = `{
                 },
                 "ranked": {
                     "type": "boolean"
+                },
+                "use_items": {
+                    "type": "boolean"
                 }
             }
         },
@@ -12385,6 +12388,9 @@ const docTemplate = `{
                     "maxLength": 48
                 },
                 "ranked": {
+                    "type": "boolean"
+                },
+                "use_items": {
                     "type": "boolean"
                 }
             }
