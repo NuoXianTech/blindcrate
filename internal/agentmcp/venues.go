@@ -26,6 +26,9 @@ package agentmcp
 
 import (
 	"context"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -49,6 +52,10 @@ type venueInput struct {
 }
 
 type venueDetail struct {
+	Carry             int64             `json:"carry"`
+	Required          int64             `json:"required_bid_currency"`
+	Funded            bool              `json:"has_bid_funds"`
+	RankedSeconds     int32             `json:"ranked_round_seconds"`
 	Venue             venueInfo         `json:"venue"`
 	Rules             venue.AuctionRule `json:"rules"`
 	AgentRoundSeconds int32             `json:"agent_round_seconds"`
@@ -106,6 +113,18 @@ func getVenue(ctx context.Context, c caller, in venueInput) (venueDetail, error)
 	}
 	result.Rules = v.Auction
 	result.AgentRoundSeconds = max(v.Auction.RoundSeconds, c.cfg.RoundSeconds)
+	result.RankedSeconds = v.Auction.RoundSeconds
+	tx := db.DB(ctx)
+	result.Carry, err = auction.CarryOf(tx, c.token.UserID, &venue.Venue{Code: v.Code, Auction: v.Auction})
+	if err != nil {
+		return result, err
+	}
+	var balance wallet.Balance
+	if err := tx.Where("user_id = ? AND currency = ?", c.token.UserID, v.BidCurrency).Limit(1).Find(&balance).Error; err != nil {
+		return result, err
+	}
+	result.Required = result.Carry + v.Auction.EntryFee
+	result.Funded = balance.Balance >= result.Required
 	result.Entry = v.EntryCost
 	result.PVE = v.Pve
 	result.NonRankedPractice = venue.PracticeOnly(v.Pve.PracticeOnly, v.Pve.ProfitCaps)

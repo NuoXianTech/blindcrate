@@ -80,7 +80,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 		return err
 	}
 	v := vm.venue
-	carry, err := carryOf(tx, userID, v)
+	carry, err := CarryOf(tx, userID, v)
 	if err != nil {
 		return err
 	}

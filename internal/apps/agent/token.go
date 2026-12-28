@@ -48,6 +48,7 @@ type Token struct {
 	Name       string     `gorm:"size:48;not null" json:"name"`
 	TokenHash  []byte     `gorm:"not null;uniqueIndex:uniq_agent_tokens_hash" json:"-"`
 	Device     string     `gorm:"type:char(32);not null" json:"-"`
+	UseItems   bool       `gorm:"not null;default:false" json:"use_items"`
 	Ranked     bool       `gorm:"not null;default:false" json:"ranked"`
 	ExpiresAt  time.Time  `gorm:"not null" json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`

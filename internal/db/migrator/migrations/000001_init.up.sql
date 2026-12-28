@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS agent_tokens
     token_hash   BYTEA       NOT NULL,
     device       CHAR(32)    NOT NULL,
     ranked       BOOLEAN     NOT NULL DEFAULT FALSE,
+    use_items    BOOLEAN     NOT NULL DEFAULT FALSE,
     expires_at   TIMESTAMPTZ NOT NULL,
     last_used_at TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()

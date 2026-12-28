@@ -13,6 +13,8 @@ definitions:
         type: string
       ranked:
         type: boolean
+      use_items:
+        type: boolean
     type: object
   agentapi.Access:
     properties:
@@ -36,6 +38,8 @@ definitions:
         maxLength: 48
         type: string
       ranked:
+        type: boolean
+      use_items:
         type: boolean
     required:
     - name

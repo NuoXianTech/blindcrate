@@ -41,6 +41,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+func TestNoItemsByDefault(t *testing.T) {
+	c := caller{token: &agent.Token{Ranked: true}}
+	if _, err := listItems(t.Context(), c, ticket{}); err == nil || err.Error() != "密钥未授权使用道具" {
+		t.Fatal(err)
+	}
+	if _, err := useItem(t.Context(), c, itemInput{}); err == nil || err.Error() != "密钥未授权使用道具" {
+		t.Fatal(err)
+	}
+}
+
 func TestForwarded(t *testing.T) {
 	for _, tc := range []struct {
 		peer, client string
@@ -85,12 +95,12 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 7 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 11 {
 		t.Fatal(err, raw)
 	}
 	for _, tool := range list.Result.Tools {
 		schema, _ := json.Marshal(tool.InputSchema)
-		if tool.OutputSchema == nil || tool.Name != "list_venues" && tool.Name != "get_venue" && !strings.Contains(string(schema), "request_id") {
+		if tool.OutputSchema == nil || tool.Name != "get_player" && tool.Name != "get_current_match" && tool.Name != "list_venues" && tool.Name != "get_venue" && !strings.Contains(string(schema), "request_id") {
 			t.Fatalf("%s: %s", tool.Name, schema)
 		}
 	}

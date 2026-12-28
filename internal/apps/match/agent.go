@@ -65,7 +65,7 @@ func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 	} else if status != "" {
 		return Reject("匹配请求已结束")
 	}
-	cfg, err := AuthorizeAgent(tx, code, ticket.TokenID, u.UserID)
+	cfg, err := AuthorizeAgent(tx, code, ticket.TokenID, u.UserID, false)
 	if err != nil {
 		return err
 	}
@@ -87,13 +87,16 @@ func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 }
 
 // AuthorizeAgent 在组局或出价获取锁后检查密钥、账号状态和当前管理员设置。
-func AuthorizeAgent(tx *gorm.DB, code string, tokenID, userID uint64) (*settings.AgentSettings, error) {
+func AuthorizeAgent(tx *gorm.DB, code string, tokenID, userID uint64, usingItem bool) (*settings.AgentSettings, error) {
 	t, err := agent.Active(tx, tokenID, userID)
 	if err != nil {
 		if fault.KindOf(err) == fault.KindUnauthorized {
 			return nil, Reject(agent.InvalidToken)
 		}
 		return nil, err
+	}
+	if usingItem && !t.UseItems {
+		return nil, Reject("密钥未授权使用道具")
 	}
 	cfg, err := settings.Agent.Load(tx)
 	if err != nil {

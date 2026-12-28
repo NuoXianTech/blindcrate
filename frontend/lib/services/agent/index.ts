@@ -3,6 +3,7 @@ import {BaseService, captchaConfig} from '../core';
 export interface AgentToken {
   id: number;
   name: string;
+  use_items: boolean;
   ranked: boolean;
   expires_at: string;
   last_used_at: string | null;
@@ -26,8 +27,8 @@ export class AgentService extends BaseService {
     return this.get<AgentAccess>('');
   }
 
-  static create(name: string, days: number, ranked: boolean, captcha?: string) {
-    return this.post<{key: string; token: AgentToken}>('', {name, days, ranked}, captchaConfig(captcha));
+  static create(name: string, days: number, ranked: boolean, useItems: boolean, captcha?: string) {
+    return this.post<{key: string; token: AgentToken}>('', {name, days, ranked, use_items: useItems}, captchaConfig(captcha));
   }
 
   static revoke(id: number) {

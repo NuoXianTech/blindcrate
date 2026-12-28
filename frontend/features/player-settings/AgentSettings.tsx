@@ -34,6 +34,7 @@ export function AgentSettings() {
   const [error, setError] = useState('');
   const [name, setName] = useState('');
   const [days, setDays] = useState('7');
+  const [useItems, setUseItems] = useState(false);
   const [ranked, setRanked] = useState(false);
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,11 +62,12 @@ export function AgentSettings() {
     setBusy(true);
     try {
       const challenge = await captcha.verify(ranked ? 'ranked' : 'match');
-      const result = await AgentService.create(name.trim(), Number(days), ranked, challenge);
+      const result = await AgentService.create(name.trim(), Number(days), ranked, useItems, challenge);
       setSecret(result.key);
       setData({settings, tokens: [result.token, ...tokens]});
       setName('');
       setRanked(false);
+      setUseItems(false);
       setConfirm(null);
     } catch (err) {
       if (!(err instanceof CancelledError)) toast.error(toErrorMessage(err));
@@ -117,6 +119,10 @@ export function AgentSettings() {
                   <SelectContent>{['1', '7', '30', '90'].map((d) => <SelectItem key={d} value={d}>{d} 天</SelectItem>)}</SelectContent>
                 </Select>
               </div>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="allow-agent-items">允许消耗对局道具</Label>
+                <Switch id="allow-agent-items" checked={useItems} disabled={busy} onCheckedChange={setUseItems} />
+              </div>
               {settings.ranked && (
                 <div className="flex items-center justify-between">
                   <Label htmlFor="allow-agent-ranked">允许参加真人排位</Label>
@@ -142,7 +148,7 @@ export function AgentSettings() {
           {tokens.map((t) => (
             <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0 space-y-1">
-                <p className="break-all font-medium">{t.name}{t.ranked && ' · 已授权排位'}</p>
+                <p className="break-all font-medium">{t.name}{t.ranked && ' · 已授权排位'}{t.use_items && ' · 可消耗道具'}</p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(t.expires_at)} 到期</p>
                 <p className="text-xs text-muted-foreground">{t.last_used_at ? `上次使用 ${formatDateTime(t.last_used_at)}` : '尚未使用'}</p>
               </div>
