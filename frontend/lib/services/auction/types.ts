@@ -465,6 +465,7 @@ export interface AuctionUse extends UseView {
 
 /** 出价请求 */
 export interface BidRequest {
+  shared_control?: boolean;
   match_id: string;
   /** 出价的轮次, 与当前轮次不一致时被拒绝 */
   round: number;
@@ -474,6 +475,7 @@ export interface BidRequest {
 
 /** 使用道具 */
 export interface UseRequest {
+  shared_control?: boolean;
   match_id: string;
   /** 使用时的轮次, 与当前轮次不一致时被拒绝 */
   round: number;

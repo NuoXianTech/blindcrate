@@ -37,6 +37,16 @@ function newer<T extends { version: number }>(prev: T | null, next: T): T {
   return prev && prev.version > next.version ? prev : next;
 }
 
+// 同一阶段出价和道具不会增加对局版本，旧的 HTTP 回复不能覆盖个人推送。
+function newerAuction(prev: AuctionView | null, next: AuctionView) {
+  if (!prev || prev.match_id !== next.match_id) return next;
+  if (prev.version === next.version &&
+      ((prev.self.submitted && !next.self.submitted) || prev.self.uses.length > next.self.uses.length)) {
+    return prev;
+  }
+  return newer(prev, next);
+}
+
 /**
  * 拍卖桌: 拍品进度、当前拍品(或点开查看的其他拍品)的货仓、座位、出价和结算
  * 以 auction:updated 和 match:updated 推送为准; 推送不保证送达, 连上 WebSocket 后和阶段到期后迟迟没有推送时重新拉取
@@ -53,7 +63,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
     if (!user) return;
     try {
       const [auction, matchView] = await Promise.all([AuctionService.getAuction(matchId), MatchService.getMatch(matchId)]);
-      setView((prev) => newer(prev, auction));
+      setView((prev) => newerAuction(prev, auction));
       setMatch((prev) => newer(prev, matchView));
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -80,7 +90,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
   }, [currency, user]);
 
   useWsEvent<AuctionView>(AUCTION_MESSAGES.updated, (data) => {
-    if (data.match_id === matchId) setView((prev) => newer(prev, data));
+    if (data.match_id === matchId) setView((prev) => newerAuction(prev, data));
   });
 
   useWsEvent<MatchView>(MATCH_MESSAGES.updated, (data) => {
@@ -120,7 +130,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
       match={match}
       decimals={decimals}
       remaining={remaining}
-      onView={(next) => setView((prev) => newer(prev, next))}
+      onView={(next) => setView((prev) => newerAuction(prev, next))}
     />
   );
 }
@@ -147,6 +157,7 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
   /** 出价和用道具后返回的最新视角 */
   onView: (view: AuctionView) => void;
 }) {
+  const [sharedMatch, setSharedMatch] = useState<string | null>(null);
   const current = currentLot(view);
   // 点开查看的其他拍品; 开拍下一个拍品时回到当前拍品, 免得错过出价
   const [picked, setPicked] = useState<{ lot: number; during: number } | null>(null);
@@ -161,6 +172,8 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
   // 其他拍品不播放扫描: 之前的早已扫完, 之后的还没开拍
   const otherScan = useScan(lot, view.venue.bid_currency, true);
   const scan = viewing ? otherScan : currentScan;
+  const agent = match.players.some((p) => p.seat === view.self.seat && p.is_agent);
+  const shared = agent && sharedMatch === view.match_id;
   const settled = lot.outcome !== '';
   // 对局开始后不能回到主界面, 直到对局结束或释放(只剩最后的开箱展示)
   const locked = !finished && !match.released_at;
@@ -196,6 +209,17 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
                 </div>
               )}
               <SeatList view={view} lot={lot} players={match.players} decimals={decimals} revealed={scan.complete} />
+              {agent && !finished && !match.released_at && (
+                <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3">
+                  <div className="text-sm">
+                    <p className="font-medium">{shared ? '与智能体共同操作' : '智能体对局 · 仅观看'}</p>
+                    <p className="text-xs text-muted-foreground">{shared ? '每轮以先提交的出价为准' : '已锁定出价和道具，解锁后智能体仍可操作'}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => setSharedMatch(shared ? null : view.match_id)}>
+                    {shared ? '锁定操作' : '开启共同操作'}
+                  </Button>
+                </section>
+              )}
               {settled ? (
                 <ResultPanel
                   view={view}
@@ -211,11 +235,11 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
                   这个拍品还没开拍, 起拍价 {formatAmount(lot.start_price, decimals)}; 轮到它时会自动回到出价
                 </p>
               ) : (
-                <BidPanel key={`bid:${view.round}`} view={view} lot={lot} decimals={decimals} onBid={onView} />
+                (!agent || shared) && <BidPanel shared={shared} key={`bid:${view.round}`} view={view} lot={lot} decimals={decimals} onBid={onView} />
               )}
               <BidHistory view={view} lot={lot} players={match.players} decimals={decimals} />
               <HostPanel view={view} lot={lot} />
-              {!settled && !viewing && view.venue.max_uses > 0 && <ItemBar key={`items:${view.match_id}`} view={view} lot={lot} onUse={onView} />}
+              {(!agent || shared) && !settled && !viewing && view.venue.max_uses > 0 && <ItemBar shared={shared} key={`items:${view.match_id}`} view={view} lot={lot} onUse={onView} />}
               {uses.length > 0 && (
                 <section className="flex flex-col gap-2">
                   <h2 className="flex items-center justify-between text-sm font-medium">
