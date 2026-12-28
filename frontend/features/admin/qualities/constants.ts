@@ -26,6 +26,7 @@ export function toRequest(q: AdminQuality): QualityRequest {
     effect: q.effect,
     inspect_enabled: q.inspect_enabled,
     scan_ms: q.scan_ms,
+    reveal_url: q.reveal_url,
     sort_order: q.sort_order,
   };
 }
