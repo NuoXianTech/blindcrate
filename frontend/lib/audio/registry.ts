@@ -21,7 +21,7 @@ function auctionClip(name: string, volume: number, cooldown = 200, variants?: st
 
 export const effects = {
   'auction.scan': auctionClip('scan', 0.55),
-  'auction.reveal': auctionClip('reveal', 0.48, 85),
+  'auction.reveal': auctionClip('reveal', 0.48, 0),
   'auction.complete': auctionClip('complete', 0.36),
   'auction.rescan': auctionClip('rescan', 0.55),
   'auction.item': auctionClip('item', 0.65),

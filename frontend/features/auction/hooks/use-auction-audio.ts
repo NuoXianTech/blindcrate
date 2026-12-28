@@ -94,7 +94,7 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
     const scanSignal = reveal.current?.signal;
     const custom = quality === undefined ? '' : qualityOf(quality).reveal_url;
     if (quality !== undefined) {
-      void audio.play('auction.reveal', scanSignal, custom);
+      void audio.play('auction.reveal', scanSignal, custom, quality);
     }
     for (const event of events) {
       const id = cues[event];

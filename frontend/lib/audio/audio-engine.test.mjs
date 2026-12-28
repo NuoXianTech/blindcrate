@@ -11,6 +11,8 @@ const prefs = {
 
 function fixture(t) {
   const events = {contexts: 0, loads: 0, starts: 0, stops: 0, plays: 0, closes: 0, levels: []};
+  events.played = [];
+  events.stopped = [];
   const element = {
     paused: true,
     play() {
@@ -41,16 +43,18 @@ function fixture(t) {
       return {
         connect() {}, disconnect() {},
         start() {
+          events.played.push(this.buffer);
           events.starts++;
         },
         stop() {
+          events.stopped.push(this.buffer);
           events.stops++;
           this.onended();
         },
       };
     }
-    async decodeAudioData() {
-      return {};
+    async decodeAudioData(bytes) {
+      return new TextDecoder().decode(bytes);
     }
     async close() {
       events.closes++;
@@ -69,9 +73,9 @@ function fixture(t) {
         return element;
       }
     },
-    fetch: async () => {
+    fetch: async (src) => {
       events.loads++;
-      return new Response('tap');
+      return new Response(src);
     },
   })) {
     const previous = globalThis[key];
@@ -220,17 +224,64 @@ test('注册的音乐、音效和变体都随前端发布', () => {
   }
 });
 
-test('品质音效只内置一份，使用配置文件时沿用相同的播放限制', async (t) => {
+test('解锁、恢复音量补载，离场取消，重复解锁不重复请求', async (t) => {
+  const {engine, events} = fixture(t);
+  const paths = ['green.wav', 'blue.wav'];
+  await engine.preload(['auction.reveal'], paths);
+  engine.release([], [paths[0]]);
+  assert.equal(events.loads, 0);
+  engine.unlock();
+  engine.unlock();
+  assert.equal(events.loads, 2);
+  engine.configure({...prefs, sfx_volume: 0});
+  await engine.preload(['auction.lot']);
+  assert.equal(events.loads, 2);
+  engine.configure(prefs);
+  assert.equal(events.loads, 3);
+  engine.configure({...prefs, audio_muted: true});
+  await engine.preload(['auction.bid']);
+  engine.configure(prefs);
+  assert.equal(events.loads, 5);
+});
+
+test('连续揭晓保留炫彩尾音，淡出绿色并播放新提示', async (t) => {
   assert.equal(effects['auction.reveal'].variants, undefined);
   const {engine, events} = fixture(t);
   engine.unlock();
-  const paths = ['/uploads/reveal/green.wav', '/uploads/reveal/blue.wav'];
-  await engine.preload([], paths);
-  assert.equal(events.loads, 2);
-  assert.equal(await engine.play('auction.reveal', undefined, paths[0]), true);
-  assert.equal(await engine.play('auction.reveal', undefined, paths[1]), false);
-  assert.equal(events.loads, 2);
-  engine.release([], paths);
-  await engine.preload([], paths);
-  assert.equal(events.loads, 4);
+  await engine.play('auction.reveal', undefined, 'rainbow.wav', 7);
+  await engine.play('auction.reveal', undefined, 'green.wav', 2);
+  assert.ok(await engine.play('auction.reveal', undefined, '', 1));
+  assert.deepEqual(events.stopped, ['green.wav']);
+  assert.deepEqual(events.played, ['rainbow.wav', 'green.wav', effects['auction.reveal'].src]);
+  assert.ok(await engine.play('auction.reveal', undefined, 'gold.wav', 5));
+  assert.equal(events.stopped.at(-1), effects['auction.reveal'].src);
+});
+
+test('后一件先加载完成，前一件不再补播', async (t) => {
+  const {engine, events} = fixture(t);
+  engine.unlock();
+  const slow = Promise.withResolvers();
+  globalThis.fetch = async (src) => src === 'slow' ? slow.promise : new Response(src);
+  const first = engine.play('auction.reveal', undefined, 'slow', 6);
+  assert.ok(await engine.play('auction.reveal', undefined, 'fast', 2));
+  slow.resolve(new Response('slow'));
+  assert.equal(await first, false);
+  assert.deepEqual(events.played, ['fast']);
+});
+
+test('自定义文件超时及时使用内置提示，文件到达后只供下次使用', async (t) => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {engine, events} = fixture(t);
+  engine.unlock();
+  await engine.preload(['auction.reveal']);
+  const slow = Promise.withResolvers();
+  globalThis.fetch = async () => slow.promise;
+  const pending = engine.play('auction.reveal', undefined, 'slow', 3);
+  t.mock.timers.tick(80);
+  assert.ok(await pending);
+  slow.resolve(new Response('blue'));
+  await engine.preload([], ['slow']);
+  assert.deepEqual(events.played, [effects['auction.reveal'].src]);
+  await engine.play('auction.reveal', undefined, 'slow', 3);
+  assert.equal(events.played.at(-1), 'blue');
 });
