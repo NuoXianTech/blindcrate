@@ -796,6 +796,9 @@ definitions:
       rescan_rate:
         description: '再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率扫出轮廓'
         type: integer
+      round_seconds:
+        description: 每轮出价时长，秒
+        type: integer
       rounds:
         description: 每个拍品的轮数
         type: integer

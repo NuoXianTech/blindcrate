@@ -83,7 +83,7 @@ func TestPublicViewSharedAcrossViewers(t *testing.T) {
 				Code:        "dock",
 				Name:        "码头",
 				BidCurrency: "chip",
-				Auction:     venue.AuctionRule{Rounds: 3, StartPrice: 100},
+				Auction:     venue.AuctionRule{Rounds: 3, RoundSeconds: 5, StartPrice: 100},
 				Consumables: venue.ConsumableRule{Ranked: venue.ConsumableLimit{MaxPerMatch: 2}},
 			},
 		},
@@ -110,6 +110,9 @@ func TestPublicViewSharedAcrossViewers(t *testing.T) {
 	}
 
 	pub := st.publicView(items, uses)
+	if pub.Venue.RoundSeconds != 5 {
+		t.Fatalf("round duration = %d", pub.Venue.RoundSeconds)
+	}
 	v1 := st.playerView(101, pub, uses)
 	v2 := st.playerView(102, pub, uses)
 	if v1.MatchID != st.match.PublicID || v2.MatchID != st.match.PublicID {

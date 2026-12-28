@@ -25,7 +25,7 @@ export function BidPanel({shared, view, lot, decimals, onBid}: {
   lot: LotView;
   decimals: number;
   /** 出价成功后返回的最新视角 */
-  onBid: (view: AuctionView) => void;
+  onBid: (view: AuctionView, amount: number) => void;
 }) {
   const {venue, self} = view;
   const min = Math.max(lot.start_price, self.bid);
@@ -40,7 +40,7 @@ export function BidPanel({shared, view, lot, decimals, onBid}: {
   const submit = async (value: number) => {
     setSubmitting(true);
     try {
-      onBid(await AuctionService.bid({shared_control: shared, match_id: view.match_id, round: view.round, amount: value}));
+      onBid(await AuctionService.bid({shared_control: shared, match_id: view.match_id, round: view.round, amount: value}), value);
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {

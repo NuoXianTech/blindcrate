@@ -9,6 +9,7 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {useAuth} from '@/features/auth';
 import {useCountdown} from '@/hooks/use-countdown';
 import {useBlockLeave} from '@/hooks/use-navigation-lock';
+import {useAuctionAudio} from './hooks/use-auction-audio';
 import {useScan} from '@/features/auction/hooks/use-scan';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
 import {ROUTES} from '@/lib/access';
@@ -37,8 +38,10 @@ function newer<T extends { version: number }>(prev: T | null, next: T): T {
   return prev && prev.version > next.version ? prev : next;
 }
 
+type TableView = AuctionView & {receivedAt: number; snapshot?: boolean};
+
 // 同一阶段出价和道具不会增加对局版本，旧的 HTTP 回复不能覆盖个人推送。
-function newerAuction(prev: AuctionView | null, next: AuctionView) {
+function newerAuction(prev: TableView | null, next: TableView) {
   if (!prev || prev.match_id !== next.match_id) return next;
   if (prev.version === next.version &&
       ((prev.self.submitted && !next.self.submitted) || prev.self.uses.length > next.self.uses.length)) {
@@ -54,16 +57,21 @@ function newerAuction(prev: AuctionView | null, next: AuctionView) {
 export function AuctionMain({matchId}: { matchId: string }) {
   const {user} = useAuth();
   const connected = useWsConnected();
-  const [view, setView] = useState<AuctionView | null>(null);
+  const [view, setView] = useState<TableView | null>(null);
   const [match, setMatch] = useState<MatchView | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [decimals, setDecimals] = useState(0);
 
-  const load = useCallback(async () => {
+  const receive = useCallback((next: AuctionView, snapshot = false) => {
+    const receivedAt = Date.now();
+    setView((prev) => newerAuction(prev, {...next, receivedAt, snapshot}));
+  }, []);
+
+  const load = useCallback(async (snapshot = false) => {
     if (!user) return;
     try {
       const [auction, matchView] = await Promise.all([AuctionService.getAuction(matchId), MatchService.getMatch(matchId)]);
-      setView((prev) => newerAuction(prev, auction));
+      receive(auction, snapshot);
       setMatch((prev) => newer(prev, matchView));
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -72,11 +80,11 @@ export function AuctionMain({matchId}: { matchId: string }) {
       }
       toast.error(toErrorMessage(err));
     }
-  }, [matchId, user]);
+  }, [matchId, receive, user]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 进入对局和重连后拉取最新状态
-    void load();
+    void load(true);
   }, [connected, load]);
 
   const currency = view?.venue.bid_currency;
@@ -90,7 +98,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
   }, [currency, user]);
 
   useWsEvent<AuctionView>(AUCTION_MESSAGES.updated, (data) => {
-    if (data.match_id === matchId) setView((prev) => newerAuction(prev, data));
+    if (data.match_id === matchId) receive(data);
   });
 
   useWsEvent<MatchView>(MATCH_MESSAGES.updated, (data) => {
@@ -130,7 +138,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
       match={match}
       decimals={decimals}
       remaining={remaining}
-      onView={(next) => setView((prev) => newerAuction(prev, next))}
+      onView={receive}
     />
   );
 }
@@ -150,7 +158,7 @@ function AuctionSkeleton() {
 
 /** 加载完的拍卖桌, 当前拍品的开箱扫描进度在这里算一次, 货仓、座位和结算按同一进度揭晓 */
 function AuctionTable({view, match, decimals, remaining, onView}: {
-  view: AuctionView;
+  view: TableView;
   match: MatchView;
   decimals: number;
   remaining: number | null;
@@ -168,12 +176,16 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
   // 格子可以属于别的拍品(如提前看到的下一个拍品), 从全部用过的道具里找
   const intel = useMemo(() => intelPieces(view.self.uses, lot.lot_no), [view.self.uses, lot.lot_no]);
   const finished = match.status !== MATCH_STATUS.playing;
-  const currentScan = useScan(current, view.venue.bid_currency, finished);
+  const currentScan = useScan(current, view.venue.bid_currency, finished, view.receivedAt);
   // 其他拍品不播放扫描: 之前的早已扫完, 之后的还没开拍
   const otherScan = useScan(lot, view.venue.bid_currency, true);
   const scan = viewing ? otherScan : currentScan;
   const agent = match.players.some((p) => p.seat === view.self.seat && p.is_agent);
   const shared = agent && sharedMatch === view.match_id;
+  const confirmBid = useAuctionAudio({
+    view, finished, viewing, locked: agent && !shared,
+    seconds: Math.ceil((remaining ?? 0) / 1000), done: currentScan.done, scanning: currentScan.scanning,
+  }, !!view.snapshot, match.created_at);
   const settled = lot.outcome !== '';
   // 对局开始后不能回到主界面, 直到对局结束或释放(只剩最后的开箱展示)
   const locked = !finished && !match.released_at;
@@ -235,7 +247,10 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
                   这个拍品还没开拍, 起拍价 {formatAmount(lot.start_price, decimals)}; 轮到它时会自动回到出价
                 </p>
               ) : (
-                (!agent || shared) && <BidPanel shared={shared} key={`bid:${view.round}`} view={view} lot={lot} decimals={decimals} onBid={onView} />
+                (!agent || shared) && <BidPanel shared={shared} key={`bid:${view.round}`} view={view} lot={lot} decimals={decimals} onBid={(next, amount) => {
+                  confirmBid(amount);
+                  onView(next);
+                }} />
               )}
               <BidHistory view={view} lot={lot} players={match.players} decimals={decimals} />
               <HostPanel view={view} lot={lot} />

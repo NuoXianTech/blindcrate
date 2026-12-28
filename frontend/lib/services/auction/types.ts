@@ -82,6 +82,8 @@ export interface AuctionVenue {
   bid_currency: string;
   /** 每个拍品的轮数 */
   rounds: number;
+  /** 每轮出价时长，秒 */
+  round_seconds: number;
   /** 前 rounds-1 轮的速胜倍率, 基点 */
   quick_win: number[];
   max_extra_rounds: number;

@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect, useState} from 'react';
-import {scanProgress, type ScanProgress} from '@/features/auction/scan';
+import {scanProgressAt, type ScanProgress} from '@/features/auction/scan';
 import {AUCTION_OUTCOME, type LotView} from '@/lib/services/auction';
 
 /** 扫描进度的刷新间隔, 毫秒 */
@@ -21,7 +21,7 @@ export interface Scan extends ScanProgress {
  * 一个拍品的开箱扫描进度: 结算后按扫描顺序逐件扫描, 货仓价值随扫描累加, 全部扫完才算揭晓
  * 中途进入或重连时按结算后已过去的时间接着扫; 对局已结束或拍品已取消时视为已扫完
  */
-export function useScan(lot: LotView, currency: string, finished: boolean): Scan {
+export function useScan(lot: LotView, currency: string, finished: boolean, receivedAt = 0): Scan {
   const settled = lot.outcome !== '';
   const scanFrom = lot.scan_from ? new Date(lot.scan_from).getTime() : null;
   const scanning = settled && !finished && lot.outcome !== AUCTION_OUTCOME.cancelled && scanFrom !== null;
@@ -35,7 +35,7 @@ export function useScan(lot: LotView, currency: string, finished: boolean): Scan
 
   const pieces = lot.pieces ?? [];
   const progress = scanning ?
-    scanProgress(pieces.map((p) => p.scan_ms), now - (scanFrom ?? now)) :
+    scanProgressAt(pieces.map((p) => p.scan_ms), scanFrom, now, receivedAt) :
     {done: pieces.length, fraction: 1};
   const value = pieces
       .slice(0, progress.done)

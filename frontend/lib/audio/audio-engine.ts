@@ -13,6 +13,13 @@ type Channel = 'master' | 'music' | 'sfx' | 'ui';
 type Mixer = Record<Channel, GainNode>;
 const MAX_VOICES = 16;
 const MAX_DELAY_MS = 500;
+const CUSTOM_WAIT_MS = 70;
+
+interface Voice {
+  id: EffectId;
+  priority: number;
+  level: GainNode;
+}
 
 function gain(ctx: AudioContext, output: AudioNode, value: number) {
   const node = ctx.createGain();
@@ -30,11 +37,14 @@ export class AudioEngine {
   private mixer?: Mixer;
   private hidden = false;
   private cache = new Map<string, Promise<AudioBuffer>>();
-  private voices = new Map<AudioBufferSourceNode, EffectId>();
+  private voices = new Map<AudioBufferSourceNode, Voice>();
+  private deferred = new Map<string, Effect['channel']>();
+  private latest = new Map<EffectId, symbol>();
   private last = new Map<EffectId, number>();
   private generation = 0;
   private music?: HTMLAudioElement;
   private musicGain?: GainNode;
+  private musicScale = 1;
   private scene?: TrackId;
   private preview?: TrackId;
   private current?: TrackId;
@@ -113,6 +123,7 @@ export class AudioEngine {
       return;
     }
     if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
+    if (this.deferred.size) void this.flushPreloads();
     if (!this.audible('music')) this.music?.pause();
     else if (this.requested && (this.current !== this.requested || this.music?.paused)) {
       void this.startMusic(this.requested);
@@ -133,30 +144,91 @@ export class AudioEngine {
     return pending;
   }
 
-  async preload(ids: EffectId[]) {
+  private sources(id: EffectId) {
+    const {src, variants = []} = this.effects[id];
+    return [src, ...variants];
+  }
+
+  preload(ids: EffectId[], extra: string[] = []) {
+    for (const id of ids) {
+      for (const src of this.sources(id)) this.deferred.set(src, this.effects[id].channel);
+    }
+    for (const src of extra) this.deferred.set(src, 'sfx');
+    return this.flushPreloads();
+  }
+
+  /** 未解锁或静音时保留需求，离场后不再补载。 */
+  private async flushPreloads() {
     const ctx = this.ctx;
-    if (!ctx || !this.audible('master')) return;
-    await Promise.allSettled(ids.filter((id) => this.audible(this.effects[id].channel)).map((id) => this.load(ctx, this.effects[id].src)));
+    if (!ctx) return;
+    const jobs: Promise<AudioBuffer>[] = [];
+    for (const [src, channel] of this.deferred) {
+      if (!this.audible(channel)) continue;
+      this.deferred.delete(src);
+      jobs.push(this.load(ctx, src));
+    }
+    await Promise.allSettled(jobs);
   }
 
-  release(ids: EffectId[]) {
-    for (const id of ids) this.cache.delete(this.effects[id].src);
+  release(ids: EffectId[], extra: string[] = []) {
+    for (const src of [...ids.flatMap((id) => this.sources(id)), ...extra]) {
+      this.deferred.delete(src);
+      this.cache.delete(src);
+    }
   }
 
-  /** 不积压被拦截的音效。解码期间离场、静音或超时则丢弃。 */
-  async play(id: EffectId, signal?: AbortSignal): Promise<boolean> {
+  /** 自定义文件只短暂等待，超时后仍允许它进入缓存供下次使用。 */
+  private async customBuffer(ctx: AudioContext, src: string, fallback: string) {
+    const standard = this.load(ctx, fallback).catch(() => null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const buffer = await Promise.race([
+        this.load(ctx, src).catch(() => null),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), CUSTOM_WAIT_MS);
+        }),
+      ]);
+      return buffer ?? standard;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** 连续揭晓保留最重要的尾音，给新提示腾出一个位置。同级先淡出最早播放的。 */
+  private reserve(ctx: AudioContext, id: EffectId, priority?: number) {
+    const active = [...this.voices].filter(([, voice]) => voice.id === id);
+    if (active.length < this.effects[id].maxInstances) return this.voices.size < MAX_VOICES;
+    if (priority === undefined) return false;
+    const [source, voice] = active.reduce((a, b) => b[1].priority < a[1].priority ? b : a);
+    voice.level.gain.setTargetAtTime(0, ctx.currentTime, 0.006);
+    source.stop(ctx.currentTime + 0.03);
+    this.voices.delete(source);
+    return true;
+  }
+
+  /** 带优先级的连续提示只允许最新请求开始播放，已播放的声音按优先级淡出。 */
+  async play(id: EffectId, signal?: AbortSignal, customSrc?: string, priority?: number): Promise<boolean> {
     const {ctx, mixer, generation} = this;
     const clip = this.effects[id];
     if (!ctx || !mixer || signal?.aborted || !this.audible(clip.channel)) return false;
+    const request = priority === undefined ? undefined : Symbol();
+    if (request) this.latest.set(id, request);
     const start = performance.now();
     try {
-      const buffer = await this.load(ctx, clip.src);
+      const choices = this.sources(id);
+      const src = choices[Math.floor(Math.random() * choices.length)];
+      const buffer = customSrc ?
+        await this.customBuffer(ctx, customSrc, clip.src) :
+        await this.load(ctx, src).catch((err) => {
+          if (src === clip.src || signal?.aborted || generation !== this.generation) throw err;
+          return this.load(ctx, clip.src);
+        });
       const now = performance.now();
-      if (signal?.aborted || generation !== this.generation || ctx.state !== 'running' ||
+      if (!buffer || (request && this.latest.get(id) !== request) ||
+        signal?.aborted || generation !== this.generation || ctx.state !== 'running' ||
         now - start > MAX_DELAY_MS || !this.audible(clip.channel) ||
         now - (this.last.get(id) ?? -Infinity) < clip.cooldown ||
-        this.voices.size >= MAX_VOICES ||
-        [...this.voices.values()].filter((other) => other === id).length >= clip.maxInstances) return false;
+        !this.reserve(ctx, id, priority)) return false;
       const source = ctx.createBufferSource();
       const level = gain(ctx, mixer[clip.channel], clip.volume);
       source.buffer = buffer;
@@ -171,7 +243,7 @@ export class AudioEngine {
       source.start();
       signal?.addEventListener('abort', stop, {once: true});
       this.last.set(id, now);
-      this.voices.set(source, id);
+      this.voices.set(source, {id, level, priority: priority ?? 0});
       return true;
     } catch {
       return false;
@@ -183,6 +255,15 @@ export class AudioEngine {
     for (const source of this.voices.keys()) source.stop();
     this.voices.clear();
     this.last.clear();
+  }
+
+  /** 临时调整场景音乐，试听和玩家设置保持原音量。 */
+  setMusicScale(scale: number) {
+    if (this.musicScale === scale) return;
+    this.musicScale = Math.max(0, Math.min(1, scale));
+    if (this.ctx && this.musicGain && this.scene && this.current === this.scene && !this.preview) {
+      this.musicGain.gain.setTargetAtTime(this.tracks[this.scene].volume * this.musicScale, this.ctx.currentTime, 0.06);
+    }
   }
 
   playMusic(id: TrackId) {
@@ -200,7 +281,9 @@ export class AudioEngine {
   stopPreview(fadeMs = 0) {
     if (!this.preview) return;
     const scene = this.scene;
+    const scale = this.musicScale;
     this.stopMusic(scene ? 0 : fadeMs);
+    this.musicScale = scale;
     if (scene) void this.playMusic(scene);
   }
 
@@ -219,12 +302,15 @@ export class AudioEngine {
         this.music = element;
       }
       clearTimeout(this.fadeTimer);
-      if (this.current !== id) {
+      const changed = this.current !== id;
+      if (changed) {
         this.music.src = track.src;
         this.music.loop = track.loop;
         this.current = id;
       }
-      this.musicGain?.gain.setTargetAtTime(track.volume, ctx.currentTime, 0.025);
+      const scale = this.preview ? 1 : this.musicScale;
+      if (changed && !this.preview) this.musicGain?.gain.setValueAtTime(0, ctx.currentTime);
+      this.musicGain?.gain.setTargetAtTime(track.volume * scale, ctx.currentTime, changed && !this.preview ? 0.2 : 0.025);
       if (this.music.paused) await this.music.play();
       return this.requested === id;
     } catch {
@@ -233,6 +319,7 @@ export class AudioEngine {
   }
 
   stopMusic(fadeMs = 0) {
+    this.musicScale = 1;
     this.scene = undefined;
     this.preview = undefined;
     clearTimeout(this.fadeTimer);
@@ -258,6 +345,8 @@ export class AudioEngine {
   dispose() {
     this.stopAll();
     this.cache.clear();
+    this.deferred.clear();
+    this.latest.clear();
     this.music = undefined;
     this.musicGain = undefined;
     this.mixer = undefined;
