@@ -12,6 +12,7 @@ import {Switch} from '@/components/ui/switch';
 import {SubmitButton} from '@/components/form';
 import {useQualities} from '@/features/site';
 import {check, useSubmit} from '@/hooks/use-submit';
+import {UploadService} from '@/lib/services/upload';
 import {ItemAdminService} from '@/lib/services/item/admin';
 import type {AdminQuality, QualityRequest} from '@/lib/services/item';
 import {refreshQualities} from '@/lib/site-actions';
@@ -85,15 +86,19 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
   const [color, setColor] = useState(quality?.color ?? DEFAULT_COLOR);
   const [effect, setEffect] = useState(quality?.effect || NO_EFFECT);
   const [inspectEnabled, setInspectEnabled] = useState(!!quality?.inspect_enabled);
+  const [revealURL, setRevealURL] = useState(quality?.reveal_url ?? '');
+  const {pending: uploading, submit: upload} = useSubmit();
   const [scanMs, setScanMs] = useState(String(quality?.scan_ms ?? 1000));
   const [sortOrder, setSortOrder] = useState(String(quality?.sort_order ?? nextLevel * 10));
 
   const handleSubmit = submit(async () => {
+    if (uploading) return;
     const body: QualityRequest = {
       name: name.trim(),
       color: color.trim().toLowerCase(),
       effect: effect === NO_EFFECT ? '' : effect,
       inspect_enabled: inspectEnabled,
+      reveal_url: revealURL,
       scan_ms: readInteger(scanMs, '扫描时长', MIN_SCAN_MS, MAX_SCAN_MS),
       sort_order: readInteger(sortOrder, '排序', -MAX_SORT_ORDER, MAX_SORT_ORDER),
     };
@@ -219,6 +224,30 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
         开箱时逐件扫描藏品, 品质越高可以扫得越久, 为 {MIN_SCAN_MS}-{MAX_SCAN_MS} 毫秒; 排序从小到大决定筛选和图例中的顺序
       </span>
 
+      <div className="grid gap-2">
+        <Label htmlFor="quality-reveal">揭晓音效</Label>
+        <Input id="quality-reveal" type="file" accept=".wav,audio/wav" disabled={pending || uploading}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            void upload(async () => {
+              check(file.size > 1 << 20 ? '音效不能超过 1 MiB' : null);
+              setRevealURL((await UploadService.uploadReveal(file)).url);
+            })();
+          }}
+        />
+        <span className="text-xs text-muted-foreground">
+          {uploading ? '正在上传…' : '5 秒以内的 16 位 PCM WAV，最大 1 MiB。留空使用默认音效。'}
+        </span>
+        {revealURL && (
+          <div className="flex items-center gap-2">
+            <audio className="h-9 min-w-0 flex-1" controls preload="none" src={revealURL} aria-label="试听揭晓音效" />
+            <Button type="button" variant="outline" disabled={pending || uploading} onClick={() => setRevealURL('')}>移除</Button>
+          </div>
+        )}
+      </div>
+
       <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
         <div className="flex flex-col gap-0.5">
           <Label htmlFor="quality-inspect-enabled">开箱藏品检视动画</Label>
@@ -232,6 +261,30 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
         />
       </div>
 
+      <div className="grid gap-2">
+        <Label htmlFor="quality-reveal">揭晓音效</Label>
+        <Input id="quality-reveal" type="file" accept=".wav,audio/wav" disabled={pending || uploading}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            void upload(async () => {
+              check(file.size > 1 << 20 ? '音效不能超过 1 MiB' : null);
+              setRevealURL((await UploadService.uploadReveal(file)).url);
+            })();
+          }}
+        />
+        <span className="text-xs text-muted-foreground">
+          {uploading ? '正在上传…' : '5 秒以内的 16 位 PCM WAV，最大 1 MiB。留空使用默认音效。'}
+        </span>
+        {revealURL && (
+          <div className="flex items-center gap-2">
+            <audio className="h-9 min-w-0 flex-1" controls preload="none" src={revealURL} aria-label="试听揭晓音效" />
+            <Button type="button" variant="outline" disabled={pending || uploading} onClick={() => setRevealURL('')}>移除</Button>
+          </div>
+        )}
+      </div>
+
       <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
         <span className="text-sm text-muted-foreground">预览</span>
         <QualityPreview name={name.trim() || '品质名称'} color={color} effect={effect} />
@@ -241,7 +294,7 @@ function QualityForm({quality, nextLevel, onClose, onSaved}: Omit<QualityDialogP
         <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
           取消
         </Button>
-        <SubmitButton pending={pending}>{quality ? '保存' : '新建'}</SubmitButton>
+        <SubmitButton pending={pending} disabled={uploading}>{quality ? '保存' : '新建'}</SubmitButton>
       </DialogFooter>
     </form>
   );

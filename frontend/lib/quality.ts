@@ -13,6 +13,7 @@ export interface Quality {
   inspect_enabled: boolean;
   /** 开箱时扫描这一品质藏品的时长, 毫秒 */
   scan_ms: number;
+  reveal_url: string;
   sort_order: number;
 }
 

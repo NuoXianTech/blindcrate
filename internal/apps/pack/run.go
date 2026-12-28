@@ -48,42 +48,52 @@ type Run struct {
 	ctx        context.Context
 	pack       *pack
 	operatorID uint64
-	dryRun     bool                     // 预览时只检查图片, 不保存
-	images     map[string]*packImageRef // 已处理的图片, 按 用途:包中的路径
+	dryRun     bool                     // 预览时只检查资源, 不保存
+	assets     map[string]*packAssetRef // 已处理的资源, 按 用途:包中的路径
 }
 
-// packImageRef 包中的一张图片导入后的地址
-type packImageRef struct {
+// packAssetRef 包中的一个资源导入后的地址
+type packAssetRef struct {
 	url   string
-	ready bool // 本站已有这张图片或已经保存过, 不需要再保存
+	ready bool // 本站已有该资源或已经保存过, 不需要再保存
 }
 
-// imageData 读取包中的图片
-func (r *Run) imageData(url string) ([]byte, error) {
-	f := r.pack.images[url]
+// assetData 读取包中的资源
+func (r *Run) assetData(url string) ([]byte, error) {
+	f := r.pack.assets[url]
 	if f == nil {
-		return nil, packErrorf(PackImageMissing, url)
+		return nil, packErrorf(PackAssetMissing, url)
 	}
-	return readPackFile(f, maxPackImageSize)
+	if strings.HasPrefix(url, packAudioDir) {
+		return readPackFile(f, upload.MaxRevealSize)
+	}
+	return readPackFile(f, maxPackAssetSize)
 }
 
-// resolveImage 返回包中的图片导入后的地址, 不保存; 不是包中的图片时原样返回
+// resolveAsset 返回包中的资源导入后的地址, 不保存; 不是包中的资源时原样返回
 //
-// 本站已有内容相同的这张图片时直接复用(如导出后再导入), 否则按保存的规则检查并算出重新编码后的地址, 再次导入时与已保存的相同。
-func (r *Run) resolveImage(purpose, url string) (*packImageRef, error) {
-	key, ok := strings.CutPrefix(url, packImageDir)
+// 本站已有内容相同的该资源时直接复用(如导出后再导入), 否则按保存的规则检查并算出重新编码后的地址, 再次导入时与已保存的相同。
+func (r *Run) resolveAsset(purpose, url string) (*packAssetRef, error) {
+	dir := packImageDir
+	if purpose == upload.PurposeReveal {
+		dir = packAudioDir
+		if url != "" && !strings.HasPrefix(url, dir) {
+			return nil, packErrorf(PackFileInvalid, url)
+		}
+	}
+	key, ok := strings.CutPrefix(url, dir)
 	if !ok {
-		return &packImageRef{url: url, ready: true}, nil
+		return &packAssetRef{url: url, ready: true}, nil
 	}
 	cacheKey := purpose + ":" + url
-	if ref, ok := r.images[cacheKey]; ok {
+	if ref, ok := r.assets[cacheKey]; ok {
 		return ref, nil
 	}
-	data, err := r.imageData(url)
+	data, err := r.assetData(url)
 	if err != nil {
 		return nil, err
 	}
-	ref := &packImageRef{}
+	ref := &packAssetRef{}
 	if ref.url, ref.ready, err = upload.Stored(r.ctx, purpose, key, data); err != nil {
 		return nil, err
 	}
@@ -93,7 +103,7 @@ func (r *Run) resolveImage(purpose, url string) (*packImageRef, error) {
 			return nil, err
 		}
 	}
-	r.images[cacheKey] = ref
+	r.assets[cacheKey] = ref
 	return ref, nil
 }
 
@@ -103,19 +113,19 @@ func (r *Run) Context() context.Context { return r.ctx }
 // OperatorID 导入的管理员
 func (r *Run) OperatorID() uint64 { return r.operatorID }
 
-// DryRun 是否为预览, 预览在回滚的事务中进行, 不保存图片
+// DryRun 是否为预览, 预览在回滚的事务中进行, 不保存资源
 func (r *Run) DryRun() bool { return r.dryRun }
 
-// Image 返回包中的图片导入后的地址, 导入时保存本站还没有的图片, 预览时只检查; 在 Entry.Apply 中使用
-func (r *Run) Image(purpose, url string) (string, error) {
-	ref, err := r.resolveImage(purpose, url)
+// Asset 返回包中的资源导入后的地址, 导入时保存本站还没有的资源, 预览时只检查; 在 Entry.Apply 中使用
+func (r *Run) Asset(purpose, url string) (string, error) {
+	ref, err := r.resolveAsset(purpose, url)
 	if err != nil {
 		return "", err
 	}
 	if r.dryRun || ref.ready {
 		return ref.url, nil
 	}
-	data, err := r.imageData(url)
+	data, err := r.assetData(url)
 	if err != nil {
 		return "", err
 	}
@@ -127,9 +137,9 @@ func (r *Run) Image(purpose, url string) (string, error) {
 	return ref.url, nil
 }
 
-// CompareImage 把包中的图片换成导入后的地址, 与已有配置的地址比较; 图片不符合要求时返回冲突的原因。在 Entry.Compare 中使用
-func (r *Run) CompareImage(purpose string, url *string) (string, error) {
-	ref, err := r.resolveImage(purpose, *url)
+// CompareAsset 把包中的资源换成导入后的地址, 与已有配置的地址比较; 资源不符合要求时返回冲突的原因。在 Entry.Compare 中使用
+func (r *Run) CompareAsset(purpose string, url *string) (string, error) {
+	ref, err := r.resolveAsset(purpose, *url)
 	if err != nil {
 		if packFailure(err) {
 			return err.Error(), nil
@@ -140,8 +150,8 @@ func (r *Run) CompareImage(purpose string, url *string) (string, error) {
 	return "", nil
 }
 
-// SameImage 已有配置的图片地址原样比较, 用作已有配置转为包中格式时的 image 参数
-func SameImage(url string) string { return url }
+// SameAsset 已有配置的资源地址原样比较, 用作已有配置转为包中格式时的 asset 参数
+func SameAsset(url string) string { return url }
 
 // CompareStatus 与已有配置比较: 没有时为新增, 内容相同时为相同, 否则为覆盖; 内容按 JSON 比较, 不受字段顺序影响
 func CompareStatus(found bool, current, next any) string {

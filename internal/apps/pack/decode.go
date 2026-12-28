@@ -74,17 +74,17 @@ func readPack(data []byte) (*pack, error) {
 		return nil, packErrorf(PackInvalid)
 	}
 	sum := sha256.Sum256(data)
-	p := &pack{digest: hex.EncodeToString(sum[:]), size: int64(len(data)), images: map[string]*zip.File{}}
+	p := &pack{digest: hex.EncodeToString(sum[:]), size: int64(len(data)), assets: map[string]*zip.File{}}
 	files := map[string]*zip.File{}
 	for _, f := range zr.File {
 		if strings.HasSuffix(f.Name, "/") {
 			continue
 		}
-		if key, ok := strings.CutPrefix(f.Name, packImageDir); ok {
-			if storage.CheckKey(key) != nil {
+		if key, ok := assetKey(f.Name); ok {
+			if storage.CheckKey(key) != nil || p.assets[f.Name] != nil {
 				return nil, packErrorf(PackFileInvalid, f.Name)
 			}
-			p.images[f.Name] = f
+			p.assets[f.Name] = f
 			continue
 		}
 		files[f.Name] = f

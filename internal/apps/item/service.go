@@ -57,6 +57,7 @@ func init() {
 	params.RegisterSource(SourceQuality, params.Source{Options: qualityOptions})
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("items", "image_url")
+	upload.RegisterReference("qualities", "reveal_url")
 	wallet.RegisterCurrencyColumn("items", "sell_currency")
 }
 

@@ -147,6 +147,9 @@ func Check(ctx context.Context, req *SaveRequest) (string, error) {
 // isStoredKey key 是否为当前保存格式(.webp / .jpg)且与用途、内容哈希匹配
 func isStoredKey(purpose, key, hash string) bool {
 	prefix := fmt.Sprintf("%s/%s/%s", purpose, hash[:2], hash)
+	if purpose == PurposeReveal {
+		return key == prefix+".wav"
+	}
 	return key == prefix+".webp" || key == prefix+".jpg"
 }
 
@@ -246,6 +249,9 @@ func Save(ctx context.Context, req *SaveRequest) (*View, error) {
 func prepare(ctx context.Context, req *SaveRequest) (*processed, error) {
 	if err := CheckPurpose(ctx, req.Purpose, req.IsAdmin); err != nil {
 		return nil, err
+	}
+	if req.Purpose == PurposeReveal {
+		return processReveal(req.Data)
 	}
 	cfg, err := settings.Upload.Get(ctx)
 	if err != nil {

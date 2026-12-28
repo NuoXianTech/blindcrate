@@ -6,6 +6,14 @@ export class UploadService extends BaseService {
 
   /** 上传图片, 后端按用途缩小尺寸并重新编码, 返回的地址保存到对应的图片地址中 */
   static uploadImage(purpose: UploadPurpose, file: File) {
+    return this.upload(purpose, file);
+  }
+
+  static uploadReveal(file: File) {
+    return this.upload('reveal', file);
+  }
+
+  private static upload(purpose: UploadPurpose | 'reveal', file: File) {
     const form = new FormData();
     form.append('purpose', purpose);
     form.append('file', file);

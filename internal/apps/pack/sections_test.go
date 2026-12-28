@@ -116,6 +116,7 @@ func TestReadPack(t *testing.T) {
 		"leaderboards.json":        `[]`,
 		"items.json":               `[{"id":1}]`, // 没有列在 sections 中, 不读取
 		"images/item/ab/abcd.webp": "webp",
+		"audio/reveal/ab/abcd.wav": "wav",
 	})
 	p, err := pack.ReadPack(data)
 	if err != nil {
@@ -130,7 +131,7 @@ func TestReadPack(t *testing.T) {
 	if currencies := itemsOf[walletadmin.CurrencyPack](p.Content(pack.PackCurrencies)); len(currencies) != 1 || currencies[0].Code != "chip" || p.Content(pack.PackItems) != nil {
 		t.Errorf("currencies = %+v, items = %v", currencies, p.Content(pack.PackItems))
 	}
-	if !p.HasImage("images/item/ab/abcd.webp") || len(p.Digest()) != 64 {
+	if !p.HasAsset("audio/reveal/ab/abcd.wav") || !p.HasAsset("images/item/ab/abcd.webp") || len(p.Digest()) != 64 {
 		t.Errorf("image missing or digest = %q", p.Digest())
 	}
 }
@@ -149,6 +150,7 @@ func TestReadPackInvalid(t *testing.T) {
 		{"unknown section", map[string]string{manifest: manifestJSON(pack.PackVersion, "no_such_section")}, fmt.Sprintf(pack.PackSectionInvalid, "no_such_section")},
 		{"missing file", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackItems)}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
 		{"unknown field", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackItems), "items.json": `[{"id":1,"price":3}]`}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
+		{"bad audio path", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackSettings), "settings.json": `{}`, "audio/../a.wav": "x"}, fmt.Sprintf(pack.PackFileInvalid, "audio/../a.wav")},
 		{"bad image path", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackSettings), "settings.json": `{}`, "images/../a.webp": "x"}, fmt.Sprintf(pack.PackFileInvalid, "images/../a.webp")},
 		{"too many", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackLeaderboards), "leaderboards.json": "[" + strings.Repeat("{},", pack.MaxPackEntries) + "{}]"},
 			fmt.Sprintf(pack.PackTooMany, pack.SectionLabel(pack.PackLeaderboards), pack.MaxPackEntries)},
@@ -311,7 +313,7 @@ func TestPackEntriesDuplicate(t *testing.T) {
 }
 
 func TestPackFailure(t *testing.T) {
-	if !pack.PackFailure(fault.Conflict(pack.PackConflicts)) || !pack.PackFailure(&venue.InvalidError{}) || !pack.PackFailure(pack.PackErrorf(pack.PackImageMissing, "a")) {
+	if !pack.PackFailure(fault.Conflict(pack.PackConflicts)) || !pack.PackFailure(&venue.InvalidError{}) || !pack.PackFailure(pack.PackErrorf(pack.PackAssetMissing, "a")) {
 		t.Error("validation errors should be failures")
 	}
 	if pack.PackFailure(errors.New("conn reset")) || pack.PackFailure(fmt.Errorf("query: %w", errors.New("conn reset"))) {
