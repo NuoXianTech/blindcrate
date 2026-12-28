@@ -30,8 +30,10 @@ export function parseUserIDs(text: string): number[] | null {
 
 /** 邮件在信箱中的状态 */
 export function mailStatus(mail: AdminMail, now: number): string {
+  if (mail.broadcast?.revoked_at) return '已撤回';
   if (mail.removed_at) return '已删除';
   if (new Date(mail.expires_at).getTime() <= now) return '已过期';
+  if (mail.broadcast) return '生效中';
   if (mail.claimed_at) return '已领取';
   return mail.read_at ? '已读' : '未读';
 }
