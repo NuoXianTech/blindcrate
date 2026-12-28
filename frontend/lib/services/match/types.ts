@@ -184,6 +184,7 @@ export interface ListAdminMatchesParams extends PageParams {
   user_id?: number;
   /** 只看该用户也参与的对局, 与 user_id 一起用于查看两个人一起打的对局 */
   other_id?: number;
+  agent_only?: boolean;
 }
 
 export interface ListAdminMatchesData {
