@@ -140,6 +140,9 @@ func newServer() *mcp.Server {
 			})
 		}
 	}
+	tool(s, "list_matches", "按地图、模式、练习和操作来源分页列出已结束的对局，默认只查本密钥。", true, listMatches)
+	tool(s, "get_match_review", "用 match_id 复盘已结束的对局，只含公开出价与本人的情报。", true, getReview)
+	tool(s, "get_statistics", "按地图、模式、币种和练习状态汇总最近对局。盈亏已减入场费，不折算其他代价。", true, getStatistics)
 	tool(s, "get_player", "查询余额、段位、今日智能体局数和账号占用状态。", true, getPlayer)
 	tool(s, "get_current_match", "找回当前密钥的排队或对局，空闲时返回 idle。", true, currentMatch)
 	tool(s, "list_items", "列出本局地图允许的背包道具。", true, listItems)

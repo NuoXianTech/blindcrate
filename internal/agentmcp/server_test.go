@@ -95,12 +95,12 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 11 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 14 {
 		t.Fatal(err, raw)
 	}
 	for _, tool := range list.Result.Tools {
 		schema, _ := json.Marshal(tool.InputSchema)
-		if tool.OutputSchema == nil || tool.Name != "get_player" && tool.Name != "get_current_match" && tool.Name != "list_venues" && tool.Name != "get_venue" && !strings.Contains(string(schema), "request_id") {
+		if tool.OutputSchema == nil || needsTicket(tool.Name) && !strings.Contains(string(schema), "request_id") {
 			t.Fatalf("%s: %s", tool.Name, schema)
 		}
 	}
@@ -165,7 +165,7 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 11 {
+	if err != nil || len(tools.Tools) != 14 {
 		t.Fatal(tools, err)
 	}
 }
@@ -188,5 +188,33 @@ func TestItemWindow(t *testing.T) {
 	v.Lots[0].Contenders = []int16{2}
 	if observe(ticket{"a"}, v, now, true).Actions.CanUseItem {
 		t.Fatal("not contender")
+	}
+}
+
+func needsTicket(name string) bool {
+	switch name {
+	case "get_match", "place_bid", "start_match", "cancel_matchmaking", "wait_for_update", "use_item", "list_items":
+		return true
+	}
+	return false
+}
+func TestAggregate(t *testing.T) {
+	r := record{Mode: "pve", Summary: auction.Summary{Venue: "dock", BidCurrency: "coin", Rank: 1, Profit: 20, EntryFee: 5, LotCount: 2, WonLots: 1}}
+	practice := r
+	practice.Summary.IsPractice = true
+	second := r
+	second.ItemUses = 3
+	groups := aggregate([]record{r, second, practice})
+	if len(groups) != 2 || groups[0].Net != 30 || groups[0].Uses != 3 || groups[0].LotRate != 0.5 || groups[0].WinRate != 1 {
+		t.Fatal(groups)
+	}
+}
+
+func TestNoAccountHistoryByDefault(t *testing.T) {
+	c := caller{token: &agent.Token{}}
+	for _, source := range []string{"manual", "all", "agent"} {
+		if _, err := c.historyQuery(t.Context(), historyFilter{Source: source}); err == nil {
+			t.Fatal(source)
+		}
 	}
 }
