@@ -26,16 +26,21 @@ package agentmcp
 
 import (
 	"context"
+	"slices"
+	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/db"
-	"time"
 )
 
 type playerInfo struct {
+	Limits    agent.Limits         `json:"limits"`
+	Version   string               `json:"server_version"`
 	UseItems  bool                 `json:"use_items"`
 	Balances  []wallet.BalanceItem `json:"balances"`
 	Rating    int32                `json:"rating"`
@@ -48,7 +53,7 @@ type playerInfo struct {
 func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	uid := c.token.UserID
 	tx := db.DB(ctx)
-	p := playerInfo{UseItems: c.token.UseItems}
+	p := playerInfo{Version: Version, Limits: c.token.Limits, UseItems: c.token.UseItems}
 	balances, err := wallet.QueryBalances(ctx, uid, false)
 	if err != nil {
 		return p, err
@@ -66,7 +71,10 @@ func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	if err != nil {
 		return p, err
 	}
-	p.Remaining = max(0, int64(c.cfg.DailyLimit)-p.Today)
+	p.Remaining, err = match.GamesLeft(tx, c.token, c.cfg, p.Today)
+	if err != nil {
+		return p, err
+	}
 	st, err := match.QueryMatchmakingStatus(ctx, uid)
 	if err != nil {
 		return p, err
@@ -102,6 +110,7 @@ func listItems(ctx context.Context, c caller, in ticket) (itemList, error) {
 		return itemList{}, fault.NotFound(match.MatchNotFound)
 	}
 	items, err := auction.QueryUsableItems(ctx, c.token.UserID, m.PublicID)
+	items = slices.DeleteFunc(items, func(i auction.UsableItem) bool { return !c.token.AllowsItem(i.ItemID) })
 	return itemList{Items: items}, err
 }
 
@@ -112,7 +121,7 @@ type itemInput struct {
 }
 
 func useItem(ctx context.Context, c caller, in itemInput) (game, error) {
-	if !c.token.UseItems {
+	if !c.token.AllowsItem(in.ItemID) {
 		return game{}, fault.Forbidden("密钥未授权使用道具")
 	}
 	m, err := c.current(ctx, in.ticket)
@@ -126,5 +135,5 @@ func useItem(ctx context.Context, c caller, in itemInput) (game, error) {
 	if err != nil {
 		return game{}, err
 	}
-	return observe(in.ticket, v, time.Now()), nil
+	return observe(in.ticket, v, time.Now(), c.token.UseItems), nil
 }

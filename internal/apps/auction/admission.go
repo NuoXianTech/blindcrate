@@ -75,7 +75,7 @@ func (vm *venueMode) checkEntry(tx *gorm.DB, userID uint64) error {
 
 // Admit 检查入场; 带入资金为玩家在这张地图选的金额(见 SetCarry), 没选过时为上限, 限制在 [起拍价, 上限] 内;
 // 正式局扣入场费和入场代价, 再冻结带入资金, 可用余额不够时拒绝; 练习局不冻结
-func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
+func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64, ticket *match.AgentTicket) error {
 	if err := vm.checkEntry(tx, userID); err != nil {
 		return err
 	}
@@ -89,6 +89,20 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	if err != nil {
 		return err
 	}
+	if ticket != nil {
+		if !acceptsPractice(ticket.PracticePolicy, practice) {
+			return match.Reject("本局与指定的练习条件不符")
+		}
+		if !practice {
+			left, err := AgentBudget(tx, ticket.Token)
+			if err != nil {
+				return err
+			}
+			if reason := BudgetReason(ticket.Token.Limits, left, v.BidCurrency, carry, v.Entry()); reason != "" {
+				return match.Reject(reason)
+			}
+		}
+	}
 	if practice {
 		player.IsPractice = true
 		return tx.Create(player).Error
@@ -100,7 +114,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	}
 	// 先检查带入资金, 不够时不扣入场费
 	if balance.Balance < carry+v.Auction.EntryFee {
-		return match.Reject(fmt.Sprintf(CarryShort, carry))
+		return &match.RejectedError{Reason: fmt.Sprintf(CarryShort, carry), Code: "INSUFFICIENT_FUNDS"}
 	}
 	bizID := m.PublicID.String()
 	remark := remarkOf(v.Name, vm.kind)
@@ -135,7 +149,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	if err != nil {
 		// 读余额之后被并发的出售等扣走了
 		if err.Error() == wallet.InsufficientBalance {
-			return match.Reject(fmt.Sprintf(CarryShort, carry))
+			return &match.RejectedError{Reason: fmt.Sprintf(CarryShort, carry), Code: "INSUFFICIENT_FUNDS"}
 		}
 		return err
 	}

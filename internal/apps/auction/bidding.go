@@ -84,7 +84,7 @@ func rejectBid(format string, args ...any) error {
 }
 
 // checkControl 在对局锁内校验来源。网页需明确确认共同操作，不能指定智能体密钥。
-func checkControl(tx *gorm.DB, m *match.Match, players []match.Player, uid, tokenID uint64, shared, usingItem bool) error {
+func checkControl(tx *gorm.DB, m *match.Match, players []match.Player, uid, tokenID uint64, shared bool, itemID uint64) error {
 	i := slices.IndexFunc(players, func(p match.Player) bool { return p.UserID == uid })
 	if i < 0 || uid == 0 {
 		return rejectBid(match.MatchNotFound)
@@ -94,7 +94,7 @@ func checkControl(tx *gorm.DB, m *match.Match, players []match.Player, uid, toke
 		if owner != tokenID {
 			return rejectBid(match.MatchNotFound)
 		}
-		_, err := match.AuthorizeAgent(tx, m.Mode, tokenID, uid, usingItem)
+		_, _, err := match.AuthorizeAgent(tx, m.Mode, tokenID, uid, itemID)
 		return err
 	}
 	if owner != 0 && !shared {
@@ -154,7 +154,7 @@ func wrapBidAdvanceErr(err error) error {
 func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView, error) {
 	var pushedView *AuctionView
 	_, err := match.AdvanceForPlayer(ctx, userID, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
-		if err := checkControl(tx, m, players, userID, req.AgentTokenID, req.SharedControl, false); err != nil {
+		if err := checkControl(tx, m, players, userID, req.AgentTokenID, req.SharedControl, 0); err != nil {
 			return nil, err
 		}
 		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)

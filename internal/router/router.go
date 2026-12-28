@@ -201,6 +201,7 @@ func userRoutes(r *gin.RouterGroup) {
 	r.GET("/settings/captcha/:scene", captcha.GetStatus)
 	r.GET("/player-settings", playersettings.GetSettings)
 	r.GET("/agent-tokens", agentapi.List)
+	r.GET("/agent-tokens/skill", agentapi.DownloadSkill)
 	r.POST("/agent-tokens", ratelimit.ByUser("agent:create", ratelimit.PerHour(20)), agentapi.Create)
 	r.DELETE("/agent-tokens/:id", agentapi.Revoke)
 	r.PATCH("/player-settings", ratelimit.ByUser("player_settings:update", ratelimit.PerMinute(60)), playersettings.UpdateSettings)

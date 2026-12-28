@@ -11,6 +11,8 @@ import {CancelledError} from '@/hooks/use-submit';
 import {AgentService, type AgentAccess} from '@/lib/services/agent';
 import {toErrorMessage} from '@/lib/services/core';
 import {formatDateTime} from '@/lib/utils';
+import {AgentGuide, ConnectionCheck} from './AgentConnection';
+import {readLimits} from './agent-config';
 
 function CopyField({label, value}: { label: string; value: string }) {
   const copy = async () => {
@@ -35,6 +37,8 @@ export function AgentSettings() {
   const [name, setName] = useState('');
   const [days, setDays] = useState('7');
   const [useItems, setUseItems] = useState(false);
+  const [pve, setPve] = useState(true);
+  const [history, setHistory] = useState(false);
   const [ranked, setRanked] = useState(false);
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,15 +62,25 @@ export function AgentSettings() {
 
   const {tokens, settings} = data;
   const modes = [settings.pve && '人机', settings.ranked && '排位'].filter(Boolean);
-  const create = async () => {
+  const url = `${window.location.origin}/api/v1/mcp`;
+  const create = async (form: FormData) => {
+    let limits;
+    try {
+      limits = readLimits(form, settings.pve && pve, history);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '请检查密钥限制');
+      return;
+    }
     setBusy(true);
     try {
       const challenge = await captcha.verify(ranked ? 'ranked' : 'match');
-      const result = await AgentService.create(name.trim(), Number(days), ranked, useItems, challenge);
+      const result = await AgentService.create(name.trim(), Number(days), ranked, useItems, limits, challenge);
       setSecret(result.key);
-      setData({settings, tokens: [result.token, ...tokens]});
+      setData({...data, tokens: [result.token, ...tokens]});
       setName('');
       setRanked(false);
+      setPve(true);
+      setHistory(false);
       setUseItems(false);
       setConfirm(null);
     } catch (err) {
@@ -80,7 +94,7 @@ export function AgentSettings() {
     setBusy(true);
     try {
       await AgentService.revoke(id);
-      setData({settings, tokens: tokens.filter((t) => t.id !== id)});
+      setData({...data, tokens: tokens.filter((t) => t.id !== id)});
       setConfirm(null);
       toast.success('密钥已撤销');
     } catch (err) {
@@ -95,22 +109,24 @@ export function AgentSettings() {
       {settings.enabled && modes.length > 0 ? (
         <>
           <div className="grid min-w-0 gap-2">
-            <h3 className="font-medium">MCP 地址</h3>
-            <CopyField label="MCP 地址" value={`${window.location.origin}/api/v1/mcp`} />
+            <h3 className="font-medium">MCP 地址 <span className="text-xs font-normal text-muted-foreground">v{data.version}</span></h3>
+            <CopyField label="MCP 地址" value={url} />
             <p className="text-muted-foreground">开放{modes.join('、')}模式，每个账号每天最多 {settings.daily_limit} 局。</p>
             {settings.venues && <p className="break-all text-muted-foreground">允许的地图为 {settings.venues}</p>}
+            <AgentGuide url={url} />
           </div>
           {secret ? (
             <div className="grid min-w-0 gap-2 border-l-2 border-primary pl-3" role="status">
               <h3 className="font-medium">密钥只显示这一次</h3>
               <p className="text-muted-foreground">复制到客户端的 Bearer 令牌配置中，切换标签或关闭窗口后无法再查看。</p>
               <CopyField label="密钥" value={secret} />
+              <ConnectionCheck secret={secret} />
               <Button variant="outline" onClick={() => setSecret('')}>已保存，隐藏密钥</Button>
             </div>
           ) : (
-            <form className="grid gap-3 border-t pt-4" onSubmit={(e) => {
+            <form className="grid min-w-0 gap-3 border-t pt-4" onSubmit={(e) => {
               e.preventDefault();
-              void create();
+              void create(new FormData(e.currentTarget));
             }}>
               <div className="flex gap-2">
                 <Input aria-label="密钥名称" placeholder="密钥名称，如 Codex" maxLength={48} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
@@ -119,6 +135,12 @@ export function AgentSettings() {
                   <SelectContent>{['1', '7', '30', '90'].map((d) => <SelectItem key={d} value={d}>{d} 天</SelectItem>)}</SelectContent>
                 </Select>
               </div>
+              {settings.pve && (
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="allow-agent-pve">允许参加人机对局</Label>
+                  <Switch id="allow-agent-pve" checked={pve} disabled={busy} onCheckedChange={setPve} />
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <Label htmlFor="allow-agent-items">允许消耗对局道具</Label>
                 <Switch id="allow-agent-items" checked={useItems} disabled={busy} onCheckedChange={setUseItems} />
@@ -129,12 +151,40 @@ export function AgentSettings() {
                   <Switch id="allow-agent-ranked" checked={ranked} disabled={busy} onCheckedChange={setRanked} />
                 </div>
               )}
+              <div className="flex items-center justify-between">
+                <Label htmlFor="allow-agent-history">允许查看手动与其他密钥的战绩</Label>
+                <Switch id="allow-agent-history" checked={history} disabled={busy} onCheckedChange={setHistory} />
+              </div>
+              <details className="rounded-md border p-3">
+                <summary className="cursor-pointer font-medium">局数、预算与使用范围</summary>
+                <fieldset disabled={busy} className="mt-3 grid min-w-0 gap-3">
+                  <p className="text-xs text-muted-foreground">留空沿用账号和地图限制。金额均填货币最小单位。</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Label className="grid gap-2">每日局数
+                      <Input name="games" type="number" min={1} max={settings.daily_limit} placeholder={`最多 ${settings.daily_limit}`} />
+                    </Label>
+                    <Label className="grid gap-2">单局带入上限
+                      <Input name="carry" type="number" min={1} placeholder="不限" />
+                    </Label>
+                  </div>
+                  <Label className="grid gap-2">每日预算
+                    <Input name="budget" placeholder="货币代码=金额，如 coin=50000" />
+                  </Label>
+                  <p className="text-xs leading-5 text-muted-foreground">多种货币用逗号分隔。设置后不能花费未列出的货币。开局时须够带入资金和入场费，结算后按实际支出计入开局当天。</p>
+                  <Label className="grid gap-2">允许的地图
+                    <Input name="venues" placeholder="地图代码，用逗号分隔" />
+                  </Label>
+                  {useItems && <Label className="grid gap-2">允许消耗的对局道具
+                    <Input name="items" placeholder="道具编号，用逗号分隔" />
+                  </Label>}
+                </fieldset>
+              </details>
               <div className="space-y-1 border-l-2 border-primary/40 pl-3 leading-6 text-muted-foreground">
                 <p>智能体可用你的账号竞拍，按地图规则支付入场代价和成交价，拍得的藏品进入你的背包。智能体可查看余额和段位。</p>
                 <p>人机模式与手动游玩共用收益额度。达到地图或全局上限后转为练习局，仍计入每日局数。</p>
                 {ranked && <p className="font-medium text-foreground">排位会影响你的段位分，挂机可能导致禁赛。</p>}
               </div>
-              <Button type="submit" disabled={busy || !name.trim() || tokens.length >= 10 || (!settings.pve && !ranked)}>
+              <Button type="submit" disabled={busy || !name.trim() || tokens.length >= 10 || (!(settings.pve && pve) && !ranked)}>
                 {busy ? <LoaderCircle className="animate-spin" /> : <KeyRound />}
                 {tokens.length >= 10 ? '已达到 10 个密钥上限' : '创建密钥'}
               </Button>
@@ -148,7 +198,15 @@ export function AgentSettings() {
           {tokens.map((t) => (
             <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0 space-y-1">
-                <p className="break-all font-medium">{t.name}{t.ranked && ' · 已授权排位'}{t.use_items && ' · 可消耗道具'}</p>
+                <p className="break-all font-medium">{t.name}</p>
+                <div className="break-all text-xs leading-5 text-muted-foreground">
+                  <p>{[!t.limits.disable_pve && '人机', t.ranked && '排位', t.use_items && '可用道具', t.limits.history && '账号战绩'].filter(Boolean).join(' · ')}</p>
+                  {t.limits.daily_games > 0 && <p>每天最多 {t.limits.daily_games} 局</p>}
+                  {t.limits.max_carry > 0 && <p>单局带入上限 {t.limits.max_carry}</p>}
+                  {t.limits.daily_spend && <p>每日预算 {Object.entries(t.limits.daily_spend).map(([code, n]) => `${code} ${n}`).join('、')}</p>}
+                  {!!t.limits.venues?.length && <p>地图 {t.limits.venues.join('、')}</p>}
+                  {!!t.limits.items?.length && <p>道具 {t.limits.items.join('、')}</p>}
+                </div>
                 <p className="text-xs text-muted-foreground">{formatDateTime(t.expires_at)} 到期</p>
                 <p className="text-xs text-muted-foreground">{t.last_used_at ? `上次使用 ${formatDateTime(t.last_used_at)}` : '尚未使用'}</p>
               </div>

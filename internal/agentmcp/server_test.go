@@ -27,8 +27,12 @@ package agentmcp
 import (
 	"context"
 	"encoding/json"
+	"github.com/NuoXianTech/blindcrate/skills"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -95,36 +99,49 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 11 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 14 {
 		t.Fatal(err, raw)
 	}
 	for _, tool := range list.Result.Tools {
 		schema, _ := json.Marshal(tool.InputSchema)
-		if tool.OutputSchema == nil || tool.Name != "get_player" && tool.Name != "get_current_match" && tool.Name != "list_venues" && tool.Name != "get_venue" && !strings.Contains(string(schema), "request_id") {
+		if tool.OutputSchema == nil || needsTicket(tool.Name) && !strings.Contains(string(schema), "request_id") {
 			t.Fatalf("%s: %s", tool.Name, schema)
 		}
 	}
 	reply := call(`{"id":2,"jsonrpc":"2.0","method":"tools/call","params":{"name":"start_match","arguments":{"request_id":"abc","venue":"dock","mode":"ranked"}}}`)
-	if !strings.Contains(reply, "未授权") {
+	if !strings.Contains(reply, "未授权") || !strings.Contains(reply, `"isError":true`) || !strings.Contains(reply, `"code":"FORBIDDEN"`) {
 		t.Fatal(reply)
 	}
 }
 
 func TestOrigin(t *testing.T) {
 	r := httptest.NewRequest("POST", "https://game.example/mcp", nil)
-	if !validOrigin(r) {
+	if !validOrigin(r, false) {
 		t.Fatal("native client")
 	}
 	r.Header.Set("Origin", "https://other.example")
-	if validOrigin(r) {
+	if validOrigin(r, false) {
 		t.Fatal("foreign origin")
 	}
 	r.Header.Set("Origin", "https://game.example")
-	if !validOrigin(r) {
+	if !validOrigin(r, false) {
 		t.Fatal("same origin")
 	}
+	r.Host = "localhost:8000"
+	r.Header.Set("X-Forwarded-Host", "game.example")
+	if validOrigin(r, true) {
+		t.Fatal("missing browser context")
+	}
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if validOrigin(r, false) || !validOrigin(r, true) {
+		t.Fatal("proxy trust")
+	}
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	if validOrigin(r, true) {
+		t.Fatal("cross site")
+	}
 	r.Header.Add("Origin", "null")
-	if validOrigin(r) {
+	if validOrigin(r, false) {
 		t.Fatal("ambiguous origin")
 	}
 }
@@ -141,11 +158,103 @@ func TestObserve(t *testing.T) {
 	now := time.Now()
 	end := now.Add(time.Second)
 	v := &auction.AuctionView{PublicView: auction.PublicView{Round: 5, LotRound: 1, Lot: 2, PhaseEndsAt: &end, Lots: []auction.LotView{{StartPrice: 100}, {StartPrice: 500}}}, Self: auction.SelfView{CanBid: true, Remaining: 1200, Bid: 700}}
-	g := observe(ticket{"a"}, v, now)
-	if g.Round != 5 || g.Actions.MinBid != 700 || g.Actions.MaxBid != 1200 || !g.Actions.CanHold || g.RemainingMS != 1000 {
+	g := observe(ticket{"a"}, v, now, false)
+	if g.Round != 5 || g.Actions.MinBid != 700 || g.Actions.MaxBid != 1200 || !g.Actions.CanHold || g.RemainingMS != 1000 || g.DeadlineMS != end.UnixMilli() || g.Actions.CanUseItem {
 		t.Fatal(g)
 	}
-	if observe(ticket{"a"}, v, end).Actions.CanBid {
+	if observe(ticket{"a"}, v, end, true).Actions.CanBid {
 		t.Fatal("expired")
+	}
+}
+
+func TestDiscovery(t *testing.T) {
+	s := newServer()
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if got := session.InitializeResult(); got.ServerInfo.Version != Version || got.ProtocolVersion != "2026-07-28" {
+		t.Fatal(got)
+	}
+	tools, err := session.ListTools(t.Context(), nil)
+	if err != nil || len(tools.Tools) != 14 {
+		t.Fatal(tools, err)
+	}
+	files, err := session.ListResources(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var docs strings.Builder
+	links := regexp.MustCompile(`\]\(([^)]+)\)`)
+	for _, file := range files.Resources {
+		body, err := fs.ReadFile(skills.Files, file.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs.Write(body)
+		for _, link := range links.FindAllSubmatch(body, -1) {
+			if _, err := fs.Stat(skills.Files, path.Join(path.Dir(file.Name), string(link[1]))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, tool := range tools.Tools {
+		if !strings.Contains(docs.String(), tool.Name) {
+			t.Errorf("missing skill instructions for %s", tool.Name)
+		}
+	}
+}
+
+func TestMissingCosts(t *testing.T) {
+	lines := []venue.CostLine{{Currency: "coin", Amount: 10}, {ItemID: 2, Amount: 3}}
+	got := missingCosts(lines, "coin", 100, map[string]int64{"coin": 105}, map[uint64]int64{2: 1})
+	if len(got) != 2 || got[0].Amount != 5 || got[1].Amount != 2 {
+		t.Fatal(got)
+	}
+}
+
+func TestItemWindow(t *testing.T) {
+	now := time.Now()
+	end := now.Add(time.Second)
+	v := &auction.AuctionView{PublicView: auction.PublicView{Status: "playing", Phase: auction.PhaseBidding, PhaseEndsAt: &end, Lot: 1, Lots: []auction.LotView{{}}}, Self: auction.SelfView{Seat: 1, UsesLeft: 1, Submitted: true}}
+	if !observe(ticket{"a"}, v, now, true).Actions.CanUseItem || observe(ticket{"a"}, v, end, true).Actions.CanUseItem {
+		t.Fatal("item window")
+	}
+	v.Lots[0].Contenders = []int16{2}
+	if observe(ticket{"a"}, v, now, true).Actions.CanUseItem {
+		t.Fatal("not contender")
+	}
+}
+
+func needsTicket(name string) bool {
+	switch name {
+	case "get_match", "place_bid", "start_match", "cancel_matchmaking", "wait_for_update", "use_item", "list_items":
+		return true
+	}
+	return false
+}
+func TestAggregate(t *testing.T) {
+	r := record{Mode: "pve", Summary: auction.Summary{Venue: "dock", BidCurrency: "coin", Rank: 1, Profit: 20, EntryFee: 5, LotCount: 2, WonLots: 1}}
+	practice := r
+	practice.Summary.IsPractice = true
+	second := r
+	second.ItemUses = 3
+	groups := aggregate([]record{r, second, practice})
+	if len(groups) != 2 || groups[0].Net != 30 || groups[0].Uses != 3 || groups[0].LotRate != 0.5 || groups[0].WinRate != 1 {
+		t.Fatal(groups)
+	}
+}
+
+func TestNoAccountHistoryByDefault(t *testing.T) {
+	c := caller{token: &agent.Token{}}
+	for _, source := range []string{"manual", "all", "agent"} {
+		if _, err := c.historyQuery(t.Context(), historyFilter{Source: source}); err == nil {
+			t.Fatal(source)
+		}
 	}
 }

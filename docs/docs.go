@@ -8114,6 +8114,25 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/agent-tokens/skill": {
+            "get": {
+                "produces": [
+                    "application/zip"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "下载随当前服务发布的 Blindcrate Skill",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/agent-tokens/{id}": {
             "delete": {
                 "tags": [
@@ -12253,6 +12272,42 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "agent.Limits": {
+            "type": "object",
+            "properties": {
+                "daily_games": {
+                    "type": "integer"
+                },
+                "daily_spend": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                },
+                "disable_pve": {
+                    "type": "boolean"
+                },
+                "history": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "max_carry": {
+                    "type": "integer"
+                },
+                "venues": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "agent.Token": {
             "type": "object",
             "properties": {
@@ -12267,6 +12322,9 @@ const docTemplate = `{
                 },
                 "last_used_at": {
                     "type": "string"
+                },
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
                 },
                 "name": {
                     "type": "string"
@@ -12290,6 +12348,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/agent.Token"
                     }
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         },
@@ -12307,6 +12368,9 @@ const docTemplate = `{
                         30,
                         90
                     ]
+                },
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
                 },
                 "name": {
                     "type": "string",

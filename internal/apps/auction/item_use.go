@@ -56,7 +56,7 @@ type UseRequest struct {
 func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView, error) {
 	var matchItems []DepotItem
 	_, err := match.AdvanceForPlayer(ctx, userID, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
-		if err := checkControl(tx, m, players, userID, req.AgentTokenID, req.SharedControl, true); err != nil {
+		if err := checkControl(tx, m, players, userID, req.AgentTokenID, req.SharedControl, req.ItemID); err != nil {
 			return nil, err
 		}
 		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)

@@ -68,3 +68,14 @@ func TestAgentDefaults(t *testing.T) {
 		t.Fatal(cfg)
 	}
 }
+
+func TestKeyRestrictions(t *testing.T) {
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: "dock,yard"}
+	key := Token{Ranked: true, UseItems: true, Limits: Limits{DisablePVE: true, Venues: []string{"dock", "hill"}, Items: []uint64{3}}}
+	if key.Allows(cfg, "pve") || !key.Allows(cfg, "ranked") || key.AllowsVenue(cfg, "hill") || key.AllowsVenue(cfg, "yard") || !key.AllowsVenue(cfg, "dock") || key.AllowsItem(2) || !key.AllowsItem(3) {
+		t.Fatal(key)
+	}
+	if (Limits{DailySpend: map[string]int64{"coin": -1}}).valid() {
+		t.Fatal("negative budget")
+	}
+}

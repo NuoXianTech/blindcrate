@@ -28,10 +28,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"gorm.io/gorm"
 	"strconv"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -43,9 +44,11 @@ import (
 
 // AgentTicket 由服务端写入队列，随回队保留。密钥明文不进 Redis。
 type AgentTicket struct {
-	Mode      string `json:"mode"`
-	TokenID   uint64 `json:"token_id,string"`
-	RequestID string `json:"request_id"`
+	Token          *agent.Token `json:"-"` // 仅在准入事务中填充，不写入队列。
+	PracticePolicy string       `json:"practice_policy,omitempty"`
+	Mode           string       `json:"mode"`
+	TokenID        uint64       `json:"token_id,string"`
+	RequestID      string       `json:"request_id"`
 }
 
 const agentQueueLifetime = 3 * time.Minute
@@ -65,16 +68,17 @@ func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 	} else if status != "" {
 		return Reject("匹配请求已结束")
 	}
-	cfg, err := AuthorizeAgent(tx, code, ticket.TokenID, u.UserID, false)
+	cfg, t, err := AuthorizeAgent(tx, code, ticket.TokenID, u.UserID, 0)
 	if err != nil {
 		return err
 	}
-	n, err := AgentGamesToday(tx, u.UserID)
+	ticket.Token = t
+	n, err := AgentGamesLeft(tx, t, cfg)
 	if err != nil {
 		return err
 	}
-	if n >= int64(cfg.DailyLimit) {
-		return Reject("今日智能体对局已达上限")
+	if n <= 0 {
+		return &RejectedError{Reason: "今日智能体对局已达上限", Code: "DAILY_LIMIT_REACHED"}
 	}
 	var used bool
 	if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM match_players WHERE agent_token_id = ? AND agent_request = ?)", ticket.TokenID, ticket.RequestID).Scan(&used).Error; err != nil {
@@ -87,26 +91,26 @@ func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 }
 
 // AuthorizeAgent 在组局或出价获取锁后检查密钥、账号状态和当前管理员设置。
-func AuthorizeAgent(tx *gorm.DB, code string, tokenID, userID uint64, usingItem bool) (*settings.AgentSettings, error) {
+func AuthorizeAgent(tx *gorm.DB, code string, tokenID, userID uint64, itemID uint64) (*settings.AgentSettings, *agent.Token, error) {
 	t, err := agent.Active(tx, tokenID, userID)
 	if err != nil {
 		if fault.KindOf(err) == fault.KindUnauthorized {
-			return nil, Reject(agent.InvalidToken)
+			return nil, nil, Reject(agent.InvalidToken)
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	if usingItem && !t.UseItems {
-		return nil, Reject("密钥未授权使用道具")
+	if itemID != 0 && !t.AllowsItem(itemID) {
+		return nil, nil, Reject("密钥未授权使用道具")
 	}
 	cfg, err := settings.Agent.Load(tx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	kind, mapCode, _ := strings.Cut(code, ":")
-	if !t.Allows(cfg, kind) || !agent.AllowsVenue(cfg, mapCode) {
-		return nil, Reject("未授权该模式或地图")
+	if !t.Allows(cfg, kind) || !t.AllowsVenue(cfg, mapCode) {
+		return nil, nil, Reject("未授权该模式或地图")
 	}
-	return cfg, nil
+	return cfg, t, nil
 }
 
 // AgentMatch 只允许发起该次匹配的密钥查询。已释放的对局仍可读取结算。
@@ -208,10 +212,32 @@ end
 return changed
 `)
 
+func AgentDay() time.Time {
+	now := time.Now().In(schedule.Location)
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, schedule.Location)
+}
+
+func AgentGamesLeft(tx *gorm.DB, t *agent.Token, cfg *settings.AgentSettings) (int64, error) {
+	today, err := AgentGamesToday(tx, t.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return GamesLeft(tx, t, cfg, today)
+}
+
+func GamesLeft(tx *gorm.DB, t *agent.Token, cfg *settings.AgentSettings, today int64) (int64, error) {
+	left := max(0, int64(cfg.DailyLimit)-today)
+	if t.Limits.DailyGames == 0 {
+		return left, nil
+	}
+	var used int64
+	err := tx.Model(&Player{}).Where("user_id = ? AND agent_token_id = ? AND created_at >= ?", t.UserID, t.ID, AgentDay()).Count(&used).Error
+	return max(0, min(left, t.Limits.DailyGames-used)), err
+}
+
 func AgentGamesToday(tx *gorm.DB, uid uint64) (int64, error) {
 	var n int64
-	now := time.Now().In(schedule.Location)
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, schedule.Location)
+	day := AgentDay()
 	if err := tx.Model(&Player{}).Where("user_id = ? AND agent_token_id <> 0 AND created_at >= ?", uid, day).Count(&n).Error; err != nil {
 		return 0, err
 	}

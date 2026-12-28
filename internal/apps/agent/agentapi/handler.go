@@ -25,7 +25,13 @@
 package agentapi
 
 import (
+	"archive/zip"
+	"bytes"
+	"net/http"
 	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/agentmcp"
+	"github.com/NuoXianTech/blindcrate/skills"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
@@ -50,15 +56,17 @@ func init() {
 }
 
 type Access struct {
+	Version  string                  `json:"version"`
 	Settings *settings.AgentSettings `json:"settings"`
 	Tokens   []agent.Token           `json:"tokens"`
 }
 
 type CreateRequest struct {
-	Name     string `json:"name" binding:"required,max=48"`
-	Days     int    `json:"days" binding:"oneof=1 7 30 90"`
-	Ranked   bool   `json:"ranked"`
-	UseItems bool   `json:"use_items"`
+	Limits   agent.Limits `json:"limits"`
+	Name     string       `json:"name" binding:"required,max=48"`
+	Days     int          `json:"days" binding:"oneof=1 7 30 90"`
+	Ranked   bool         `json:"ranked"`
+	UseItems bool         `json:"use_items"`
 }
 
 type Created struct {
@@ -83,7 +91,7 @@ func List(c *gin.Context) {
 		reply.Fail(c, err, "[Agent] list")
 		return
 	}
-	reply.OK(c, Access{Settings: cfg, Tokens: tokens})
+	reply.OK(c, Access{Version: agentmcp.Version, Settings: cfg, Tokens: tokens})
 }
 
 // Create
@@ -106,7 +114,7 @@ func Create(c *gin.Context) {
 	if !captcha.Check(c, scene) {
 		return
 	}
-	t := agent.Token{UserID: auth.CurrentUser(c).ID, Device: match.DeviceOf(c), Name: req.Name, Ranked: req.Ranked, UseItems: req.UseItems, ExpiresAt: time.Now().AddDate(0, 0, req.Days)}
+	t := agent.Token{Limits: req.Limits, UserID: auth.CurrentUser(c).ID, Device: match.DeviceOf(c), Name: req.Name, Ranked: req.Ranked, UseItems: req.UseItems, ExpiresAt: time.Now().AddDate(0, 0, req.Days)}
 	raw, err := agent.Issue(db.DB(c.Request.Context()), &t)
 	if err != nil {
 		reply.Fail(c, err, "[Agent] create")
@@ -140,4 +148,25 @@ func Revoke(c *gin.Context) {
 		audit.Record(c, uid, audit.ScopeUser, actionRevoke, "agent_token", id, nil)
 	}
 	reply.OK(c, nil)
+}
+
+// DownloadSkill
+// @Tags agent
+// @Summary 下载随当前服务发布的 Blindcrate Skill
+// @Produce application/zip
+// @Success 200 {file} file
+// @Router /api/v1/agent-tokens/skill [get]
+func DownloadSkill(c *gin.Context) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	if err := z.AddFS(skills.Files); err != nil {
+		reply.Fail(c, err, "[Agent] package skill")
+		return
+	}
+	if err := z.Close(); err != nil {
+		reply.Fail(c, err, "[Agent] close skill")
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="blindcrate-skill.zip"`)
+	c.Data(http.StatusOK, "application/zip", buf.Bytes())
 }

@@ -1,0 +1,67 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package agent
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+)
+
+// 空列表不限制。设置每日预算后只允许消耗明确列出的货币。
+type Limits struct {
+	DisablePVE bool             `json:"disable_pve"`
+	DailyGames int64            `json:"daily_games"`
+	MaxCarry   int64            `json:"max_carry"`
+	DailySpend map[string]int64 `json:"daily_spend,omitempty"`
+	Venues     []string         `json:"venues,omitempty"`
+	Items      []uint64         `json:"items,omitempty"`
+	History    bool             `json:"history"`
+}
+
+func (l Limits) valid() bool {
+	if l.DailyGames < 0 || l.DailyGames > 10000 || l.MaxCarry < 0 || len(l.DailySpend) > 64 || len(l.Venues) > 256 || len(l.Items) > 256 || slices.Contains(l.Items, 0) {
+		return false
+	}
+	for _, v := range l.Venues {
+		if v == "" || len(v) > 32 || strings.TrimSpace(v) != v || strings.Contains(v, ":") {
+			return false
+		}
+	}
+	for k, v := range l.DailySpend {
+		if k == "" || len(k) > 32 || strings.TrimSpace(k) != k || v < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (t Token) AllowsVenue(cfg *settings.AgentSettings, code string) bool {
+	return AllowsVenue(cfg, code) && (len(t.Limits.Venues) == 0 || slices.Contains(t.Limits.Venues, code))
+}
+func (t Token) AllowsItem(id uint64) bool {
+	return t.UseItems && (len(t.Limits.Items) == 0 || slices.Contains(t.Limits.Items, id))
+}
