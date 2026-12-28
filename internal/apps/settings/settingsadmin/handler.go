@@ -31,6 +31,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -167,6 +168,11 @@ func recordSettingChange(c *gin.Context, operatorID uint64, action string, group
 		"key":     group.Key,
 		"changes": changes,
 	})
+	if group.Key == settings.KeyAgent {
+		if err := match.ClearDisabledQueues(c.Request.Context()); err != nil {
+			logger.ErrorF(c.Request.Context(), "[Agent] clear queues: %v", err)
+		}
+	}
 	logger.InfoF(c.Request.Context(), "[%s] %d changed %s", action, operatorID, group.Key)
 }
 

@@ -91,6 +91,9 @@ func Join(ctx context.Context, userID uint64, modeCode string, from Origin) (*Ma
 			return nil, err
 		}
 	}
+	if from.Agent != nil {
+		from.Agent.Mode = modeCode
+	}
 	origin, err := encodeOrigin(ctx, mode, userID, from, previousMatchID)
 	if err != nil {
 		return nil, err
@@ -129,6 +132,8 @@ func Join(ctx context.Context, userID uint64, modeCode string, from Origin) (*Ma
 		return nil, err
 	}
 	switch result[0].(int64) {
+	case 3:
+		return nil, fault.Conflict("匹配请求已结束，请使用新的 request_id")
 	case 2:
 		return nil, fault.Conflict(AlreadyQueued)
 	case 0:
@@ -240,6 +245,12 @@ func form(ctx context.Context, modeCode string) (bool, error) {
 			return true, err
 		}
 		for _, rejected := range result.Rejected {
+			for _, u := range queued {
+				if u.UserID == rejected.UserID {
+					rejectAgent(ctx, u, rejected.Reason)
+					break
+				}
+			}
 			if err := ws.SendToUser(ctx, rejected.UserID, MessageMatchmakingRejected, MatchmakingRejectedMessage{Mode: modeCode, Reason: rejected.Reason}); err != nil {
 				logger.ErrorF(ctx, "[Match] push matchmaking rejected to %d failed: %v", rejected.UserID, err)
 			}
@@ -282,6 +293,9 @@ func pushQueueCount(ctx context.Context, modeCode string) {
 
 // pushMatchmakingFailed 通知被移出队列的用户重新匹配
 func pushMatchmakingFailed(ctx context.Context, modeCode string, users []queuedUser) {
+	for _, u := range users {
+		rejectAgent(ctx, u, MatchmakingFailed)
+	}
 	userIDs := queuedUserIDs(users)
 	if err := ws.SendToUsers(ctx, userIDs, MessageMatchmakingFailed, MatchmakingFailedMessage{Mode: modeCode}); err != nil {
 		logger.ErrorF(ctx, "[Match] push matchmaking failed to %v failed: %v", userIDs, err)

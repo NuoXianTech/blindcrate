@@ -290,5 +290,10 @@ func afterChange(ctx context.Context, previous, m *Match, players []Player) {
 			logger.ErrorF(ctx, "[Match] enqueue phase timeout of match %d failed: %v", m.ID, err)
 		}
 	}
+	for _, p := range players {
+		if p.AgentTokenID != 0 {
+			db.Redis.Publish(ctx, AgentEvents(p.AgentTokenID), "changed")
+		}
+	}
 	pushUpdate(ctx, m, players)
 }
