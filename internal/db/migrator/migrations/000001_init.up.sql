@@ -20,17 +20,38 @@ CREATE TABLE IF NOT EXISTS users
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_username_lower ON users (LOWER(username));
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_email_lower ON users (LOWER(email)) WHERE email <> '';
 CREATE INDEX IF NOT EXISTS idx_users_banned_until ON users (banned_until);
-CREATE INDEX IF NOT EXISTS idx_users_last_login_at ON users (last_login_at);
-CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at);
 CREATE INDEX IF NOT EXISTS idx_users_avatar_url_rev ON users (REVERSE(avatar_url) COLLATE "C") WHERE avatar_url <> '';
 CREATE INDEX IF NOT EXISTS idx_users_username_lower_pattern ON users (LOWER(username) text_pattern_ops);
 CREATE INDEX IF NOT EXISTS idx_users_email_lower_pattern ON users (LOWER(email) text_pattern_ops) WHERE email <> '';
+
+-- 玩家签发的智能体访问令牌，明文仅在创建时返回
+CREATE TABLE IF NOT EXISTS agent_tokens
+(
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT      NOT NULL,
+    name         VARCHAR(48) NOT NULL,
+    token_hash   BYTEA       NOT NULL,
+    device       CHAR(32)    NOT NULL,
+    ranked       BOOLEAN     NOT NULL DEFAULT FALSE,
+    use_items    BOOLEAN     NOT NULL DEFAULT FALSE,
+    expires_at   TIMESTAMPTZ NOT NULL,
+    last_used_at TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_agent_tokens_hash ON agent_tokens (token_hash);
+CREATE INDEX IF NOT EXISTS idx_agent_tokens_user ON agent_tokens (user_id);
 
 -- 玩家自己的游戏设置, 未保存过的账号使用默认值; version 用于避免多设备覆盖
 CREATE TABLE IF NOT EXISTS player_game_settings
 (
     user_id              BIGINT PRIMARY KEY,
     keep_one_collectible BOOLEAN     NOT NULL DEFAULT FALSE,
+    audio_muted          BOOLEAN     NOT NULL DEFAULT FALSE,
+    master_volume        SMALLINT    NOT NULL DEFAULT 70 CHECK (master_volume BETWEEN 0 AND 100),
+    music_volume         SMALLINT    NOT NULL DEFAULT 40 CHECK (music_volume BETWEEN 0 AND 100),
+    sfx_volume           SMALLINT    NOT NULL DEFAULT 80 CHECK (sfx_volume BETWEEN 0 AND 100),
+    ui_volume            SMALLINT    NOT NULL DEFAULT 60 CHECK (ui_volume BETWEEN 0 AND 100),
+    pause_on_hidden      BOOLEAN     NOT NULL DEFAULT TRUE,
     version              BIGINT      NOT NULL DEFAULT 0,
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_player_game_settings_version CHECK (version >= 0)
@@ -144,6 +165,7 @@ CREATE TABLE IF NOT EXISTS qualities
     color           VARCHAR(7)  NOT NULL,               -- #rrggbb
     effect          VARCHAR(16) NOT NULL DEFAULT '',    -- 特效, 空表示纯色, rainbow 为流动渐变
     inspect_enabled BOOLEAN     NOT NULL DEFAULT FALSE, -- 开箱获得该品质藏品时是否自动播放检视动画
+    reveal_url      VARCHAR(512) NOT NULL DEFAULT '',   -- 揭晓音效
     scan_ms         INTEGER     NOT NULL DEFAULT 0,     -- 开箱时扫描这一品质藏品的时长, 毫秒
     sort_order      INTEGER     NOT NULL DEFAULT 0,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -290,6 +312,7 @@ CREATE INDEX IF NOT EXISTS idx_loot_pool_entries_pool_id ON loot_pool_entries (p
 CREATE TABLE IF NOT EXISTS matches
 (
     id            BIGSERIAL PRIMARY KEY,
+    public_id     UUID NOT NULL DEFAULT gen_random_uuid(), -- 玩家端对局编号, 使用 Base64URL 编码
     mode          VARCHAR(32) NOT NULL,            -- 玩法代码
     status        VARCHAR(16) NOT NULL,            -- playing、finished 或 cancelled
     phase         VARCHAR(32) NOT NULL DEFAULT '', -- 当前阶段, 结束后保留最后一个阶段
@@ -301,6 +324,8 @@ CREATE TABLE IF NOT EXISTS matches
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at   TIMESTAMPTZ
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_matches_public_id ON matches (public_id);
 
 -- 巡检到期仍未推进的对局、异常排位时间窗查询及活跃对局点查
 CREATE INDEX IF NOT EXISTS idx_matches_status_phase_ends_at ON matches (status, phase_ends_at);
@@ -314,12 +339,16 @@ CREATE TABLE IF NOT EXISTS match_players
     match_id   BIGINT      NOT NULL,
     seat       SMALLINT    NOT NULL,             -- 座位号, 从 1 开始
     user_id    BIGINT      NOT NULL DEFAULT 0,   -- 人机为 0
+    agent_token_id BIGINT NOT NULL DEFAULT 0,    -- 智能体密钥编号，撤销后仍标识座位来源
+    agent_request VARCHAR(64) NOT NULL DEFAULT '',
     bot_name   VARCHAR(32) NOT NULL DEFAULT '',  -- 人机的昵称, 真人为空
     rank       SMALLINT    NOT NULL DEFAULT 0,   -- 结束时的名次, 0 表示没有名次
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_match_players_bot CHECK ((user_id = 0) = (bot_name <> ''))
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_match_players_agent_request ON match_players (agent_token_id, agent_request) WHERE agent_token_id <> 0;
+CREATE INDEX IF NOT EXISTS idx_match_players_agent_daily ON match_players (user_id, created_at) WHERE agent_token_id <> 0;
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_match_players_match_id_seat ON match_players (match_id, seat);
 CREATE INDEX IF NOT EXISTS idx_match_players_user_id_match_id ON match_players (user_id, match_id DESC);
 
@@ -449,7 +478,6 @@ CREATE INDEX IF NOT EXISTS idx_venues_image_url_rev ON venues (REVERSE(image_url
 CREATE TABLE IF NOT EXISTS auction_matches
 (
     match_id   BIGINT PRIMARY KEY,
-    venue_id   BIGINT      NOT NULL,
     venue      JSONB       NOT NULL,            -- 开局时的地图配置快照
     lot_count  INTEGER     NOT NULL DEFAULT 1,  -- 拍品数, 开局时公开
     lot        INTEGER     NOT NULL DEFAULT 1,  -- 当前拍品的序号, 从 1 开始
@@ -503,7 +531,6 @@ CREATE TABLE IF NOT EXISTS auction_players
     bid          BIGINT      NOT NULL DEFAULT 0,     -- 当前拍品的出价, 每个拍品开拍时清零
     bid_at       TIMESTAMPTZ,                        -- 当前出价的提交时间
     profit       BIGINT      NOT NULL DEFAULT 0,     -- 仓库结算后的盈亏
-    rank         SMALLINT    NOT NULL DEFAULT 0,     -- 仓库的名次, 全部流拍时为 0
     rating_delta INTEGER     NOT NULL DEFAULT 0,     -- 本局段位分的变化, 只有排位且至少成交一个拍品时有
     rating       INTEGER     NOT NULL DEFAULT 0,     -- 结算后的段位分, 同上
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -525,16 +552,14 @@ CREATE TABLE IF NOT EXISTS auction_carry_preferences
 -- 暗拍每轮的出价, 每人每轮一条, 0 表示不加价; 轮次在整个仓库内连续编号
 CREATE TABLE IF NOT EXISTS auction_bids
 (
-    id         BIGSERIAL PRIMARY KEY,
     match_id   BIGINT      NOT NULL,
     lot_no     INTEGER     NOT NULL DEFAULT 1,
     round      INTEGER     NOT NULL,
     seat       SMALLINT    NOT NULL,
     amount     BIGINT      NOT NULL DEFAULT 0,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (match_id, round, seat)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_auction_bids_match_id_round_seat ON auction_bids (match_id, round, seat);
 
 -- 暗拍货仓里的藏品, 开局时快照名称、回收价和扫描时长
 CREATE TABLE IF NOT EXISTS auction_depot_items
@@ -580,7 +605,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_auction_uses_match_id_seat_item_id_round 
 -- 暗拍中主持人每轮开始时公开的关于当前拍品的提示, 只追加; 是否说错在仓库结束后公开
 CREATE TABLE IF NOT EXISTS auction_hints
 (
-    id         BIGSERIAL PRIMARY KEY,
     match_id   BIGINT      NOT NULL,
     lot_no     INTEGER     NOT NULL DEFAULT 1,
     round      INTEGER     NOT NULL,
@@ -591,10 +615,9 @@ CREATE TABLE IF NOT EXISTS auction_hints
     y          SMALLINT    NOT NULL DEFAULT 0,
     above      BOOLEAN     NOT NULL DEFAULT FALSE, -- 货仓价值是否高于期望
     truthful   BOOLEAN     NOT NULL,              -- 提示是否属实
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (match_id, round)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_auction_hints_match_id_round ON auction_hints (match_id, round);
 
 -- 暗拍热度的每次变动, 只追加
 CREATE TABLE IF NOT EXISTS auction_hype_events
@@ -715,9 +738,6 @@ CREATE TABLE IF NOT EXISTS imports
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_imports_user_id ON imports (user_id);
-CREATE INDEX IF NOT EXISTS idx_imports_created_at ON imports (created_at);
-
 -- 游戏邮件, 每个收件人一行; 玩家删除和超出保留封数时为软删除, 来源单号仍然占用
 CREATE TABLE IF NOT EXISTS mails
 (
@@ -751,6 +771,8 @@ CREATE TABLE IF NOT EXISTS mail_broadcasts
     content           VARCHAR(2000) NOT NULL DEFAULT '',
     attachments       JSONB         NOT NULL DEFAULT '{}', -- 附件 reward.Bundle
     requirements      JSONB         NOT NULL DEFAULT '[]', -- 收件条件, 需要全部满足
+    archived_expanded BIGINT        NOT NULL DEFAULT 0, -- 已清理的投递记录数
+    archived_claimed  BIGINT        NOT NULL DEFAULT 0, -- 已清理的领取记录数
     registered_before TIMESTAMPTZ,                        -- 只发给这个时间之前注册的用户, 为空时不限
     expires_at        TIMESTAMPTZ   NOT NULL,             -- 展开的邮件同时过期
     idempotency_key   VARCHAR(64)   NOT NULL,             -- 幂等键, 重复提交只发送一次

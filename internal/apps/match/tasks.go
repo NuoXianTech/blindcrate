@@ -194,6 +194,13 @@ func HandleSweep(ctx context.Context, _ *asynq.Task) error {
 			errs = append(errs, fmt.Errorf("enqueue phase timeout of match %d failed: %w", overdue[i].ID, err))
 		}
 	}
+	expired, err := expireAgentQueues.Run(ctx, db.Redis, []string{agentQueuesKey, queueUsersKey, queueOriginsKey, queueModesKey}, time.Now().UnixMilli(), queueKeyPrefix).StringSlice()
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for _, code := range expired {
+		pushQueueCount(ctx, code)
+	}
 	codes, err := queuedModeCodes(ctx)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("scan queues failed: %w", err))

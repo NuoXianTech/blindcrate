@@ -1,0 +1,101 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package auth
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
+	"github.com/NuoXianTech/blindcrate/internal/logger"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
+	"github.com/gin-contrib/sessions"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// LoginRequired 登录校验中间件, 通过短 TTL 进程内缓存(变更时跨实例主动失效)加载用户, 已停用或封禁中的用户直接拒绝
+func LoginRequired() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// init trace
+		ctx, span := tracing.Start(c.Request.Context(), "LoginRequired")
+		defer span.End()
+
+		// load user
+		userId := GetUserIDFromContext(c)
+		if userId <= 0 {
+			reply.Abort(c, http.StatusUnauthorized, fault.Unauthorized)
+			return
+		}
+
+		// load user from cache/db to make sure is active
+		user, err := loadUserByID(ctx, userId)
+		if err != nil {
+			// 用户已不存在: 清掉失效的 session, 按未登录处理
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				dropSession(c)
+				reply.Abort(c, http.StatusUnauthorized, fault.Unauthorized)
+				return
+			}
+			logger.ErrorF(ctx, "[LoginRequired] query user %d failed: %v", userId, err)
+			reply.Abort(c, http.StatusInternalServerError, fault.InternalError)
+			return
+		}
+
+		// session 不是登录这个账号时建立的(数据库重建后 ID 被新账号用到): 不能进入别人的账号, 按未登录处理
+		if !sessionMatchesUser(sessions.Default(c), user) {
+			logger.WarnF(ctx, "[LoginRequired] session of user %d does not belong to this account, dropped", userId)
+			dropSession(c)
+			reply.Abort(c, http.StatusUnauthorized, fault.Unauthorized)
+			return
+		}
+
+		if err := user.CheckDisabled(); err != nil {
+			reply.Abort(c, http.StatusForbidden, BannedAccount)
+			return
+		}
+		if err := user.CheckBan(); err != nil {
+			reply.Abort(c, http.StatusForbidden, BannedAccount)
+			return
+		}
+
+		// log
+		LogForAudit(ctx, user, c)
+
+		// set user info
+		SetUserToContext(c, user)
+
+		// next
+		c.Next()
+	}
+}
+
+// dropSession 清空当前请求的 session, 之后按未登录处理
+func dropSession(c *gin.Context) {
+	session := sessions.Default(c)
+	session.Clear()
+	_ = session.Save()
+}

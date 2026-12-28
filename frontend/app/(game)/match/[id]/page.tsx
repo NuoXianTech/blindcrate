@@ -1,6 +1,8 @@
 import type {Metadata} from 'next';
+import {notFound} from 'next/navigation';
 import {Suspense} from 'react';
-import {AuctionMain} from '@/components/common/auction';
+import {isMatchId} from '@/lib/match-id';
+import {AuctionMain} from '@/features/auction';
 
 export const metadata: Metadata = {title: '对局'};
 
@@ -16,5 +18,6 @@ export default function MatchPage({params}: PageProps<'/match/[id]'>) {
 
 async function MatchTable({params}: Pick<PageProps<'/match/[id]'>, 'params'>) {
   const {id} = await params;
-  return <AuctionMain matchId={Number(id)} />;
+  if (!isMatchId(id)) notFound();
+  return <AuctionMain key={id} matchId={id} />;
 }

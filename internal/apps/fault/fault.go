@@ -24,7 +24,7 @@
 
 // Package fault 可以直接展示给用户的错误: 创建时写明属于哪一类, 接口层按类别换成状态码, 见 reply.Fail
 //
-//   - 创建: 用 Invalid、NotFound、Conflict 等函数代替 errors.New, 提示写在各模块的 err.go 中
+//   - 创建: 用 Invalid、NotFound、Conflict 等函数代替 errors.New, 提示写在各模块的 errors.go 中
 //   - 自定义类型: 带有其他字段的错误类型实现 Kind 方法即可, 如各模块的 InvalidError
 //   - 判断: KindOf 沿着 Unwrap 查找, 没有写明类别的错误都是内部错误, 不能展示
 //

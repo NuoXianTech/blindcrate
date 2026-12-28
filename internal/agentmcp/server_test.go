@@ -1,0 +1,151 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package agentmcp
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/gin-gonic/gin"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestNoItemsByDefault(t *testing.T) {
+	c := caller{token: &agent.Token{Ranked: true}}
+	if _, err := listItems(t.Context(), c, ticket{}); err == nil || err.Error() != "密钥未授权使用道具" {
+		t.Fatal(err)
+	}
+	if _, err := useItem(t.Context(), c, itemInput{}); err == nil || err.Error() != "密钥未授权使用道具" {
+		t.Fatal(err)
+	}
+}
+
+func TestForwarded(t *testing.T) {
+	for _, tc := range []struct {
+		peer, client string
+		want         bool
+	}{
+		{"127.0.0.1:9000", "", false}, {"127.0.0.1:9000", "192.0.2.1", true}, {"192.0.2.2:9000", "192.0.2.1", false}, {"127.0.0.1:9000", "127.0.0.1", false},
+	} {
+		c, r := gin.CreateTestContext(httptest.NewRecorder())
+		if err := r.SetTrustedProxies([]string{"127.0.0.1"}); err != nil {
+			t.Fatal(err)
+		}
+		c.Request = httptest.NewRequest("POST", "https://game.example/mcp", nil)
+		c.Request.RemoteAddr = tc.peer
+		c.Request.Header.Set("X-Forwarded-For", tc.client)
+		if forwarded(c) != tc.want {
+			t.Fatal(tc)
+		}
+	}
+}
+
+func TestMCPTools(t *testing.T) {
+	s := newServer()
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	call := func(body string) string {
+		r := httptest.NewRequest("POST", "https://game.example/mcp", strings.NewReader(body))
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("MCP-Protocol-Version", "2025-11-25")
+		w := httptest.NewRecorder()
+		user := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true}}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, user)))
+		if w.Code != 200 {
+			t.Fatalf("%d: %s", w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	resource := call(`{"id":3,"jsonrpc":"2.0","method":"resources/read","params":{"uri":"blindcrate://skills/blindcrate/SKILL.md"}}`)
+	if !strings.Contains(resource, "name: blindcrate") {
+		t.Fatal(resource)
+	}
+	var list struct {
+		Result mcp.ListToolsResult `json:"result"`
+	}
+	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 11 {
+		t.Fatal(err, raw)
+	}
+	for _, tool := range list.Result.Tools {
+		schema, _ := json.Marshal(tool.InputSchema)
+		if tool.OutputSchema == nil || tool.Name != "get_player" && tool.Name != "get_current_match" && tool.Name != "list_venues" && tool.Name != "get_venue" && !strings.Contains(string(schema), "request_id") {
+			t.Fatalf("%s: %s", tool.Name, schema)
+		}
+	}
+	reply := call(`{"id":2,"jsonrpc":"2.0","method":"tools/call","params":{"name":"start_match","arguments":{"request_id":"abc","venue":"dock","mode":"ranked"}}}`)
+	if !strings.Contains(reply, "未授权") {
+		t.Fatal(reply)
+	}
+}
+
+func TestOrigin(t *testing.T) {
+	r := httptest.NewRequest("POST", "https://game.example/mcp", nil)
+	if !validOrigin(r) {
+		t.Fatal("native client")
+	}
+	r.Header.Set("Origin", "https://other.example")
+	if validOrigin(r) {
+		t.Fatal("foreign origin")
+	}
+	r.Header.Set("Origin", "https://game.example")
+	if !validOrigin(r) {
+		t.Fatal("same origin")
+	}
+	r.Header.Add("Origin", "null")
+	if validOrigin(r) {
+		t.Fatal("ambiguous origin")
+	}
+}
+
+func TestModeFilter(t *testing.T) {
+	c := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: "dock, yard"}}
+	row := info(c, venue.VenueView{Code: "yard", PveEnabled: true, RankedEnabled: true})
+	if strings.Join(row.Modes, ",") != "pve" || c.allowed("pve:other") || c.allowed("ranked:dock") {
+		t.Fatal(row)
+	}
+}
+
+func TestObserve(t *testing.T) {
+	now := time.Now()
+	end := now.Add(time.Second)
+	v := &auction.AuctionView{PublicView: auction.PublicView{Round: 5, LotRound: 1, Lot: 2, PhaseEndsAt: &end, Lots: []auction.LotView{{StartPrice: 100}, {StartPrice: 500}}}, Self: auction.SelfView{CanBid: true, Remaining: 1200, Bid: 700}}
+	g := observe(ticket{"a"}, v, now)
+	if g.Round != 5 || g.Actions.MinBid != 700 || g.Actions.MaxBid != 1200 || !g.Actions.CanHold || g.RemainingMS != 1000 {
+		t.Fatal(g)
+	}
+	if observe(ticket{"a"}, v, end).Actions.CanBid {
+		t.Fatal("expired")
+	}
+}

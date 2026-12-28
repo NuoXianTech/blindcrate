@@ -29,7 +29,9 @@ import (
 	"log"
 
 	"github.com/NuoXianTech/blindcrate/docs"
+	"github.com/NuoXianTech/blindcrate/internal/agentmcp"
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent/agentapi"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction/auctionadmin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit/auditadmin"
@@ -80,9 +82,9 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
-	"github.com/NuoXianTech/blindcrate/internal/otel_trace"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
 	"github.com/NuoXianTech/blindcrate/internal/storage"
+	"github.com/NuoXianTech/blindcrate/internal/tracing"
 	"github.com/NuoXianTech/blindcrate/internal/version"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
 	"github.com/gin-contrib/sessions"
@@ -94,7 +96,7 @@ import (
 
 func Serve() {
 	defer logger.Sync()
-	defer otel_trace.Shutdown(context.Background())
+	defer tracing.Shutdown(context.Background())
 
 	// 运行模式
 	if config.Config.App.Env == "production" {
@@ -155,6 +157,7 @@ func Serve() {
 
 		// API V1, 按是否需要登录、是否需要管理员分为三段
 		apiV1Router := apiGroup.Group("/v1")
+		apiV1Router.POST("/mcp", ratelimit.ByIP("mcp", ratelimit.PerMinute(300)), agentmcp.Handler())
 		publicRoutes(apiV1Router)
 		userRoutes(apiV1Router.Group("", auth.LoginRequired()))
 		adminRoutes(apiV1Router.Group("/admin", auth.LoginRequired(), admin.LoginAdminRequired()))
@@ -197,6 +200,9 @@ func publicRoutes(r *gin.RouterGroup) {
 func userRoutes(r *gin.RouterGroup) {
 	r.GET("/settings/captcha/:scene", captcha.GetStatus)
 	r.GET("/player-settings", playersettings.GetSettings)
+	r.GET("/agent-tokens", agentapi.List)
+	r.POST("/agent-tokens", ratelimit.ByUser("agent:create", ratelimit.PerHour(20)), agentapi.Create)
+	r.DELETE("/agent-tokens/:id", agentapi.Revoke)
 	r.PATCH("/player-settings", ratelimit.ByUser("player_settings:update", ratelimit.PerMinute(60)), playersettings.UpdateSettings)
 	// Auth
 	r.GET("/auth/user-info", auth.UserInfo)
@@ -491,7 +497,6 @@ func adminRoutes(r *gin.RouterGroup) {
 	}
 	mailBroadcastAdminRouter := r.Group("/mail-broadcasts")
 	{
-		mailBroadcastAdminRouter.GET("", mailboxadmin.ListMailBroadcasts)
 		mailBroadcastAdminRouter.POST("", mailboxadmin.CreateMailBroadcast)
 		mailBroadcastAdminRouter.POST("/:id/revoke", mailboxadmin.RevokeMailBroadcast)
 	}

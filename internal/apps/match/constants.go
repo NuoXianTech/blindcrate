@@ -31,7 +31,7 @@
 //   - 人机的昵称从 bot 模块的昵称库中随机选取; 人机怎么行动由玩法决定, 一般在 Start 中用 bot.Assign 选出风格, 每轮用 bot.Decide 决策
 //   - 防串通: 同一 IP(可以在排位设置中关闭)、同一设备的账号不排进同一局; 最近几局一起打过的人优先不排到一起, 等满 BotFillAfter 后放宽
 //   - 对局由匹配创建, 先为每个真人调用 Mode.Admit 检查门槛和扣入场费, 再调用 Mode.Start 进入第一个阶段; 阶段到期时 worker 调用 Mode.OnTimeout
-//   - 玩家操作(如出价)在玩法自己的 ws 处理函数中通过 Advance 写入, 需要提前结束阶段时返回下一个阶段
+//   - 玩家操作(如出价)在玩法自己的 ws 处理函数中通过 AdvanceForPlayer 写入, 需要提前结束阶段时返回下一个阶段
 //   - 玩法自己的数据(出价、手牌等)放在玩法自己的表中, 按 match_id 关联; 入场费和奖励在钩子中调用 reward.Apply
 //
 // 阶段切换后推送 MessageUpdated 给对局中的真人玩家; 玩家看到的对局不区分真人和人机。
@@ -53,7 +53,7 @@ const TypeNoActiveMatch = "no_active_match"
 
 // 取消对局通知邮件
 const (
-	// SourceMatchCancel 邮件来源: 管理员取消对局通知, 来源单号为对局 ID
+	// SourceMatchCancel 邮件来源: 管理员取消对局通知, 来源单号为对局公开编号
 	SourceMatchCancel = "match_cancel"
 	// cancelMailTitle 取消对局通知邮件的标题
 	cancelMailTitle = "对局已取消"

@@ -63,7 +63,7 @@ func init() {
 		Renamed: venueRenamed,
 		Find:    pack.FindByCode[venue.Venue](func(req *VenueRequest) string { return req.Code }, true),
 		Deleted: func(v *venue.Venue) bool { return v.DeletedAt.Valid },
-		Image:   func(req *VenueRequest) (string, *string) { return venue.ImagePurpose, &req.ImageURL },
+		Asset:   func(req *VenueRequest) (string, *string) { return venue.ImagePurpose, &req.ImageURL },
 		Lock:    func(tx *gorm.DB, current *venue.Venue) error { return LockVenue(tx, current, current.ID) },
 		Save: pack.SaveApplied(func(tx *gorm.DB, target *venue.Venue, req *VenueRequest) error {
 			ApplyVenue(target, req)

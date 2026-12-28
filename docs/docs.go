@@ -2922,82 +2922,6 @@ const docTemplate = `{
             }
         },
         "/api/v1/admin/mail-broadcasts": {
-            "get": {
-                "description": "从新到旧, 带上已放进信箱和已领取附件的人数",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "admin"
-                ],
-                "summary": "获取全服邮件列表",
-                "parameters": [
-                    {
-                        "minimum": 1,
-                        "type": "integer",
-                        "name": "current",
-                        "in": "query"
-                    },
-                    {
-                        "maxLength": 64,
-                        "type": "string",
-                        "description": "按标题搜索, 不区分大小写",
-                        "name": "keyword",
-                        "in": "query"
-                    },
-                    {
-                        "maximum": 100,
-                        "minimum": 1,
-                        "type": "integer",
-                        "name": "size",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/reply.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/mailboxadmin.ListBroadcastsResponseData"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    }
-                }
-            },
             "post": {
                 "description": "只写一条记录, 玩家打开信箱时放进信箱; 发送后不能修改, 只能撤回。幂等键相同的重复提交返回已有的全服邮件, 内容与已发送的不同时返回 409",
                 "consumes": [
@@ -3152,7 +3076,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/mails": {
             "get": {
-                "description": "从新到旧, 包括已删除的邮件, 带上收件人的用户名",
+                "description": "按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。",
                 "produces": [
                     "application/json"
                 ],
@@ -3369,6 +3293,12 @@ const docTemplate = `{
                 "summary": "获取对局列表",
                 "parameters": [
                     {
+                        "type": "boolean",
+                        "description": "仅智能体参与的对局",
+                        "name": "agent_only",
+                        "in": "query"
+                    },
+                    {
                         "minimum": 1,
                         "type": "integer",
                         "name": "current",
@@ -3385,6 +3315,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "玩法代码冒号前的部分, 如 pve",
                         "name": "prefix",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "精确查找玩家看到的 22 位对局编号",
+                        "name": "public_id",
                         "in": "query"
                     },
                     {
@@ -3907,7 +3843,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/packs/export": {
             "post": {
-                "description": "zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下引用到的本站图片;\n已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段",
+                "description": "zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下的图片和 audio/ 下的品质音效;\n已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段",
                 "consumes": [
                     "application/json"
                 ],
@@ -8104,6 +8040,105 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/agent-tokens": {
+            "get": {
+                "tags": [
+                    "agent"
+                ],
+                "summary": "查看智能体接入设置和自己的有效密钥",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/agentapi.Access"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "创建智能体密钥，明文只返回一次",
+                "parameters": [
+                    {
+                        "description": "密钥",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/agentapi.CreateRequest"
+                        }
+                    },
+                    {
+                        "type": "string",
+                        "description": "匹配或排位验证",
+                        "name": "X-Captcha-Token",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/agentapi.Created"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/agent-tokens/{id}": {
+            "delete": {
+                "tags": [
+                    "agent"
+                ],
+                "summary": "撤销自己的智能体密钥",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "密钥编号",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/auctions/carry": {
             "get": {
                 "description": "没选过的地图不在列表中, 准入时按地图的带入资金上限; 地图之后调低了上限时按新的上限截断",
@@ -8228,8 +8263,8 @@ const docTemplate = `{
                 "summary": "获取当前用户参与的一局暗拍",
                 "parameters": [
                     {
-                        "type": "integer",
-                        "description": "match id",
+                        "type": "string",
+                        "description": "对局编号 (22 位 Base64URL)",
                         "name": "match_id",
                         "in": "path",
                         "required": true
@@ -8299,8 +8334,8 @@ const docTemplate = `{
                 "summary": "获取背包中这局可以用的道具",
                 "parameters": [
                     {
-                        "type": "integer",
-                        "description": "match id",
+                        "type": "string",
+                        "description": "对局编号 (22 位 Base64URL)",
                         "name": "match_id",
                         "in": "path",
                         "required": true
@@ -10557,8 +10592,8 @@ const docTemplate = `{
                 "summary": "获取当前用户参与过的一局对局",
                 "parameters": [
                     {
-                        "type": "integer",
-                        "description": "match id",
+                        "type": "string",
+                        "description": "对局编号 (22 位 Base64URL)",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -10665,7 +10700,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "凑够一局时立即开局, 此时返回的 match_id 不为 0, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时, 排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局, 最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送 match:matchmaking_rejected",
+                "description": "凑够一局时立即开局, 此时返回的 match_id 不为 null, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时, 排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局, 最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送 match:matchmaking_rejected",
                 "consumes": [
                     "application/json"
                 ],
@@ -11033,7 +11068,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置",
+                "description": "仅提交需要修改的字段, 音量为 0 到 100 的整数。修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置",
                 "consumes": [
                     "application/json"
                 ],
@@ -11783,7 +11818,7 @@ const docTemplate = `{
         },
         "/api/v1/uploads": {
             "post": {
-                "description": "multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片(管理员);\n按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload",
+                "description": "multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片、reveal 品质音效(管理员);\n音效支持 5 秒以内的 16 位 PCM WAV, 上限 1 MiB; 图片按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -11793,14 +11828,15 @@ const docTemplate = `{
                 "tags": [
                     "upload"
                 ],
-                "summary": "上传图片",
+                "summary": "上传图片或品质音效",
                 "parameters": [
                     {
                         "enum": [
                             "avatar",
                             "item",
                             "venue",
-                            "shop"
+                            "shop",
+                            "reveal"
                         ],
                         "type": "string",
                         "description": "用途",
@@ -11810,7 +11846,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "file",
-                        "description": "图片",
+                        "description": "图片或音效",
                         "name": "file",
                         "in": "formData",
                         "required": true
@@ -12217,6 +12253,84 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "agent.Token": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_used_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "use_items": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "agentapi.Access": {
+            "type": "object",
+            "properties": {
+                "settings": {
+                    "$ref": "#/definitions/settings.AgentSettings"
+                },
+                "tokens": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/agent.Token"
+                    }
+                }
+            }
+        },
+        "agentapi.CreateRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "enum": [
+                        1,
+                        7,
+                        30,
+                        90
+                    ]
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 48
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "use_items": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "agentapi.Created": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "token": {
+                    "$ref": "#/definitions/agent.Token"
+                }
+            }
+        },
         "auction.AdminView": {
             "type": "object",
             "properties": {
@@ -12333,7 +12447,8 @@ const docTemplate = `{
                     }
                 },
                 "match_id": {
-                    "type": "integer"
+                    "description": "22 位 Base64URL 对局编号",
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"
@@ -13305,6 +13420,10 @@ const docTemplate = `{
                 },
                 "rescan_rate": {
                     "description": "再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率扫出轮廓",
+                    "type": "integer"
+                },
+                "round_seconds": {
+                    "description": "每轮出价时长，秒",
                     "type": "integer"
                 },
                 "rounds": {
@@ -15097,6 +15216,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string"
+                },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒",
                     "type": "integer"
@@ -15147,6 +15270,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 32
+                },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string",
+                    "maxLength": 512
                 },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久",
@@ -15395,6 +15523,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string"
+                },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒",
                     "type": "integer"
@@ -15432,6 +15564,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 32
+                },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string",
+                    "maxLength": 512
                 },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久",
@@ -16143,67 +16280,6 @@ const docTemplate = `{
                 }
             }
         },
-        "mailboxadmin.BroadcastItem": {
-            "type": "object",
-            "properties": {
-                "attachments": {
-                    "$ref": "#/definitions/reward.Bundle"
-                },
-                "claimed": {
-                    "description": "已领取附件的人数",
-                    "type": "integer"
-                },
-                "content": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "created_by": {
-                    "type": "integer"
-                },
-                "created_username": {
-                    "type": "string"
-                },
-                "expanded": {
-                    "description": "已放进信箱的人数, 包括之后删除的",
-                    "type": "integer"
-                },
-                "expires_at": {
-                    "description": "展开的邮件同时过期",
-                    "type": "string"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "registered_before": {
-                    "description": "只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到",
-                    "type": "string"
-                },
-                "requirements": {
-                    "description": "收件条件, 需要全部满足, 展开时检查",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
-                },
-                "revoked_at": {
-                    "type": "string"
-                },
-                "revoked_by": {
-                    "type": "integer"
-                },
-                "revoked_username": {
-                    "type": "string"
-                },
-                "sender": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                }
-            }
-        },
         "mailboxadmin.BroadcastRequest": {
             "type": "object",
             "required": [
@@ -16251,17 +16327,38 @@ const docTemplate = `{
                 }
             }
         },
-        "mailboxadmin.ListBroadcastsResponseData": {
+        "mailboxadmin.BroadcastSummary": {
             "type": "object",
             "properties": {
-                "broadcasts": {
+                "claimed": {
+                    "type": "integer"
+                },
+                "created_by": {
+                    "type": "integer"
+                },
+                "created_username": {
+                    "type": "string"
+                },
+                "expanded": {
+                    "type": "integer"
+                },
+                "registered_before": {
+                    "type": "string"
+                },
+                "requirements": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/mailboxadmin.BroadcastItem"
+                        "$ref": "#/definitions/condition.Condition"
                     }
                 },
-                "total": {
+                "revoked_at": {
+                    "type": "string"
+                },
+                "revoked_by": {
                     "type": "integer"
+                },
+                "revoked_username": {
+                    "type": "string"
                 }
             }
         },
@@ -16295,6 +16392,14 @@ const docTemplate = `{
             "properties": {
                 "attachments": {
                     "$ref": "#/definitions/reward.Bundle"
+                },
+                "broadcast": {
+                    "description": "只在全服发送记录中返回",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/mailboxadmin.BroadcastSummary"
+                        }
+                    ]
                 },
                 "claimed_at": {
                     "description": "领取附件的时间, 没有附件时始终为空",
@@ -16459,6 +16564,10 @@ const docTemplate = `{
                     "description": "当前阶段的截止时间, 不限时或已结束时为空",
                     "type": "string"
                 },
+                "public_id": {
+                    "description": "玩家看到的 22 位对局编号",
+                    "type": "string"
+                },
                 "released_at": {
                     "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
@@ -16511,6 +16620,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/match.PlayerDetail"
                     }
                 },
+                "public_id": {
+                    "description": "玩家看到的 22 位对局编号",
+                    "type": "string"
+                },
                 "released_at": {
                     "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
@@ -16542,7 +16655,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
-                    "type": "integer"
+                    "description": "22 位 Base64URL 对局编号",
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"
@@ -16585,8 +16699,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "match_id": {
-                    "description": "正在进行中的对局, 没有时为 0",
-                    "type": "integer"
+                    "description": "正在进行中的对局编号, 没有时为 null",
+                    "type": "string",
+                    "x-nullable": true
                 },
                 "queue": {
                     "description": "正在排队的玩法, 没有排队时为空",
@@ -16613,6 +16728,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "is_agent": {
+                    "type": "boolean"
                 },
                 "is_bot": {
                     "type": "boolean"
@@ -16643,6 +16761,9 @@ const docTemplate = `{
             "properties": {
                 "avatar_url": {
                     "type": "string"
+                },
+                "is_agent": {
+                    "type": "boolean"
                 },
                 "is_self": {
                     "description": "是否为当前用户",
@@ -17260,8 +17381,26 @@ const docTemplate = `{
         "playersettings.Settings": {
             "type": "object",
             "properties": {
+                "audio_muted": {
+                    "type": "boolean"
+                },
                 "keep_one_collectible": {
                     "type": "boolean"
+                },
+                "master_volume": {
+                    "type": "integer"
+                },
+                "music_volume": {
+                    "type": "integer"
+                },
+                "pause_on_hidden": {
+                    "type": "boolean"
+                },
+                "sfx_volume": {
+                    "type": "integer"
+                },
+                "ui_volume": {
+                    "type": "integer"
                 },
                 "updated_at": {
                     "type": "string"
@@ -17274,12 +17413,37 @@ const docTemplate = `{
         "playersettings.UpdateRequest": {
             "type": "object",
             "required": [
-                "keep_one_collectible",
                 "version"
             ],
             "properties": {
+                "audio_muted": {
+                    "type": "boolean"
+                },
                 "keep_one_collectible": {
                     "type": "boolean"
+                },
+                "master_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "music_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "pause_on_hidden": {
+                    "type": "boolean"
+                },
+                "sfx_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "ui_volume": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
                 },
                 "version": {
                     "type": "integer",
@@ -18061,6 +18225,34 @@ const docTemplate = `{
                 "starts_at": {
                     "description": "RFC3339, 包含; 赛季开始后不能修改",
                     "type": "string"
+                }
+            }
+        },
+        "settings.AgentSettings": {
+            "type": "object",
+            "properties": {
+                "daily_limit": {
+                    "type": "integer",
+                    "maximum": 10000,
+                    "minimum": 1
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "pve": {
+                    "type": "boolean"
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "round_seconds": {
+                    "type": "integer",
+                    "maximum": 120,
+                    "minimum": 5
+                },
+                "venues": {
+                    "type": "string",
+                    "maxLength": 2048
                 }
             }
         },

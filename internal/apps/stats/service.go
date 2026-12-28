@@ -331,49 +331,14 @@ type Values map[string]int64
 //
 // 应在结算对局的事务中调用, 与结算一起提交或回滚; 重复的范围只累加一次, 增量为 0 的指标不写入。
 func Add(tx *gorm.DB, userID uint64, scopes []string, at time.Time, values Values) error {
-	if userID == 0 || len(scopes) == 0 {
-		return errors.New("stats: user_id and scopes are required")
-	}
-	keys := make([]string, 0, len(values))
-	for _, key := range slices.Sorted(maps.Keys(values)) {
-		if len(key) > maxMetricLength || !metricPattern.MatchString(key) {
-			return errors.New("stats: invalid metric " + key)
-		}
-		if values[key] != 0 {
-			keys = append(keys, key)
-		}
-	}
-	if len(keys) == 0 {
-		return nil
-	}
+	return AddBatch(tx, map[uint64]Values{userID: values}, scopes, at)
+}
 
-	written := []string{PeriodDay(at), PeriodWeek(at), PeriodTotal}
-	for _, p := range extraPeriods {
-		period, err := p.key(tx, at)
-		if err != nil {
-			return err
-		}
-		if len(period) > maxPeriodLength {
-			return errors.New("stats: invalid period " + period)
-		}
-		if period != "" {
-			written = append(written, period)
-		}
-	}
-
-	// 按主键顺序写入, 同一用户的并发累加按相同顺序加锁, 不会互相死锁
-	scopes = slices.Compact(slices.Sorted(slices.Values(scopes)))
-	written = slices.Compact(slices.Sorted(slices.Values(written)))
-	rows := make([]Stat, 0, len(scopes)*len(written)*len(keys))
-	for _, scope := range scopes {
-		if scope == "" || len(scope) > maxScopeLength {
-			return errors.New("stats: invalid scope " + scope)
-		}
-		for _, period := range written {
-			for _, key := range keys {
-				rows = append(rows, Stat{UserID: userID, Scope: scope, Period: period, Metric: key, Value: values[key]})
-			}
-		}
+// AddBatch 将同一局的真人统计合并写入, 只解析一次赛季等额外周期。
+func AddBatch(tx *gorm.DB, byUser map[uint64]Values, scopes []string, at time.Time) error {
+	rows, err := statRows(tx, byUser, scopes, at)
+	if err != nil || len(rows) == 0 {
+		return err
 	}
 	return tx.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "user_id"}, {Name: "scope"}, {Name: "period"}, {Name: "metric"}},
@@ -382,6 +347,73 @@ func Add(tx *gorm.DB, userID uint64, scopes []string, at time.Time, values Value
 			"updated_at": gorm.Expr("NOW()"),
 		}),
 	}).Create(&rows).Error
+}
+
+func statRows(tx *gorm.DB, byUser map[uint64]Values, scopes []string, at time.Time) ([]Stat, error) {
+	if len(byUser) == 0 {
+		return nil, nil
+	}
+	if _, invalid := byUser[0]; invalid || len(scopes) == 0 {
+		return nil, errors.New("stats: user_id and scopes are required")
+	}
+	scopes = slices.Compact(slices.Sorted(slices.Values(scopes)))
+	for _, scope := range scopes {
+		if scope == "" || len(scope) > maxScopeLength {
+			return nil, errors.New("stats: invalid scope " + scope)
+		}
+	}
+
+	// 以 (user_id, scope, period, metric) 的顺序加锁, 同一批内不重复写同一个主键。
+	var rows []Stat
+	var periods []string
+	for _, userID := range slices.Sorted(maps.Keys(byUser)) {
+		values := byUser[userID]
+		keys := slices.Sorted(maps.Keys(values))
+		for _, key := range keys {
+			if len(key) > maxMetricLength || !metricPattern.MatchString(key) {
+				return nil, errors.New("stats: invalid metric " + key)
+			}
+		}
+		keys = slices.DeleteFunc(keys, func(key string) bool { return values[key] == 0 })
+		if len(keys) == 0 {
+			continue
+		}
+		if periods == nil {
+			var err error
+			periods, err = writePeriods(tx, at)
+			if err != nil {
+				return nil, err
+			}
+			rows = make([]Stat, 0, len(byUser)*len(scopes)*len(periods)*len(keys))
+		}
+		for _, scope := range scopes {
+			for _, period := range periods {
+				for _, key := range keys {
+					rows = append(rows, Stat{UserID: userID, Scope: scope, Period: period, Metric: key, Value: values[key]})
+				}
+			}
+		}
+	}
+	return rows, nil
+}
+
+func writePeriods(tx *gorm.DB, at time.Time) ([]string, error) {
+	written := []string{PeriodDay(at), PeriodWeek(at), PeriodTotal}
+	for _, p := range extraPeriods {
+		period, err := p.key(tx, at)
+		if err != nil {
+			return nil, err
+		}
+		if len(period) > maxPeriodLength {
+			return nil, errors.New("stats: invalid period " + period)
+		}
+		if period != "" {
+			written = append(written, period)
+		}
+	}
+
+	slices.Sort(written)
+	return slices.Compact(written), nil
 }
 
 // StatKey 定位一条用户统计记录的三元组

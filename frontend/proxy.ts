@@ -1,5 +1,6 @@
 import {NextResponse, type NextRequest} from 'next/server';
 import {ROUTES, loginHref, requiresAuth} from '@/lib/access';
+import {isMatchId} from '@/lib/match-id';
 
 /** 与后端 app.session_cookie_name 一致 */
 const SESSION_COOKIE = process.env.SESSION_COOKIE_NAME ?? 'blindcrate_session_id';
@@ -14,6 +15,11 @@ const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN ?? 'http://localhost:8000';
 export async function proxy(request: NextRequest) {
   const {pathname, search} = request.nextUrl;
   const session = request.cookies.get(SESSION_COOKIE);
+
+  // 在页面开始流式渲染之前拒绝无效对局地址, 保留 HTTP 404 状态。
+  if (pathname.startsWith(`${ROUTES.match}/`) && !isMatchId(pathname.slice(ROUTES.match.length + 1))) {
+    return NextResponse.rewrite(new URL('/404', request.url), {status: 404});
+  }
 
   if (requiresAuth(pathname)) {
     if (!session) {

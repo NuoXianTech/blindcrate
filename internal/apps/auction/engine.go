@@ -33,7 +33,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 )
 
-// 本文件是仓库的推进规则, 不读写数据库: 对局(service.go)把结果写库, 保存地图时的验算(balance.go)只统计结果,
+// 本文件是仓库的推进规则, 不读写数据库: 对局(lifecycle.go)把结果写库, 保存地图时的验算(balance.go)只统计结果,
 // 两边按同一份规则推进。判定和成交价见 rules.go, 热度的变动见 hypeDelta
 
 // seat 仓库中的一个座位

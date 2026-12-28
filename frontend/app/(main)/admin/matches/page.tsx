@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import type {Metadata} from 'next';
-import {MatchesMain} from '@/components/common/admin/matches';
+import {MatchesMain} from '@/features/admin/matches';
 
 export const metadata: Metadata = {title: '对局管理'};
 

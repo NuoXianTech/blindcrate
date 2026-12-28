@@ -44,8 +44,8 @@ type User struct {
 	IsAdmin         bool       `gorm:"not null;default:false" json:"is_admin"`
 	BannedUntil     *time.Time `gorm:"index" json:"banned_until"`
 	BanReason       string     `gorm:"size:255;not null;default:''" json:"ban_reason"`
-	LastLoginAt     *time.Time `gorm:"index" json:"last_login_at"`
-	CreatedAt       time.Time  `gorm:"not null;default:now();autoCreateTime;index" json:"created_at"`
+	LastLoginAt     *time.Time `json:"last_login_at"`
+	CreatedAt       time.Time  `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
 	UpdatedAt       time.Time  `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
 }
 

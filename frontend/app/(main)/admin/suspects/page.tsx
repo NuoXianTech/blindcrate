@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {SuspectsMain} from '@/components/common/admin/suspects';
+import {SuspectsMain} from '@/features/admin/suspects';
 
 export const metadata: Metadata = {title: '可疑名单'};
 

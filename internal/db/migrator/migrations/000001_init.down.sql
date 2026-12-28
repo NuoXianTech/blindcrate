@@ -48,5 +48,6 @@ DROP TABLE IF EXISTS wallet_balances;
 DROP TABLE IF EXISTS currencies;
 DROP TABLE IF EXISTS audit_logs;
 DROP TABLE IF EXISTS user_identities;
+DROP TABLE IF EXISTS agent_tokens;
 DROP TABLE IF EXISTS player_game_settings;
 DROP TABLE IF EXISTS users;

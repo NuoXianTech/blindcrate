@@ -1,6 +1,6 @@
 import type {Metadata} from 'next';
 import {Suspense} from 'react';
-import {AuthForm} from '@/components/common/auth';
+import {AuthForm} from '@/features/auth';
 
 export const metadata: Metadata = {title: '登录'};
 

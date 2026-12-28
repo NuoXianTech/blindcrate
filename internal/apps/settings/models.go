@@ -38,6 +38,7 @@ const (
 // 数据库、Redis、会话、监听地址和各类密钥(app.secret_key 等)始终留在 config.yaml。
 const (
 	KeySite    = "site"
+	KeyAgent   = "agent"
 	KeyAuth    = "auth"
 	KeyCaptcha = "captcha"
 	KeyMail    = "mail"
@@ -92,6 +93,14 @@ var (
 		Defaults: func() *AuthSettings {
 			return &AuthSettings{RegisterEnabled: true, EmailLoginEnabled: true, EmailDomainMode: EmailDomainOff}
 		},
+	})
+	Agent = Register(Group[AgentSettings]{
+		Key:         KeyAgent,
+		Label:       "智能体接入",
+		Category:    CategorySystem,
+		Sort:        23,
+		Description: "允许玩家通过 MCP 授权智能体参与对局。关闭后停止接受请求，已开局的玩家可以自行接手。",
+		Defaults:    func() *AgentSettings { return &AgentSettings{PVE: true, DailyLimit: 20, RoundSeconds: 60} },
 	})
 	Captcha = Register(Group[CaptchaSettings]{
 		Key:         KeyCaptcha,
@@ -286,7 +295,7 @@ type EconomySettings struct {
 	BaseCurrency      string `json:"base_currency" label:"基础货币" help:"新手资金和已删除物品的回收价使用的货币, 也是新建物品和地图时默认选中的货币; 没有选择时不发放新手资金, 已删除的物品不能出售" binding:"max=32" ref:"currency" public:"true"`
 	SellFeeRate       int    `json:"sell_fee_rate" label:"出售手续费率" help:"卖出物品时按卖出金额扣除的比例, 最高 20%" binding:"min=0,max=2000" unit:"bp" public:"true"`
 	SignupGrant       int    `json:"signup_grant" label:"新手资金" help:"新用户注册时通过系统邮件发放的基础货币, 0 表示不发放" binding:"min=0,max=1000000000" public:"true"`
-	PveDailyProfitCap int    `json:"pve_daily_profit_cap" label:"人机每日收益上限" help:"玩家当天在人机模式的净收益达到上限后, 当天剩下的人机对局变为练习局, 不扣入场费也不发藏品; 按各地图的出价货币分别计算; 0 表示不限制, 地图可以单独设置更低的上限" binding:"min=0,max=1000000000" public:"true"`
+	PveDailyProfitCap int    `json:"pve_daily_profit_cap" label:"人机每日收益上限" help:"人机模式按出价货币合计每日净收益，达到上限后转为练习局。0 表示不限制，地图可单独设置更低的上限" binding:"min=0,max=1000000000" public:"true"`
 }
 
 // BalanceSettings 玩法平衡: 推导拍卖金额的系数、对局验算的闸门和模拟的真人, 以及几条规则的开关
@@ -351,4 +360,14 @@ type RankedSettings struct {
 	WatchMatches int   `json:"watch_matches" label:"可疑同局次数" help:"统计天数内两个账号一起打的排位达到这个局数时进入可疑名单" binding:"min=2,max=10000"`
 	WatchLowRate int   `json:"watch_low_rate" label:"低价成交比例" help:"成交价低于货仓价值的这个比例时算作低价成交" binding:"min=0,max=10000" unit:"bp"`
 	WatchLowWins int   `json:"watch_low_wins" label:"可疑低价成交次数" help:"统计天数内两个账号同局时其中一人低价成交达到这个次数时进入可疑名单" binding:"min=1,max=10000"`
+}
+
+// AgentSettings 智能体只能进入已开放的地图，排位还需要玩家单独授权。
+type AgentSettings struct {
+	Enabled      bool   `json:"enabled" label:"启用智能体接入"`
+	PVE          bool   `json:"pve" label:"人机模式" help:"和玩家共用地图及全局人机收益上限，达到任一上限后转为练习局"`
+	Ranked       bool   `json:"ranked" label:"排位模式" help:"与真人共用排位队列，正常扣费、发奖、计分和处罚"`
+	Venues       string `json:"venues" label:"允许的地图" help:"填写地图代码，用英文逗号分隔。留空允许所有已开放的地图" binding:"max=2048"`
+	DailyLimit   int    `json:"daily_limit" label:"每个账号每日对局上限" binding:"min=1,max=10000"`
+	RoundSeconds int32  `json:"round_seconds" label:"人机模式每轮最短时间" unit:"second" binding:"min=5,max=120"`
 }

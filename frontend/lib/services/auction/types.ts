@@ -82,6 +82,8 @@ export interface AuctionVenue {
   bid_currency: string;
   /** 每个拍品的轮数 */
   rounds: number;
+  /** 每轮出价时长，秒 */
+  round_seconds: number;
   /** 前 rounds-1 轮的速胜倍率, 基点 */
   quick_win: number[];
   max_extra_rounds: number;
@@ -369,7 +371,6 @@ export interface WarehouseView {
 
 /** 一局暗拍(仓库)中所有人都看得到的部分, 对应后端 auction.PublicView */
 export interface AuctionPublicView {
-  match_id: number;
   mode: string;
   status: string;
   phase: string;
@@ -394,6 +395,7 @@ export interface AuctionPublicView {
 
 /** 玩家看到的一局暗拍, 对应后端 auction.AuctionView */
 export interface AuctionView extends AuctionPublicView {
+  match_id: string;
   self: AuctionSelf;
 }
 
@@ -445,6 +447,7 @@ export interface AuctionLotRow {
 
 /** 管理员看到的一局暗拍, 对应后端 auction.AdminView */
 export interface AuctionAdminView extends AuctionPublicView {
+  match_id: number;
   /** 全部拍品, 含档次代码、价值和件数 */
   lot_rows: AuctionLotRow[];
   /** 按座位号排序 */
@@ -464,7 +467,8 @@ export interface AuctionUse extends UseView {
 
 /** 出价请求 */
 export interface BidRequest {
-  match_id: number;
+  shared_control?: boolean;
+  match_id: string;
   /** 出价的轮次, 与当前轮次不一致时被拒绝 */
   round: number;
   /** 0 表示不加价 */
@@ -473,7 +477,8 @@ export interface BidRequest {
 
 /** 使用道具 */
 export interface UseRequest {
-  match_id: number;
+  shared_control?: boolean;
+  match_id: string;
   /** 使用时的轮次, 与当前轮次不一致时被拒绝 */
   round: number;
   item_id: number;

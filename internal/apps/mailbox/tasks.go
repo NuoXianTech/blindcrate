@@ -39,6 +39,26 @@ func init() {
 	task.Register(task.Job{Type: TypeCleanup, Handler: HandleCleanup, Cron: cleanupCron, Periodic: true, Queue: task.QueueLow, MaxRetry: 3})
 }
 
+// 只累计本批实际删除的记录。删除和归档在一条语句内完成，失败重试不会重复计数。
+const cleanupExpiredSQL = `
+WITH removed AS (
+    DELETE FROM mails WHERE id IN (
+        SELECT id FROM mails WHERE expires_at < ? ORDER BY expires_at, id LIMIT ?
+    )
+    RETURNING source, source_id, claimed_at
+), totals AS (
+    SELECT source_id::bigint AS id, COUNT(*) AS expanded,
+           COUNT(claimed_at) AS claimed
+    FROM removed WHERE source = ?
+    GROUP BY source_id
+), archived AS (
+    UPDATE mail_broadcasts AS b
+    SET archived_expanded = b.archived_expanded + totals.expanded,
+        archived_claimed = b.archived_claimed + totals.claimed
+    FROM totals WHERE b.id = totals.id
+)
+SELECT COUNT(*) FROM removed`
+
 // HandleCleanup 删除过期超过保留天数的邮件, 并把超出保留封数的旧邮件移出信箱; 设置见 MailboxSettings
 //
 // 超出封数的邮件为软删除, 来源单号仍然占用, 全服邮件不会再次展开; 附件未领取且未过期的邮件不移除。
@@ -52,12 +72,12 @@ func HandleCleanup(ctx context.Context, _ *asynq.Task) error {
 	cutoff := now.Add(-time.Duration(cfg.RetentionDays) * 24 * time.Hour)
 	var deleted int64
 	for {
-		result := db.DB(ctx).Exec("DELETE FROM mails WHERE id IN (SELECT id FROM mails WHERE expires_at < ? LIMIT ?)", cutoff, cleanupBatch)
-		if result.Error != nil {
-			return result.Error
+		var count int64
+		if err := db.DB(ctx).Raw(cleanupExpiredSQL, cutoff, cleanupBatch, SourceBroadcast).Scan(&count).Error; err != nil {
+			return err
 		}
-		deleted += result.RowsAffected
-		if result.RowsAffected < cleanupBatch {
+		deleted += count
+		if count < cleanupBatch {
 			break
 		}
 	}

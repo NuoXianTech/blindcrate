@@ -44,7 +44,7 @@ const (
 
 // 流水业务类型
 const (
-	// BizUse 使用带效果的物品, biz_id 由场景决定, 对局中为对局 ID, 背包中为使用记录 ID
+	// BizUse 使用带效果的物品, biz_id 由场景决定, 对局中为对局公开编号, 背包中为使用记录 ID
 	BizUse = "item_use"
 
 	// BizUseRefund 退还用掉的物品(已下架或已删除的按回收价折成货币), biz_id 同 BizUse

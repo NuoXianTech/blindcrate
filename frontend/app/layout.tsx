@@ -1,11 +1,12 @@
 import type {Metadata} from 'next';
 // eslint-disable-next-line camelcase
 import {Inter, JetBrains_Mono, Noto_Sans_SC} from 'next/font/google';
-import {AuthProvider} from '@/components/common/auth';
-import {GameSettingsDialog} from '@/components/common/player-settings/GameSettingsDialog';
-import {PlayerSettingsProvider} from '@/components/common/player-settings/PlayerSettingsProvider';
-import {SiteProvider} from '@/components/common/site';
-import {ThemeProvider} from '@/components/common/layout';
+import {AudioProvider} from '@/features/audio/AudioProvider';
+import {AuthProvider} from '@/features/auth';
+import {GameSettingsDialog} from '@/features/player-settings/GameSettingsDialog';
+import {PlayerSettingsProvider} from '@/features/player-settings/PlayerSettingsProvider';
+import {SiteProvider} from '@/features/site';
+import {ThemeProvider} from '@/components/layout';
 import {Toaster} from '@/components/ui/sonner';
 import {DEFAULT_DESCRIPTION, getPublicSettings, getQualities} from '@/lib/site';
 import './globals.css';
@@ -56,7 +57,14 @@ export default async function RootLayout({children}: LayoutProps<'/'>) {
       <body className="flex min-h-full flex-col">
         <ThemeProvider>
           <SiteProvider settings={settings} qualities={qualities}>
-            <AuthProvider><PlayerSettingsProvider>{children}<GameSettingsDialog /></PlayerSettingsProvider></AuthProvider>
+            <AuthProvider>
+              <PlayerSettingsProvider>
+                <AudioProvider>
+                  {children}
+                  <GameSettingsDialog />
+                </AudioProvider>
+              </PlayerSettingsProvider>
+            </AuthProvider>
           </SiteProvider>
           <Toaster />
         </ThemeProvider>

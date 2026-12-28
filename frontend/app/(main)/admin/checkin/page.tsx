@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {CheckinMain} from '@/components/common/admin/checkin';
+import {CheckinMain} from '@/features/admin/checkin';
 
 export const metadata: Metadata = {title: '签到管理'};
 

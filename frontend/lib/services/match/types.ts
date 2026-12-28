@@ -35,8 +35,8 @@ export interface QueueStatus {
 export interface MatchmakingStatus {
   /** 没有排队时为空 */
   queue: QueueStatus | null;
-  /** 进行中的对局, 没有时为 0 */
-  match_id: number;
+  /** 进行中的对局公开编号, 没有时为 null */
+  match_id: string | null;
 }
 
 /** 玩家看到的座位, 不区分真人和人机 */
@@ -46,6 +46,7 @@ export interface MatchPlayer {
   avatar_url: string;
   /** 结束时的名次, 0 表示没有名次 */
   rank: number;
+  is_agent: boolean;
   is_self: boolean;
 }
 
@@ -80,7 +81,8 @@ export interface MatchSummary {
 
 /** 玩家看到的对局, 对应后端 match.MatchView */
 export interface MatchView {
-  id: number;
+  /** 22 位 Base64URL 对局编号 */
+  id: string;
   mode: string;
   status: string;
   phase: string;
@@ -142,6 +144,7 @@ export interface AdminMatchPlayer {
   /** 结束时的名次, 0 表示没有名次 */
   rank: number;
   created_at: string;
+  is_agent: boolean;
   is_bot: boolean;
   /** 真人的昵称, 未设置时为用户名; 人机为人机的昵称 */
   nickname: string;
@@ -151,6 +154,8 @@ export interface AdminMatchPlayer {
 /** 管理员看到的对局, 对应后端 match.MatchDetail */
 export interface AdminMatch {
   id: number;
+  /** 玩家看到的对局编号 */
+  public_id: string;
   mode: string;
   status: string;
   phase: string;
@@ -168,6 +173,8 @@ export interface AdminMatch {
 }
 
 export interface ListAdminMatchesParams extends PageParams {
+  /** 按公开编号精确查找 */
+  public_id?: string;
   /** 玩法代码冒号前的部分, 如 pve */
   prefix?: string;
   /** 玩法代码冒号后的部分, 如地图代码 */
@@ -177,6 +184,7 @@ export interface ListAdminMatchesParams extends PageParams {
   user_id?: number;
   /** 只看该用户也参与的对局, 与 user_id 一起用于查看两个人一起打的对局 */
   other_id?: number;
+  agent_only?: boolean;
 }
 
 export interface ListAdminMatchesData {

@@ -37,7 +37,6 @@ import (
 // Match 一局暗拍(仓库)的对局级数据, 与 match.Match 一一对应, 开局时创建; 仓库依次开拍 LotCount 个拍品, 见 Lot
 type Match struct {
 	MatchID   uint64     `gorm:"primaryKey;autoIncrement:false" json:"match_id"`
-	VenueID   uint64     `gorm:"not null" json:"venue_id"`
 	Venue     Snapshot   `gorm:"type:jsonb;serializer:json;not null" json:"venue"` // 开局时的地图配置, 之后修改地图不影响这一局
 	LotCount  int32      `gorm:"not null;default:1" json:"lot_count"`              // 拍品数, 开局时公开
 	Lot       int32      `gorm:"not null;default:1" json:"lot"`                    // 当前拍品的序号, 从 1 开始
@@ -57,8 +56,7 @@ type Snapshot struct {
 	Code        string               `json:"code"`
 	Name        string               `json:"name"`
 	BidCurrency string               `json:"bid_currency"`
-	EntryCost   reward.Bundle        `json:"entry_cost"` // 开局时扣除的全部代价, 含出价货币的入场费
-	Auction     venue.AuctionRule    `json:"auction"`    // 仓库的拍卖参数, 起拍价等按拍品的, 见 Lot.Rule
+	Auction     venue.AuctionRule    `json:"auction"` // 仓库的拍卖参数, 起拍价等按拍品的, 见 Lot.Rule
 	Consumables venue.ConsumableRule `json:"consumables"`
 	Host        venue.HostRule       `json:"host"`
 	GapSeconds  int32                `json:"gap_seconds"` // 拍品开箱后停留多久进入下一个, 见 venue.LotRule
@@ -131,7 +129,7 @@ type Player struct {
 	Bid         int64         `gorm:"not null;default:0" json:"bid"`                                      // 当前拍品的出价, 0 表示还没出过价; 每个拍品开拍时清零
 	BidAt       *time.Time    `json:"bid_at"`                                                             // 当前出价的提交时间, 加轮用完仍并列时先出价的人成交
 	Profit      int64         `gorm:"not null;default:0" json:"profit"`                                   // 仓库结算后的盈亏, 出价货币, 不含准入时扣除的入场代价; 练习局按正式局计算
-	Rank        int16         `gorm:"not null;default:0" json:"rank"`                                     // 仓库的名次, 全部流拍时为 0
+	Rank        int16         `gorm:"->;-:migration" json:"rank"`                                         // 仓库的名次, 全部流拍时为 0
 	RatingDelta int32         `gorm:"not null;default:0" json:"rating_delta"`                             // 本局段位分的变化, 只有排位且至少成交一个拍品时有
 	Rating      int32         `gorm:"not null;default:0" json:"rating"`                                   // 结算后的段位分, 同上
 	CreatedAt   time.Time     `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
@@ -183,13 +181,12 @@ func (CarryPreference) TableName() string { return "auction_carry_preferences" }
 
 // Bid 每轮的一次出价, 真人提交时写入, 人机在本轮结束时写入; 拍品的前 N-1 轮结束后公开, 最后一轮和加轮在这个拍品结算后公开
 //
-// 唯一索引 uniq_auction_bids_match_id_round_seat 保证每人每轮只出价一次, 轮次在整个仓库内连续编号。
+// 联合主键保证每人每轮只出价一次, 轮次在整个仓库内连续编号。
 type Bid struct {
-	ID        uint64    `gorm:"primaryKey" json:"id"`
-	MatchID   uint64    `gorm:"not null;uniqueIndex:uniq_auction_bids_match_id_round_seat,priority:1" json:"match_id"`
+	MatchID   uint64    `gorm:"primaryKey;autoIncrement:false" json:"match_id"`
 	LotNo     int32     `gorm:"not null;default:1" json:"lot_no"`
-	Round     int32     `gorm:"not null;uniqueIndex:uniq_auction_bids_match_id_round_seat,priority:2" json:"round"`
-	Seat      int16     `gorm:"not null;uniqueIndex:uniq_auction_bids_match_id_round_seat,priority:3" json:"seat"`
+	Round     int32     `gorm:"primaryKey;autoIncrement:false" json:"round"`
+	Seat      int16     `gorm:"primaryKey;autoIncrement:false" json:"seat"`
 	Amount    int64     `gorm:"not null;default:0" json:"amount"` // 0 表示不加价
 	CreatedAt time.Time `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
 }
@@ -242,12 +239,11 @@ func (Use) TableName() string { return "auction_uses" }
 
 // HostHint 主持人在一轮开始时公开的关于当前拍品的提示, 只追加; 字段按类型使用其中的一部分, 见 constants.go 的 HostHint
 //
-// 唯一索引 uniq_auction_hints_match_id_round 保证每轮只有一条。
+// 联合主键保证每轮只有一条。
 type HostHint struct {
-	ID        uint64    `gorm:"primaryKey" json:"-"`
-	MatchID   uint64    `gorm:"not null;uniqueIndex:uniq_auction_hints_match_id_round,priority:1" json:"-"`
+	MatchID   uint64    `gorm:"primaryKey;autoIncrement:false" json:"-"`
 	LotNo     int32     `gorm:"not null;default:1" json:"lot_no"`
-	Round     int32     `gorm:"not null;uniqueIndex:uniq_auction_hints_match_id_round,priority:2" json:"round"`
+	Round     int32     `gorm:"primaryKey;autoIncrement:false" json:"round"`
 	Kind      string    `gorm:"size:16;not null" json:"kind"`
 	Quality   int16     `gorm:"not null;default:0" json:"quality"`
 	Count     int32     `gorm:"not null;default:0" json:"count"`

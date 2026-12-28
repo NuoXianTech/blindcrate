@@ -30,6 +30,7 @@ import (
 	"errors"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/ws"
 )
@@ -37,7 +38,7 @@ import (
 // handleBid 处理客户端的 auction:bid 消息, 回复出价后自己的视角
 func handleBid(ctx context.Context, client *ws.Client, data json.RawMessage) (interface{}, error) {
 	var req BidRequest
-	if err := json.Unmarshal(data, &req); err != nil || req.MatchID == 0 || req.Round < 1 || req.Amount < 0 {
+	if err := json.Unmarshal(data, &req); err != nil || req.MatchID == (match.PublicID{}) || req.Round < 1 || req.Amount < 0 {
 		return nil, errors.New(fault.InvalidParams)
 	}
 	view, err := PlaceBid(ctx, client.UserID(), &req)
@@ -46,7 +47,7 @@ func handleBid(ctx context.Context, client *ws.Client, data json.RawMessage) (in
 		if errors.As(err, &rejected) {
 			return nil, err
 		}
-		logger.ErrorF(ctx, "[Auction] bid of %d in match %d failed: %v", client.UserID(), req.MatchID, err)
+		logger.ErrorF(ctx, "[Auction] bid of %d in match %s failed: %v", client.UserID(), req.MatchID, err)
 		return nil, errors.New(fault.InternalError)
 	}
 	return view, nil
@@ -55,7 +56,7 @@ func handleBid(ctx context.Context, client *ws.Client, data json.RawMessage) (in
 // handleUse 处理客户端的 auction:use 消息, 回复使用后自己的视角
 func handleUse(ctx context.Context, client *ws.Client, data json.RawMessage) (interface{}, error) {
 	var req UseRequest
-	if err := json.Unmarshal(data, &req); err != nil || req.MatchID == 0 || req.Round < 1 || req.ItemID == 0 {
+	if err := json.Unmarshal(data, &req); err != nil || req.MatchID == (match.PublicID{}) || req.Round < 1 || req.ItemID == 0 {
 		return nil, errors.New(fault.InvalidParams)
 	}
 	view, err := UseItem(ctx, client.UserID(), &req)
@@ -64,10 +65,20 @@ func handleUse(ctx context.Context, client *ws.Client, data json.RawMessage) (in
 		if errors.As(err, &rejected) {
 			return nil, err
 		}
-		logger.ErrorF(ctx, "[Auction] use item %d of %d in match %d failed: %v", req.ItemID, client.UserID(), req.MatchID, err)
+		logger.ErrorF(ctx, "[Auction] use item %d of %d in match %s failed: %v", req.ItemID, client.UserID(), req.MatchID, err)
 		return nil, errors.New(fault.InternalError)
 	}
 	return view, nil
+}
+
+// MCP 的请求回复不会送到同账号的网页，复用提交后的个人视角单独推送。
+func syncAgentView(ctx context.Context, uid, tokenID uint64, view *AuctionView, err error) (*AuctionView, error) {
+	if err == nil && tokenID != 0 && view != nil {
+		if sendErr := ws.SendToUser(ctx, uid, MessageUpdated, view); sendErr != nil {
+			logger.ErrorF(ctx, "[Auction] push agent view to %d failed: %v", uid, sendErr)
+		}
+	}
+	return view, err
 }
 
 // pushViews 把暗拍推送给对局中的每个真人, 每人看到自己的视角; 需要在事务提交后调用, 失败只记录日志

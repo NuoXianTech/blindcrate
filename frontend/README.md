@@ -44,7 +44,7 @@
 ### 环境要求
 
 - **Node.js** 24.22.1
-- **pnpm** >= 8.0 (推荐) 或 **npm** >= 9.0
+- **pnpm** >= 11
 
 ### 安装与启动
 
@@ -85,23 +85,29 @@ pnpm format:check
 
 ```
 frontend/
-├── app/                    # Next.js App Router
-│   ├── (auth)/            # 认证相关路由组
-│   ├── (game)/            # 游戏相关路由组
-│   └── (main)/            # 界面相关路由组
-├── components/            # React 组件
-│   ├── common/           # 业务通用组件
-│   │   ├── layout/       # 布局组件
-│   │   └── form/         # 表单组件
-│   ├── ui/               # Shadcn UI 组件
-│   └── icons/            # 自定义图标组件
-├── hooks/                # Hooks钩子
+├── app/                  # Next.js App Router
+│   ├── (auth)/           # 登录和注册
+│   ├── (game)/           # 对局
+│   └── (main)/           # 游戏大厅、管理后台等
+├── components/           # 共享组件
+│   ├── common/           # 通用组件
+│   ├── form/             # 表单组件
+│   ├── layout/           # 布局组件
+│   └── ui/               # Shadcn UI 组件
+├── features/             # 业务模块
+│   ├── admin/            # 管理后台
+│   ├── landing/          # 网站首页 /
+│   ├── lobby/            # 游戏大厅 /home
+│   ├── match-history/    # 对局历史 /matches
+│   └── ...
+├── hooks/                # 通用 Hooks
 ├── lib/                  # 工具库和配置
+│   ├── audio/            # 音频引擎
 │   ├── services/         # API 服务层
 │   └── utils.ts          # 通用工具函数
 ├── public/               # 静态资源
-├── types/                # TypeScript 类型定义
-└── tailwind.config.js    # Tailwind CSS 配置
+├── proxy.ts              # 页面访问控制
+└── next.config.ts        # Next.js 配置
 ```
 
 ### 目录说明
@@ -109,12 +115,16 @@ frontend/
 | 目录 | 描述 | 规范 |
 |------|------|------|
 | `app/` | Next.js 16 App Router 页面组件 | 使用文件系统路由 |
-| `components/common/` | 业务相关的通用组件 | 按功能模块组织 |
+| `features/` | 业务模块 | 组件、常量和专用 Hooks 放在同一模块 |
+| `features/audio/` | 音乐和音效 | 通过 `useAudio()` 获取播放器，`playMusic` 播放音乐，`play` 播放音效 |
+| `components/common/` | 通用组件 | 如分页、确认弹窗 |
+| `components/form/` | 表单组件 | 如图片上传、数量选择 |
 | `components/ui/` | Shadcn UI 基础组件 | 不直接修改，通过覆盖样式自定义 |
 | `components/layout/` | 布局相关组件 | 页面结构和导航组件 |
 | `components/icons/` | 自定义图标组件 | 命名导出，SVG 组件形式 |
+| `hooks/` | 通用 Hooks | 如倒计时、表单提交 |
+| `lib/audio/` | 音频引擎 | 音频文件放在 `public/audio/`，在 [registry.ts](lib/audio/registry.ts) 中注册 |
 | `lib/services/` | API 服务层 | 按业务领域划分服务 |
-| `types/` | TypeScript 类型定义 | 全局类型和接口定义 |
 
 ## 🧑‍💻 开发指南
 
@@ -128,7 +138,7 @@ frontend/
 2. **创建新组件**
    ```bash
    # 在对应目录创建组件文件
-   touch components/common/my-component.tsx
+   touch features/lobby/VenuePreview.tsx
    ```
 
 3. **添加新页面**
@@ -138,62 +148,57 @@ frontend/
    touch app/my-page/page.tsx
    ```
 
-4. **测试和验证**
+4. **检查和构建**
    ```bash
    pnpm lint
-   pnpm format:check
+   pnpm exec tsc --noEmit
    pnpm build
    ```
 
 ### 服务层架构
 
-服务层是前端与 API 交互的统一入口，基于以下原则：
-
-- **关注点分离** - 每个服务负责一个业务领域
-- **统一入口** - 通过 services 对象导出所有服务
-- **类型安全** - 所有请求和响应有明确类型定义
+- **按业务划分** - 每个服务负责一个业务领域
+- **按需导入** - 玩家和管理接口分别导出
+- **类型安全** - 请求和响应类型定义在 `types.ts` 中
 
 #### 创建新服务
 
-1. **创建目录结构**：
+1. **创建目录结构**，以对局为例。
    ```
-   /lib/services/新服务名/
-     ├── types.ts           # 类型定义
-     ├── 服务名.service.ts    # 服务实现
-     └── index.ts           # 导出服务
+   lib/services/match/
+   ├── types.ts                # 接口类型
+   ├── match.service.ts        # 玩家服务
+   ├── match-admin.service.ts  # 管理服务
+   ├── index.ts                # 导出玩家服务和类型
+   └── admin.ts                # 导出管理服务
    ```
 
-2. **实现服务类**：
+2. **实现服务类**，`/api/v1` 前缀由客户端统一添加。
    ```typescript
-   // 新服务名/服务名.service.ts
-   import { BaseService } from '../core/base.service';
+   import {BaseService} from '../core';
+   import type {MatchView} from './types';
 
-   export class 新服务类 extends BaseService {
-     protected static readonly basePath = '/api/v1/路径';
-
-     static async 方法名(参数): Promise<返回类型> {
-       return this.get<返回类型>('/endpoint');
+   export class MatchService extends BaseService {
+     static getCurrentMatch() {
+       return this.get<MatchView | null>('/matches/current');
      }
    }
-   ```
-
-3. **在 services/index.ts 注册**：
-   ```typescript
-   import { 新服务类 } from './新服务名';
-
-   const services = {
-     auth: AuthService,
-     新服务名: 新服务类
-   };
    ```
 
 #### 使用服务
 
 ```typescript
-import services from '@/lib/services';
+// 玩家页面
+import {MatchService} from '@/lib/services/match';
 
-// 调用服务方法
-const 结果 = await services.新服务名.方法名(参数);
+const match = await MatchService.getCurrentMatch();
+```
+
+```typescript
+// 管理页面
+import {MatchAdminService} from '@/lib/services/match/admin';
+
+const page = await MatchAdminService.listMatches({current: 1, size: 20});
 ```
 
 ## 📐 代码规范
@@ -226,16 +231,16 @@ const UserProfile = ({ name, age, isActive }: any) => {
 
 - **函数组件优先** - 使用函数组件和 React Hooks
 - **Props 类型定义** - 所有组件都要定义 Props 接口
-- **默认导出** - 组件文件使用默认导出
+- **组件导出** - 业务组件使用命名导出，页面和布局使用默认导出
 
-```typescript
-// components/common/user-card.tsx
+```tsx
+// features/user/UserCard.tsx
 interface UserCardProps {
   user: User;
   onClick?: () => void;
 }
 
-export default function UserCard({ user, onClick }: UserCardProps) {
+export function UserCard({ user, onClick }: UserCardProps) {
   return (
     <div className="card" onClick={onClick}>
       <h3>{user.name}</h3>
@@ -264,15 +269,15 @@ export default function UserCard({ user, onClick }: UserCardProps) {
 ### 图标规范
 
 - **Lucide 优先** - 常规图标使用 Lucide React 库
-- **自定义图标** - 特殊图标放在 `components/icons/` 目录
+- **自定义图标** - 按需创建 `components/icons/` 目录
 - **统一尺寸** - 图标尺寸使用 Tailwind 的 size 类
 
 ```tsx
 // 使用 Lucide 图标
-import { Search, User, Settings } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 // 自定义图标
-import { LinuxDoLogo } from '@/components/icons';
+import { SearchLogo } from '@/components/icons';
 
 <Search className="h-5 w-5 text-gray-400" />
 ```
@@ -281,7 +286,12 @@ import { LinuxDoLogo } from '@/components/icons';
 
 | 类型 | 规范 | 示例 |
 |------|------|------|
-| 文件名 | kebab-case | `user-profile.tsx` |
+| 目录、工具文件 | kebab-case | `match-history/`、`match-id.ts` |
+| 业务组件文件 | PascalCase | `VenueCard.tsx` |
+| Shadcn UI 文件 | kebab-case | `alert-dialog.tsx` |
+| Hook 文件 | use-kebab-case | `use-scan.ts` |
+| 服务文件 | kebab-case.service.ts | `match-admin.service.ts` |
+| 路由文件 | Next.js 约定 | `page.tsx`、`layout.tsx` |
 | 组件名 | PascalCase | `UserProfile` |
 | 函数/变量 | camelCase | `getUserData` |
 | 常量 | UPPER_SNAKE_CASE | `API_BASE_URL` |
@@ -304,21 +314,7 @@ pnpm start
 创建 `.env.production` 文件：
 
 ```env
-FRONTEND_BASE_URL=http://localhost:3000
-BACKEND_BASE_URL=http://localhost:8000
-```
-
-### 静态导出（可选）
-
-```bash
-# 配置 next.config.js
-export default {
-  output: 'export',
-  trailingSlash: true,
-};
-
-# 构建静态文件
-pnpm build
+BACKEND_ORIGIN=http://localhost:8000
 ```
 
 ## 🔧 故障排除
@@ -343,17 +339,7 @@ pnpm build
 
 #### 3. Tailwind 样式不生效
 
-检查 `tailwind.config.js` 的 content 配置：
-
-```javascript
-module.exports = {
-  content: [
-    './app/**/*.{js,ts,jsx,tsx}',
-    './components/**/*.{js,ts,jsx,tsx}',
-  ],
-  // ...
-};
-```
+检查 `app/globals.css` 是否包含 `@import "tailwindcss";`，类名是否完整。
 
 #### 4. 构建缓存问题
 

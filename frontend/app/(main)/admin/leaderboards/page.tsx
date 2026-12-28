@@ -1,5 +1,5 @@
 import type {Metadata} from 'next';
-import {LeaderboardsMain} from '@/components/common/admin/leaderboards';
+import {LeaderboardsMain} from '@/features/admin/leaderboards';
 
 export const metadata: Metadata = {title: '榜单管理'};
 

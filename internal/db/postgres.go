@@ -65,8 +65,7 @@ func init() {
 	db, err = gorm.Open(
 		postgres.Open(dsn),
 		&gorm.Config{
-			SkipDefaultTransaction:                   true,
-			DisableForeignKeyConstraintWhenMigrating: true,
+			SkipDefaultTransaction: true,
 			Logger: &gormZapLogger{
 				logLevel:                  parseLogLevel(dbConfig.LogLevel),
 				slowThreshold:             dbConfig.SlowThreshold,

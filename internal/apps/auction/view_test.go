@@ -35,6 +35,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -64,12 +65,13 @@ func TestPublicViewSharedAcrossViewers(t *testing.T) {
 	}
 	st := &state{
 		match: &match.Match{
-			ID:      42,
-			Mode:    "ranked:dock",
-			Status:  match.StatusPlaying,
-			Phase:   PhaseBidding,
-			Round:   2,
-			Version: 5,
+			ID:       42,
+			PublicID: match.PublicID(uuid.New()),
+			Mode:     "ranked:dock",
+			Status:   match.StatusPlaying,
+			Phase:    PhaseBidding,
+			Round:    2,
+			Version:  5,
 		},
 		auction: Match{
 			MatchID:  42,
@@ -81,7 +83,7 @@ func TestPublicViewSharedAcrossViewers(t *testing.T) {
 				Code:        "dock",
 				Name:        "码头",
 				BidCurrency: "chip",
-				Auction:     venue.AuctionRule{Rounds: 3, StartPrice: 100},
+				Auction:     venue.AuctionRule{Rounds: 3, RoundSeconds: 5, StartPrice: 100},
 				Consumables: venue.ConsumableRule{Ranked: venue.ConsumableLimit{MaxPerMatch: 2}},
 			},
 		},
@@ -108,8 +110,14 @@ func TestPublicViewSharedAcrossViewers(t *testing.T) {
 	}
 
 	pub := st.publicView(items, uses)
+	if pub.Venue.RoundSeconds != 5 {
+		t.Fatalf("round duration = %d", pub.Venue.RoundSeconds)
+	}
 	v1 := st.playerView(101, pub, uses)
 	v2 := st.playerView(102, pub, uses)
+	if v1.MatchID != st.match.PublicID || v2.MatchID != st.match.PublicID {
+		t.Fatal("auction updates must use the same public ID for all players")
+	}
 	if !reflect.DeepEqual(v1, st.view(101, items, uses)) {
 		t.Fatalf("playerView(101) differs from view(101)")
 	}
@@ -301,5 +309,23 @@ func TestSaveBotsBatchedSQL(t *testing.T) {
 	}
 	if st.players[3].Bid != 450 || st.players[3].BidAt == nil {
 		t.Fatalf("seat 4 in-memory state not updated: %+v", st.players[3])
+	}
+}
+
+func TestAuctionRankReadOnly(t *testing.T) {
+	tx, err := gorm.Open(postgres.New(postgres.Config{Conn: noopConnPool{}, PreferSimpleProtocol: true}), &gorm.Config{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := Player{MatchID: 9, Seat: 1, UserID: 10, Rank: 2}
+	insert := tx.ToSQL(func(q *gorm.DB) *gorm.DB { return q.Create(&player) })
+	if strings.Contains(insert, "rank") {
+		t.Fatalf("unexpected rank in auction insert: %s", insert)
+	}
+	query := tx.ToSQL(func(q *gorm.DB) *gorm.DB { return playersWithRank(q).Find(&[]Player{}) })
+	for _, part := range []string{"mp.rank", "mp.match_id = auction_players.match_id", "mp.seat = auction_players.seat"} {
+		if !strings.Contains(query, part) {
+			t.Fatalf("missing %q: %s", part, query)
+		}
 	}
 }

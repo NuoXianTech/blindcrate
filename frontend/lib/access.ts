@@ -64,7 +64,7 @@ export function requiresAdmin(pathname: string) {
 }
 
 /** 对局页地址 */
-export function matchHref(id: number) {
+export function matchHref(id: string) {
   return `${ROUTES.match}/${id}`;
 }
 

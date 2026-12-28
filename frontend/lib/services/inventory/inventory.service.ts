@@ -34,7 +34,7 @@ export class InventoryService extends BaseService {
   }
 
   /** 使用一个物品, 结果在返回前已经结算; 幂等键相同的重复提交只使用一次, 返回原来的结果 */
-  static use(itemID: number, body: UseItemRequest) {
+  static activateItem(itemID: number, body: UseItemRequest) {
     return this.post<ItemUseResult>(`/items/${itemID}/use`, body);
   }
 

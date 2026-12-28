@@ -36,10 +36,19 @@ func QueryMatches(ctx context.Context, req *ListMatchesRequest) (int64, []match.
 	offset := (req.Current - 1) * req.Size
 
 	query := match.FilterMode(db.DB(ctx).Model(&match.Match{}), req.Prefix, req.Suffix)
+	if req.PublicID != nil {
+		query = query.Where("public_id = ?", *req.PublicID)
+	}
 	if req.Status != "" {
 		query = query.Where("status = ?", req.Status)
 	}
-	if req.UserID != nil {
+	if req.AgentOnly {
+		seats := db.DB(ctx).Model(&match.Player{}).Select("match_id").Where("agent_token_id <> 0")
+		if req.UserID != nil {
+			seats = seats.Where("user_id = ?", *req.UserID)
+		}
+		query = query.Where("id IN (?)", seats)
+	} else if req.UserID != nil {
 		query = query.Where("id IN (SELECT match_id FROM match_players WHERE user_id = ?)", *req.UserID)
 	}
 	if req.OtherID != nil {

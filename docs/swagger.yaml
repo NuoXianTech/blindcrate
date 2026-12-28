@@ -1,4 +1,56 @@
 definitions:
+  agent.Token:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: integer
+      last_used_at:
+        type: string
+      name:
+        type: string
+      ranked:
+        type: boolean
+      use_items:
+        type: boolean
+    type: object
+  agentapi.Access:
+    properties:
+      settings:
+        $ref: '#/definitions/settings.AgentSettings'
+      tokens:
+        items:
+          $ref: '#/definitions/agent.Token'
+        type: array
+    type: object
+  agentapi.CreateRequest:
+    properties:
+      days:
+        enum:
+        - 1
+        - 7
+        - 30
+        - 90
+        type: integer
+      name:
+        maxLength: 48
+        type: string
+      ranked:
+        type: boolean
+      use_items:
+        type: boolean
+    required:
+    - name
+    type: object
+  agentapi.Created:
+    properties:
+      key:
+        type: string
+      token:
+        $ref: '#/definitions/agent.Token'
+    type: object
   auction.AdminView:
     properties:
       host:
@@ -76,7 +128,8 @@ definitions:
           $ref: '#/definitions/auction.LotView'
         type: array
       match_id:
-        type: integer
+        description: 22 位 Base64URL 对局编号
+        type: string
       mode:
         type: string
       phase:
@@ -742,6 +795,9 @@ definitions:
         type: integer
       rescan_rate:
         description: '再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率扫出轮廓'
+        type: integer
+      round_seconds:
+        description: 每轮出价时长，秒
         type: integer
       rounds:
         description: 每个拍品的轮数
@@ -1965,6 +2021,9 @@ definitions:
         type: integer
       name:
         type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒
         type: integer
@@ -1998,6 +2057,10 @@ definitions:
         type: integer
       name:
         maxLength: 32
+        type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        maxLength: 512
         type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久
@@ -2183,6 +2246,9 @@ definitions:
         type: integer
       name:
         type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒
         type: integer
@@ -2207,6 +2273,10 @@ definitions:
         type: boolean
       name:
         maxLength: 32
+        type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        maxLength: 512
         type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久
@@ -2706,48 +2776,6 @@ definitions:
         description: 后台展示的名称, 如 "全服邮件"
         type: string
     type: object
-  mailboxadmin.BroadcastItem:
-    properties:
-      attachments:
-        $ref: '#/definitions/reward.Bundle'
-      claimed:
-        description: 已领取附件的人数
-        type: integer
-      content:
-        type: string
-      created_at:
-        type: string
-      created_by:
-        type: integer
-      created_username:
-        type: string
-      expanded:
-        description: 已放进信箱的人数, 包括之后删除的
-        type: integer
-      expires_at:
-        description: 展开的邮件同时过期
-        type: string
-      id:
-        type: integer
-      registered_before:
-        description: 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
-        type: string
-      requirements:
-        description: 收件条件, 需要全部满足, 展开时检查
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
-      revoked_at:
-        type: string
-      revoked_by:
-        type: integer
-      revoked_username:
-        type: string
-      sender:
-        type: string
-      title:
-        type: string
-    type: object
   mailboxadmin.BroadcastRequest:
     properties:
       attachments:
@@ -2783,14 +2811,28 @@ definitions:
     - idempotency_key
     - title
     type: object
-  mailboxadmin.ListBroadcastsResponseData:
+  mailboxadmin.BroadcastSummary:
     properties:
-      broadcasts:
-        items:
-          $ref: '#/definitions/mailboxadmin.BroadcastItem'
-        type: array
-      total:
+      claimed:
         type: integer
+      created_by:
+        type: integer
+      created_username:
+        type: string
+      expanded:
+        type: integer
+      registered_before:
+        type: string
+      requirements:
+        items:
+          $ref: '#/definitions/condition.Condition'
+        type: array
+      revoked_at:
+        type: string
+      revoked_by:
+        type: integer
+      revoked_username:
+        type: string
     type: object
   mailboxadmin.ListMailSourcesResponseData:
     properties:
@@ -2812,6 +2854,10 @@ definitions:
     properties:
       attachments:
         $ref: '#/definitions/reward.Bundle'
+      broadcast:
+        allOf:
+        - $ref: '#/definitions/mailboxadmin.BroadcastSummary'
+        description: 只在全服发送记录中返回
       claimed_at:
         description: 领取附件的时间, 没有附件时始终为空
         type: string
@@ -2927,6 +2973,9 @@ definitions:
       phase_ends_at:
         description: 当前阶段的截止时间, 不限时或已结束时为空
         type: string
+      public_id:
+        description: 玩家看到的 22 位对局编号
+        type: string
       released_at:
         description: 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放
         type: string
@@ -2964,6 +3013,9 @@ definitions:
         items:
           $ref: '#/definitions/match.PlayerDetail'
         type: array
+      public_id:
+        description: 玩家看到的 22 位对局编号
+        type: string
       released_at:
         description: 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放
         type: string
@@ -2986,7 +3038,8 @@ definitions:
       finished_at:
         type: string
       id:
-        type: integer
+        description: 22 位 Base64URL 对局编号
+        type: string
       mode:
         type: string
       phase:
@@ -3016,8 +3069,9 @@ definitions:
   match.MatchmakingStatus:
     properties:
       match_id:
-        description: 正在进行中的对局, 没有时为 0
-        type: integer
+        description: 正在进行中的对局编号, 没有时为 null
+        type: string
+        x-nullable: true
       queue:
         allOf:
         - $ref: '#/definitions/match.QueueStatus'
@@ -3034,6 +3088,8 @@ definitions:
         type: string
       id:
         type: integer
+      is_agent:
+        type: boolean
       is_bot:
         type: boolean
       match_id:
@@ -3055,6 +3111,8 @@ definitions:
     properties:
       avatar_url:
         type: string
+      is_agent:
+        type: boolean
       is_self:
         description: 是否为当前用户
         type: boolean
@@ -3484,8 +3542,20 @@ definitions:
     type: object
   playersettings.Settings:
     properties:
+      audio_muted:
+        type: boolean
       keep_one_collectible:
         type: boolean
+      master_volume:
+        type: integer
+      music_volume:
+        type: integer
+      pause_on_hidden:
+        type: boolean
+      sfx_volume:
+        type: integer
+      ui_volume:
+        type: integer
       updated_at:
         type: string
       version:
@@ -3493,13 +3563,32 @@ definitions:
     type: object
   playersettings.UpdateRequest:
     properties:
+      audio_muted:
+        type: boolean
       keep_one_collectible:
         type: boolean
+      master_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
+      music_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
+      pause_on_hidden:
+        type: boolean
+      sfx_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
+      ui_volume:
+        maximum: 100
+        minimum: 0
+        type: integer
       version:
         minimum: 0
         type: integer
     required:
-    - keep_one_collectible
     - version
     type: object
   ranked.ListTiersResponseData:
@@ -4027,6 +4116,26 @@ definitions:
     - ends_at
     - name
     - starts_at
+    type: object
+  settings.AgentSettings:
+    properties:
+      daily_limit:
+        maximum: 10000
+        minimum: 1
+        type: integer
+      enabled:
+        type: boolean
+      pve:
+        type: boolean
+      ranked:
+        type: boolean
+      round_seconds:
+        maximum: 120
+        minimum: 5
+        type: integer
+      venues:
+        maxLength: 2048
+        type: string
     type: object
   settings.Category:
     properties:
@@ -7441,54 +7550,6 @@ paths:
       tags:
       - admin
   /api/v1/admin/mail-broadcasts:
-    get:
-      description: 从新到旧, 带上已放进信箱和已领取附件的人数
-      parameters:
-      - in: query
-        minimum: 1
-        name: current
-        type: integer
-      - description: 按标题搜索, 不区分大小写
-        in: query
-        maxLength: 64
-        name: keyword
-        type: string
-      - in: query
-        maximum: 100
-        minimum: 1
-        name: size
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/reply.Response'
-            - properties:
-                data:
-                  $ref: '#/definitions/mailboxadmin.ListBroadcastsResponseData'
-              type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/reply.Response'
-      summary: 获取全服邮件列表
-      tags:
-      - admin
     post:
       consumes:
       - application/json
@@ -7586,7 +7647,7 @@ paths:
       - admin
   /api/v1/admin/mails:
     get:
-      description: 从新到旧, 包括已删除的邮件, 带上收件人的用户名
+      description: 按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。
       parameters:
       - in: query
         minimum: 1
@@ -7716,6 +7777,10 @@ paths:
     get:
       description: 包含每个座位是真人还是人机, 按开始时间从新到旧
       parameters:
+      - description: 仅智能体参与的对局
+        in: query
+        name: agent_only
+        type: boolean
       - in: query
         minimum: 1
         name: current
@@ -7728,6 +7793,10 @@ paths:
         in: query
         maxLength: 32
         name: prefix
+        type: string
+      - description: 精确查找玩家看到的 22 位对局编号
+        in: query
+        name: public_id
         type: string
       - in: query
         maximum: 100
@@ -8063,7 +8132,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下引用到的本站图片;
+        zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下的图片和 audio/ 下的品质音效;
         已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段
       parameters:
       - description: request body
@@ -10715,17 +10784,75 @@ paths:
       summary: 获取全部用户的余额流水
       tags:
       - admin
+  /api/v1/agent-tokens:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/agentapi.Access'
+              type: object
+      summary: 查看智能体接入设置和自己的有效密钥
+      tags:
+      - agent
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 密钥
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/agentapi.CreateRequest'
+      - description: 匹配或排位验证
+        in: header
+        name: X-Captcha-Token
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/agentapi.Created'
+              type: object
+      summary: 创建智能体密钥，明文只返回一次
+      tags:
+      - agent
+  /api/v1/agent-tokens/{id}:
+    delete:
+      parameters:
+      - description: 密钥编号
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 撤销自己的智能体密钥
+      tags:
+      - agent
   /api/v1/auctions/{match_id}:
     get:
       description: 进行中时只公开货仓大小、已经扫出的轮廓和自己的出价、反馈与情报, 结算后公开全部藏品、每个座位的出价和用过的道具; 断线重连后用它恢复,
         之后以 ws 推送的 auction:updated 为准。出价通过 ws 消息 auction:bid 提交, 道具通过 auction:use
         使用
       parameters:
-      - description: match id
+      - description: 对局编号 (22 位 Base64URL)
         in: path
         name: match_id
         required: true
-        type: integer
+        type: string
       produces:
       - application/json
       responses:
@@ -10766,11 +10893,11 @@ paths:
       description: 效果属于对局场景、地图的道具规则允许且数量大于 0 的物品; 不检查阶段、剩余次数和练习局, 以 self.uses_left
         为准。道具通过 ws 消息 auction:use 使用
       parameters:
-      - description: match id
+      - description: 对局编号 (22 位 Base64URL)
         in: path
         name: match_id
         required: true
-        type: integer
+        type: string
       produces:
       - application/json
       responses:
@@ -12219,11 +12346,11 @@ paths:
   /api/v1/matches/{id}:
     get:
       parameters:
-      - description: match id
+      - description: 对局编号 (22 位 Base64URL)
         in: path
         name: id
         required: true
-        type: integer
+        type: string
       produces:
       - application/json
       responses:
@@ -12345,7 +12472,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 凑够一局时立即开局, 此时返回的 match_id 不为 0, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时,
+      description: 凑够一局时立即开局, 此时返回的 match_id 不为 null, 并推送 match:updated; 否则排队等待, 玩法允许人机补位时,
         排队人数达到玩法的最少真人数且等到补位时间后用人机补齐; 同一 IP 或同一设备(cookie bc_device, 没有时写入)的账号不排进同一局,
         最近一起打过的人优先不排进同一局。已在同一个队列中时不重复加入。不满足玩法的条件(如余额不足)时返回 403; 开局时不满足条件会被移出队列并推送
         match:matchmaking_rejected
@@ -12552,7 +12679,7 @@ paths:
     patch:
       consumes:
       - application/json
-      description: 修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置
+      description: 仅提交需要修改的字段, 音量为 0 到 100 的整数。修改后立即生效; 版本不同返回 409, 不覆盖其他设备刚保存的设置
       parameters:
       - description: request body
         in: body
@@ -13014,8 +13141,8 @@ paths:
       consumes:
       - multipart/form-data
       description: |-
-        multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片(管理员);
-        按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload
+        multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片、reveal 品质音效(管理员);
+        音效支持 5 秒以内的 16 位 PCM WAV, 上限 1 MiB; 图片按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload
       parameters:
       - description: 用途
         enum:
@@ -13023,11 +13150,12 @@ paths:
         - item
         - venue
         - shop
+        - reveal
         in: formData
         name: purpose
         required: true
         type: string
-      - description: 图片
+      - description: 图片或音效
         in: formData
         name: file
         required: true
@@ -13068,7 +13196,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/reply.Response'
-      summary: 上传图片
+      summary: 上传图片或品质音效
       tags:
       - upload
   /api/v1/venues:

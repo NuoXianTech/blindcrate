@@ -1,0 +1,143 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package agentapi
+
+import (
+	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
+	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
+	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
+	"github.com/NuoXianTech/blindcrate/internal/captcha"
+	"github.com/NuoXianTech/blindcrate/internal/db"
+	"github.com/NuoXianTech/blindcrate/internal/logger"
+	"github.com/gin-gonic/gin"
+)
+
+const (
+	actionCreate = "agent.create"
+	actionRevoke = "agent.revoke"
+)
+
+func init() {
+	audit.RegisterAction(actionCreate, "创建智能体密钥")
+	audit.RegisterAction(actionRevoke, "撤销智能体密钥")
+}
+
+type Access struct {
+	Settings *settings.AgentSettings `json:"settings"`
+	Tokens   []agent.Token           `json:"tokens"`
+}
+
+type CreateRequest struct {
+	Name     string `json:"name" binding:"required,max=48"`
+	Days     int    `json:"days" binding:"oneof=1 7 30 90"`
+	Ranked   bool   `json:"ranked"`
+	UseItems bool   `json:"use_items"`
+}
+
+type Created struct {
+	Key   string      `json:"key"`
+	Token agent.Token `json:"token"`
+}
+
+// List
+// @Tags agent
+// @Summary 查看智能体接入设置和自己的有效密钥
+// @Success 200 {object} reply.Response{data=Access}
+// @Router /api/v1/agent-tokens [get]
+func List(c *gin.Context) {
+	tx := db.DB(c.Request.Context())
+	cfg, err := settings.Agent.Load(tx)
+	if err != nil {
+		reply.Fail(c, err, "[Agent] settings")
+		return
+	}
+	var tokens []agent.Token
+	if err := tx.Where("user_id = ? AND expires_at > NOW()", auth.CurrentUser(c).ID).Order("id DESC").Find(&tokens).Error; err != nil {
+		reply.Fail(c, err, "[Agent] list")
+		return
+	}
+	reply.OK(c, Access{Settings: cfg, Tokens: tokens})
+}
+
+// Create
+// @Tags agent
+// @Summary 创建智能体密钥，明文只返回一次
+// @Accept json
+// @Param request body CreateRequest true "密钥"
+// @Param X-Captcha-Token header string false "匹配或排位验证"
+// @Success 200 {object} reply.Response{data=Created}
+// @Router /api/v1/agent-tokens [post]
+func Create(c *gin.Context) {
+	var req CreateRequest
+	if !reply.JSON(c, &req) {
+		return
+	}
+	scene := captcha.SceneMatch
+	if req.Ranked {
+		scene = captcha.SceneRanked
+	}
+	if !captcha.Check(c, scene) {
+		return
+	}
+	t := agent.Token{UserID: auth.CurrentUser(c).ID, Device: match.DeviceOf(c), Name: req.Name, Ranked: req.Ranked, UseItems: req.UseItems, ExpiresAt: time.Now().AddDate(0, 0, req.Days)}
+	raw, err := agent.Issue(db.DB(c.Request.Context()), &t)
+	if err != nil {
+		reply.Fail(c, err, "[Agent] create")
+		return
+	}
+	audit.Record(c, t.UserID, audit.ScopeUser, actionCreate, "agent_token", t.ID, map[string]interface{}{"ranked": t.Ranked, "use_items": t.UseItems, "days": req.Days})
+	reply.OK(c, Created{Key: raw, Token: t})
+}
+
+// Revoke
+// @Tags agent
+// @Summary 撤销自己的智能体密钥
+// @Param id path int true "密钥编号"
+// @Success 200 {object} reply.Response
+// @Router /api/v1/agent-tokens/{id} [delete]
+func Revoke(c *gin.Context) {
+	id, ok := reply.ID(c, "id")
+	if !ok {
+		return
+	}
+	uid := auth.CurrentUser(c).ID
+	result := db.DB(c.Request.Context()).Where("id = ? AND user_id = ?", id, uid).Delete(&agent.Token{})
+	if result.Error != nil {
+		reply.Fail(c, result.Error, "[Agent] revoke")
+		return
+	}
+	if result.RowsAffected > 0 {
+		if err := match.ClearAgentQueue(c.Request.Context(), uid, id); err != nil {
+			logger.ErrorF(c.Request.Context(), "[Agent] cancel queue after revocation: %v", err)
+		}
+		audit.Record(c, uid, audit.ScopeUser, actionRevoke, "agent_token", id, nil)
+	}
+	reply.OK(c, nil)
+}
