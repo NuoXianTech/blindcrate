@@ -7828,6 +7828,10 @@ paths:
     get:
       description: 包含每个座位是真人还是人机, 按开始时间从新到旧
       parameters:
+      - description: 仅智能体参与的对局
+        in: query
+        name: agent_only
+        type: boolean
       - in: query
         minimum: 1
         name: current

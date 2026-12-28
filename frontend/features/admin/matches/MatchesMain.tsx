@@ -33,6 +33,7 @@ const VENUE_LIMIT = 100;
  */
 export function MatchesMain() {
   const searchParams = useSearchParams();
+  const [source, setSource] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [kind, setKind] = useState(ALL);
   const [venue, setVenue] = useState(ALL);
@@ -54,8 +55,9 @@ export function MatchesMain() {
         suffix: venue === ALL ? undefined : venue,
         user_id: userID,
         other_id: otherID,
+        agent_only: source === 'agent' || undefined,
       }),
-      [status, kind, venue, userID, otherID],
+      [status, kind, venue, userID, otherID, source],
   );
 
   useEffect(() => {
@@ -138,6 +140,15 @@ export function MatchesMain() {
             </Badge>
           )}
         </form>
+        <Select value={source} onValueChange={changeFilter(setSource)}>
+          <SelectTrigger className="sm:w-36" aria-label="对局来源">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>全部对局</SelectItem>
+            <SelectItem value="agent">智能体参与</SelectItem>
+          </SelectContent>
+        </Select>
         <Select value={status} onValueChange={changeFilter(setStatus)}>
           <SelectTrigger className="sm:w-32" aria-label="状态">
             <SelectValue />

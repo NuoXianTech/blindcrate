@@ -3369,6 +3369,12 @@ const docTemplate = `{
                 "summary": "获取对局列表",
                 "parameters": [
                     {
+                        "type": "boolean",
+                        "description": "仅智能体参与的对局",
+                        "name": "agent_only",
+                        "in": "query"
+                    },
+                    {
                         "minimum": 1,
                         "type": "integer",
                         "name": "current",
