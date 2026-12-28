@@ -145,9 +145,9 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	return tx.Create(player).Error
 }
 
-// practice 是否改为练习局: 人机和 AI 模式下地图只能练习, 或当天人机模式的净收益达到全局上限, 或在这张地图的净收益达到地图的上限
+// practice 是否改为练习局: 人机模式下地图只能练习, 或当天人机模式的净收益达到全局上限, 或在这张地图的净收益达到地图的上限
 func (vm *venueMode) practice(tx *gorm.DB, userID uint64) (bool, error) {
-	if economyMode(vm.kind) != venue.ModePve {
+	if vm.kind != venue.ModePve {
 		return false, nil
 	}
 	v := vm.venue

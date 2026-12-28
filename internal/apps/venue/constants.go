@@ -35,7 +35,6 @@ package venue
 
 // 模式, 拼进玩法代码和统计范围
 const (
-	ModeAI     = "ai"     // 四名玩家的智能体，使用人机地图和收益上限
 	ModePve    = "pve"    // 人机模式, 1 个真人和 3 个人机
 	ModeRanked = "ranked" // 排位模式, 至少 2 个真人, 不够时用人机补齐
 )

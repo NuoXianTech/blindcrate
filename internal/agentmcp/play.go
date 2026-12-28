@@ -46,7 +46,7 @@ type ticket struct {
 type startInput struct {
 	ticket
 	Venue string `json:"venue" jsonschema:"地图代码"`
-	Mode  string `json:"mode" jsonschema:"pve、ai 或 ranked"`
+	Mode  string `json:"mode" jsonschema:"pve 或 ranked"`
 }
 
 type bidInput struct {

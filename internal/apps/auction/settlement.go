@@ -169,7 +169,7 @@ func (st *state) settleWarehouse(tx *gorm.DB) error {
 		}
 		increments[p.UserID] = values
 	}
-	if err := stats.AddBatch(tx, increments, stats.MatchScopes(a.Venue.Code, economyMode(st.kind())), now); err != nil {
+	if err := stats.AddBatch(tx, increments, stats.MatchScopes(a.Venue.Code, st.kind()), now); err != nil {
 		return err
 	}
 	if sold > 0 && st.kind() == venue.ModeRanked {
@@ -342,15 +342,7 @@ func matchKey(matchID uint64, action string, userID uint64) string {
 	return fmt.Sprintf("match:%d:%s:%d", matchID, action, userID)
 }
 
-// economyMode AI 专场与人机模式共用每日全局和分地图统计，切换队列不会重置额度。
-func economyMode(kind string) string {
-	if kind == venue.ModeAI {
-		return venue.ModePve
-	}
-	return kind
-}
-
-// kind 这局的模式, 即玩法代码中冒号之前的部分
+// kind 这局的模式, venue.ModePve 或 venue.ModeRanked, 即玩法代码中冒号之前的部分
 func (st *state) kind() string {
 	kind, _, _ := strings.Cut(st.match.Mode, ":")
 	return kind

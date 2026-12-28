@@ -57,16 +57,18 @@ type Token struct {
 func (Token) TableName() string { return "agent_tokens" }
 
 func (t Token) Allows(cfg *settings.AgentSettings, mode string) bool {
+	return AllowsMode(cfg, mode) && (mode != "ranked" || t.Ranked)
+}
+
+func AllowsMode(cfg *settings.AgentSettings, mode string) bool {
 	if !cfg.Enabled {
 		return false
 	}
 	switch mode {
 	case "pve":
 		return cfg.PVE
-	case "ai":
-		return cfg.AI
 	case "ranked":
-		return cfg.Ranked && t.Ranked
+		return cfg.Ranked
 	}
 	return false
 }

@@ -33,9 +33,9 @@ import (
 )
 
 func TestTokenScope(t *testing.T) {
-	cfg := &settings.AgentSettings{Enabled: true, PVE: true, AI: true}
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true}
 	token := Token{Ranked: true}
-	if !token.Allows(cfg, "pve") || !token.Allows(cfg, "ai") || token.Allows(cfg, "ranked") || token.Allows(cfg, "admin") {
+	if !token.Allows(cfg, "pve") || token.Allows(cfg, "ranked") || token.Allows(cfg, "admin") {
 		t.Fatal("mode policy")
 	}
 	cfg.Ranked = true
@@ -43,7 +43,7 @@ func TestTokenScope(t *testing.T) {
 		t.Fatal("ranked needs both grants")
 	}
 	cfg.Enabled = false
-	for _, mode := range []string{"pve", "ai", "ranked"} {
+	for _, mode := range []string{"pve", "ranked"} {
 		if token.Allows(cfg, mode) {
 			t.Fatal(mode)
 		}
@@ -64,7 +64,7 @@ func TestTokenSecrets(t *testing.T) {
 
 func TestAgentDefaults(t *testing.T) {
 	cfg := settings.Agent.Default()
-	if cfg.Enabled || !cfg.PVE || !cfg.AI || cfg.Ranked || cfg.DailyLimit != 20 || cfg.RoundSeconds != 60 {
+	if cfg.Enabled || !cfg.PVE || cfg.Ranked || cfg.DailyLimit != 20 || cfg.RoundSeconds != 60 {
 		t.Fatal(cfg)
 	}
 }
