@@ -35,6 +35,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/captcha"
 	"github.com/NuoXianTech/blindcrate/internal/db"
+	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -132,6 +133,9 @@ func Revoke(c *gin.Context) {
 		return
 	}
 	if result.RowsAffected > 0 {
+		if err := match.ClearAgentQueue(c.Request.Context(), uid, id); err != nil {
+			logger.ErrorF(c.Request.Context(), "[Agent] cancel queue after revocation: %v", err)
+		}
 		audit.Record(c, uid, audit.ScopeUser, actionRevoke, "agent_token", id, nil)
 	}
 	reply.OK(c, nil)

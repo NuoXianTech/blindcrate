@@ -26,6 +26,7 @@ package agentmcp
 
 import (
 	"context"
+	"crypto/rand"
 	"regexp"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
+	"github.com/redis/go-redis/v9"
 )
 
 type ticket struct {
@@ -68,6 +70,7 @@ type actions struct {
 }
 
 type game struct {
+	Reason      string                 `json:"reason,omitempty"`
 	RequestID   string                 `json:"request_id"`
 	Status      string                 `json:"status"`
 	Queue       *match.QueueStatus     `json:"queue,omitempty"`
@@ -153,7 +156,21 @@ func readGame(ctx context.Context, c caller, in ticket, m *match.Match) (game, e
 			return game{Status: "queued", RequestID: in.RequestID, Queue: q}, nil
 		}
 		// Redis 取出队列到组局事务提交之间可能暂时查不到，重查同一个请求即可。
-		return game{Status: "not_found", RequestID: in.RequestID}, nil
+		status, reason, err := match.AgentOutcome(ctx, &match.AgentTicket{TokenID: c.token.ID, RequestID: in.RequestID})
+		if err != nil {
+			return game{}, err
+		}
+		if status == "" {
+			req, err := match.CurrentAgentRequest(ctx, c.token)
+			if err != nil {
+				return game{}, err
+			}
+			status = "not_found"
+			if req == in.RequestID {
+				status = "forming"
+			}
+		}
+		return game{Status: status, Reason: reason, RequestID: in.RequestID}, nil
 	}
 	view, err := auction.QueryAuction(ctx, c.token.UserID, m.PublicID)
 	if err != nil {
@@ -170,6 +187,14 @@ func observe(in ticket, v *auction.AuctionView, now time.Time) game {
 	}
 	if v.Lot > 0 && int(v.Lot) <= len(v.Lots) {
 		lot := v.Lots[v.Lot-1]
+		// 开箱明细由网页展示，智能体仅需成交摘要。
+		lot.Pieces = nil
+		lot.Seats = nil
+		lot.ScanFrom = nil
+		if lot.Outcome != "" {
+			lot.Footprints = nil
+			lot.Bids = nil
+		}
 		out.Lot = &lot
 		if v.Self.CanBid && out.RemainingMS > 0 && v.Warehouse == nil {
 			out.Actions = actions{CanBid: true, CanHold: true, MinBid: max(lot.StartPrice, v.Self.Bid), MaxBid: v.Self.Remaining}
@@ -206,6 +231,12 @@ func cancelQueue(ctx context.Context, c caller, in ticket) (game, error) {
 	return getMatch(ctx, c, in)
 }
 
+// 到期后的旧请求不能释放新请求持有的锁。
+var releaseWait = redis.NewScript(`
+if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end
+return 0
+`)
+
 func waitForUpdate(ctx context.Context, c caller, in waitInput) (game, error) {
 	if in.AfterVersion < 0 {
 		return game{}, fault.Invalid(fault.InvalidParams)
@@ -214,7 +245,24 @@ func waitForUpdate(ctx context.Context, c caller, in waitInput) (game, error) {
 	if ok, _ := ratelimit.Allow(ctx, ratelimit.UserKey("mcp:wait", c.token.UserID), ratelimit.PerSecond(1)); !ok {
 		return game{}, fault.TooFrequent("请等待上一次请求结束")
 	}
-	ticker := time.NewTicker(time.Second)
+	key := ratelimit.UserKey("mcp:waiting", c.token.UserID)
+	owner := rand.Text()
+	acquired, err := db.Redis.SetNX(ctx, key, owner, 20*time.Second).Result()
+	if err != nil {
+		return game{}, err
+	}
+	if !acquired {
+		return game{}, fault.TooFrequent("已有等待中的请求")
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		releaseWait.Run(cleanup, db.Redis, []string{key}, owner)
+	}()
+	sub := db.Redis.Subscribe(ctx, match.AgentEvents(c.token.ID))
+	defer sub.Close()
+	changes := sub.Channel()
+	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
 		m, err := c.current(ctx, in.ticket)
@@ -226,13 +274,17 @@ func waitForUpdate(ctx context.Context, c caller, in waitInput) (game, error) {
 		}
 		if m == nil {
 			g, err := readGame(ctx, c, in.ticket, nil)
-			if err != nil || g.Queue == nil {
+			if err != nil || g.Queue == nil || in.AfterVersion != 0 {
 				return g, err
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return game{}, ctx.Err()
+		case _, open := <-changes:
+			if !open {
+				changes = nil
+			}
 		case <-ticker.C:
 		}
 		tx := db.DB(ctx)

@@ -1,25 +1,25 @@
 /*
- * MIT License
- *
- * Copyright (c) 2026 nuoxi4n, NuoXianTech
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
+* MIT License
+*
+* Copyright (c) 2026 nuoxi4n, NuoXianTech
+*
+* Permission is hereby granted, free of charge, to any person obtaining a copy
+* of this software and associated documentation files (the "Software"), to deal
+* in the Software without restriction, including without limitation the rights
+* to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+* copies of the Software, and to permit persons to whom the Software is
+* furnished to do so, subject to the following conditions:
+*
+* The above copyright notice and this permission notice shall be included in all
+* copies or substantial portions of the Software.
+*
+* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+* IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+* FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+* AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+* LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+* OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+* SOFTWARE.
  */
 
 package match
@@ -41,6 +41,12 @@ func queueKeys(modeCode string) []string {
 // 返回 {0, 加入时间}: 新加入; {1, 加入时间}: 已在同一个队列中; {2, 玩法}: 已在其他队列中。
 var joinScript = redis.NewScript(`
 local current = redis.call('HGET', KEYS[2], ARGV[1])
+if not current then
+	local pending = redis.call('HGET', KEYS[3], ARGV[1])
+	if pending and cjson.decode(pending).agent and redis.call('ZSCORE','blindcrate:matchmaking:agent_deadlines',ARGV[1]) then
+		return {2, ARGV[2]}
+	end
+end
 if current then
 	local previous = cjson.decode(redis.call('HGET', KEYS[3], ARGV[1]) or '{}').agent
 	local nextTicket = cjson.decode(ARGV[4]).agent
@@ -53,9 +59,15 @@ if current then
 	redis.call('SADD', KEYS[4], ARGV[2])
 	return {1, redis.call('ZSCORE', KEYS[1], ARGV[1])}
 end
+if ARGV[5] then
+	local t = cjson.decode(ARGV[4]).agent
+	if redis.call('EXISTS', 'blindcrate:agent:result:'..t.token_id..':'..t.request_id) == 1 then
+		return {3, ARGV[2]}
+	end
+	redis.call('ZADD', KEYS[5], ARGV[5], ARGV[1])
+end
 redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
 redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
-if ARGV[5] then redis.call('ZADD',KEYS[5],ARGV[5],ARGV[1]) end
 redis.call('SADD', KEYS[4], ARGV[2])
 if ARGV[4] == '' then
 	redis.call('HDEL', KEYS[3], ARGV[1])
@@ -71,13 +83,18 @@ return {0, ARGV[3]}
 // ARGV[1] 用户 ID, ARGV[2] 玩法, ARGV[3] 可选的匹配版本。
 var leaveScript = redis.NewScript(`
 if redis.call('HGET', KEYS[2], ARGV[1]) == ARGV[2] then
-	if ARGV[4] and redis.call('HGET', KEYS[3], ARGV[1]) ~= ARGV[4] then return 0 end
+	local snapshot=redis.call('HGET', KEYS[3], ARGV[1])
+	if ARGV[4] and snapshot ~= ARGV[4] then return 0 end
 	if ARGV[3] then
-		local raw = redis.call('HGET', KEYS[3], ARGV[1])
-		local origin = raw and cjson.decode(raw) or {}
+		local origin = snapshot and cjson.decode(snapshot) or {}
 		if (origin.match_id or '0') ~= ARGV[3] then
 			return 0
 		end
+	end
+	local t=snapshot and cjson.decode(snapshot).agent
+	if t then
+		redis.call('SET','blindcrate:agent:result:'..t.token_id..':'..t.request_id,'cancelled','EX',900)
+		redis.call('PUBLISH','blindcrate:agent:events:'..t.token_id,'changed')
 	end
 	redis.call('HDEL', KEYS[2], ARGV[1])
 	redis.call('HDEL', KEYS[3], ARGV[1])
@@ -293,6 +310,12 @@ local popped = redis.call('ZRANGE', KEYS[1], 0, -1)
 for _, member in ipairs(popped) do
 	redis.call('ZREM', KEYS[1], member)
 	if redis.call('HGET', KEYS[2], member) == ARGV[1] then
+		local raw = redis.call('HGET', KEYS[3], member)
+		local t = raw and cjson.decode(raw).agent
+		if t then
+			redis.call('SET','blindcrate:agent:result:'..t.token_id..':'..t.request_id,'rejected:匹配玩法已关闭','EX',900,'NX')
+			redis.call('PUBLISH','blindcrate:agent:events:'..t.token_id,'changed')
+		end
 		redis.call('HDEL', KEYS[2], member)
 		redis.call('HDEL', KEYS[3], member)
 	end
