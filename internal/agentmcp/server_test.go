@@ -141,11 +141,11 @@ func TestObserve(t *testing.T) {
 	now := time.Now()
 	end := now.Add(time.Second)
 	v := &auction.AuctionView{PublicView: auction.PublicView{Round: 5, LotRound: 1, Lot: 2, PhaseEndsAt: &end, Lots: []auction.LotView{{StartPrice: 100}, {StartPrice: 500}}}, Self: auction.SelfView{CanBid: true, Remaining: 1200, Bid: 700}}
-	g := observe(ticket{"a"}, v, now)
-	if g.Round != 5 || g.Actions.MinBid != 700 || g.Actions.MaxBid != 1200 || !g.Actions.CanHold || g.RemainingMS != 1000 {
+	g := observe(ticket{"a"}, v, now, false)
+	if g.Round != 5 || g.Actions.MinBid != 700 || g.Actions.MaxBid != 1200 || !g.Actions.CanHold || g.RemainingMS != 1000 || g.DeadlineMS != end.UnixMilli() || g.Actions.CanUseItem {
 		t.Fatal(g)
 	}
-	if observe(ticket{"a"}, v, end).Actions.CanBid {
+	if observe(ticket{"a"}, v, end, true).Actions.CanBid {
 		t.Fatal("expired")
 	}
 }
@@ -175,5 +175,18 @@ func TestMissingCosts(t *testing.T) {
 	got := missingCosts(lines, "coin", 100, map[string]int64{"coin": 105}, map[uint64]int64{2: 1})
 	if len(got) != 2 || got[0].Amount != 5 || got[1].Amount != 2 {
 		t.Fatal(got)
+	}
+}
+
+func TestItemWindow(t *testing.T) {
+	now := time.Now()
+	end := now.Add(time.Second)
+	v := &auction.AuctionView{PublicView: auction.PublicView{Status: "playing", Phase: auction.PhaseBidding, PhaseEndsAt: &end, Lot: 1, Lots: []auction.LotView{{}}}, Self: auction.SelfView{Seat: 1, UsesLeft: 1, Submitted: true}}
+	if !observe(ticket{"a"}, v, now, true).Actions.CanUseItem || observe(ticket{"a"}, v, end, true).Actions.CanUseItem {
+		t.Fatal("item window")
+	}
+	v.Lots[0].Contenders = []int16{2}
+	if observe(ticket{"a"}, v, now, true).Actions.CanUseItem {
+		t.Fatal("not contender")
 	}
 }

@@ -135,5 +135,5 @@ func useItem(ctx context.Context, c caller, in itemInput) (game, error) {
 	if err != nil {
 		return game{}, err
 	}
-	return observe(in.ticket, v, time.Now()), nil
+	return observe(in.ticket, v, time.Now(), c.token.UseItems), nil
 }

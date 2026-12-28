@@ -28,6 +28,7 @@ import (
 	"context"
 	"crypto/rand"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,18 +60,24 @@ type bidInput struct {
 }
 
 type waitInput struct {
+	UntilBid bool `json:"until_bid,omitempty" jsonschema:"跳过不能出价的中间阶段，直到可出价、终局或超时"`
+	Compact  bool `json:"compact,omitempty" jsonschema:"超时且版本不变时省略重复快照"`
 	ticket
 	AfterVersion int64 `json:"after_version"`
 }
 
 type actions struct {
-	CanBid  bool  `json:"can_bid"`
-	MinBid  int64 `json:"min_bid"`
-	MaxBid  int64 `json:"max_bid"`
-	CanHold bool  `json:"can_hold"`
+	CanUseItem  bool   `json:"can_use_item" jsonschema:"仅表示本轮权限，具体库存和道具效果仍需核对"`
+	ItemBlocked string `json:"item_blocked,omitempty"`
+	CanBid      bool   `json:"can_bid"`
+	MinBid      int64  `json:"min_bid"`
+	MaxBid      int64  `json:"max_bid"`
+	CanHold     bool   `json:"can_hold"`
 }
 
 type game struct {
+	Unchanged   bool                   `json:"unchanged,omitempty"`
+	DeadlineMS  int64                  `json:"deadline_ms,omitempty" jsonschema:"当前阶段截止时间，Unix 毫秒"`
 	Reason      string                 `json:"reason,omitempty"`
 	RequestID   string                 `json:"request_id"`
 	Status      string                 `json:"status"`
@@ -183,13 +190,14 @@ func readGame(ctx context.Context, c caller, in ticket, m *match.Match) (game, e
 	if err != nil {
 		return game{}, err
 	}
-	return observe(in, view, time.Now()), nil
+	return observe(in, view, time.Now(), c.token.UseItems), nil
 }
 
 // observe 只接受玩家视角，省去已开过的货仓和无关的道具信息。
-func observe(in ticket, v *auction.AuctionView, now time.Time) game {
+func observe(in ticket, v *auction.AuctionView, now time.Time, allowItems bool) game {
 	out := game{RequestID: in.RequestID, MatchID: v.MatchID.String(), Status: v.Status, Phase: v.Phase, Mode: v.Mode, Round: v.Round, Version: v.Version, LotRound: v.LotRound, LotCount: v.LotCount, Self: &v.Self, Host: v.Host, Result: v.Warehouse}
 	if v.PhaseEndsAt != nil {
+		out.DeadlineMS = v.PhaseEndsAt.UnixMilli()
 		out.RemainingMS = max(0, v.PhaseEndsAt.Sub(now).Milliseconds())
 	}
 	if v.Lot > 0 && int(v.Lot) <= len(v.Lots) {
@@ -205,6 +213,20 @@ func observe(in ticket, v *auction.AuctionView, now time.Time) game {
 		out.Lot = &lot
 		if v.Self.CanBid && out.RemainingMS > 0 && v.Warehouse == nil {
 			out.Actions = actions{CanBid: true, CanHold: true, MinBid: max(lot.StartPrice, v.Self.Bid), MaxBid: v.Self.Remaining}
+		}
+		switch {
+		case !allowItems:
+			out.Actions.ItemBlocked = "not_authorized"
+		case v.Warehouse != nil || v.Status != match.StatusPlaying || v.Phase != auction.PhaseBidding || out.RemainingMS <= 0:
+			out.Actions.ItemBlocked = "not_bidding"
+		case v.Self.IsPractice:
+			out.Actions.ItemBlocked = "practice"
+		case v.Self.UsesLeft <= 0:
+			out.Actions.ItemBlocked = "no_uses_left"
+		case len(lot.Contenders) > 0 && !slices.Contains(lot.Contenders, v.Self.Seat):
+			out.Actions.ItemBlocked = "not_contender"
+		default:
+			out.Actions.CanUseItem = true
 		}
 	}
 	return out
@@ -225,7 +247,7 @@ func placeBid(ctx context.Context, c caller, in bidInput) (game, error) {
 	if err != nil {
 		return game{}, err
 	}
-	return observe(in.ticket, v, time.Now()), nil
+	return observe(in.ticket, v, time.Now(), c.token.UseItems), nil
 }
 
 func cancelQueue(ctx context.Context, c caller, in ticket) (game, error) {
@@ -269,6 +291,10 @@ func waitForUpdate(ctx context.Context, c caller, in waitInput) (game, error) {
 	sub := db.Redis.Subscribe(ctx, match.AgentEvents(c.token.ID))
 	defer sub.Close()
 	changes := sub.Channel()
+	seen := in.AfterVersion
+	checked := !in.UntilBid
+	timer := time.NewTimer(time.Until(end))
+	defer timer.Stop()
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -276,12 +302,22 @@ func waitForUpdate(ctx context.Context, c caller, in waitInput) (game, error) {
 		if err != nil {
 			return game{}, err
 		}
-		if time.Now().After(end) || m != nil && (m.Version != in.AfterVersion || m.Status != match.StatusPlaying || m.ReleasedAt != nil) {
-			return readGame(ctx, c, in.ticket, m)
-		}
-		if m == nil {
+		expired := !time.Now().Before(end)
+		if m != nil {
+			terminal := m.Status != match.StatusPlaying || m.ReleasedAt != nil
+			if expired && in.Compact && !terminal && m.Version == in.AfterVersion && checked && seen == m.Version {
+				return game{RequestID: in.RequestID, Status: m.Status, Version: m.Version, Unchanged: true}, nil
+			}
+			if terminal || expired || !checked || seen != m.Version {
+				g, err := readGame(ctx, c, in.ticket, m)
+				if err != nil || terminal || expired || !in.UntilBid || g.Actions.CanBid || g.Result != nil || g.Status != match.StatusPlaying {
+					return g, err
+				}
+				checked, seen = true, g.Version
+			}
+		} else {
 			g, err := readGame(ctx, c, in.ticket, nil)
-			if err != nil || g.Queue == nil || in.AfterVersion != 0 {
+			if expired || err != nil || g.Queue == nil || in.AfterVersion != 0 {
 				return g, err
 			}
 		}
@@ -292,6 +328,7 @@ func waitForUpdate(ctx context.Context, c caller, in waitInput) (game, error) {
 			if !open {
 				changes = nil
 			}
+		case <-timer.C:
 		case <-ticker.C:
 		}
 		tx := db.DB(ctx)

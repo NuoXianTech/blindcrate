@@ -149,7 +149,7 @@ func newServer() *mcp.Server {
 	tool(s, "start_match", "按地图代码匹配。pve 与人机对局（可消耗资金、获得藏品，达到上限后练习），ranked 与真人排位，会扣费并影响段位。", false, startMatch)
 	tool(s, "get_match", "用开局时的 request_id 恢复排队、对局或结算。", true, getMatch)
 	tool(s, "place_bid", "按仓库的 round 出价，金额为最小货币单位的整数，0 表示不加价。非练习局成交会消耗资金。", false, placeBid)
-	tool(s, "wait_for_update", "等待版本变化，最多 15 秒。排队时 after_version 传 0。", true, waitForUpdate)
+	tool(s, "wait_for_update", "等待版本变化，最多 15 秒。排队时 after_version 传 0。until_bid 跳过不能出价的阶段，compact 在超时且版本未变时只返回摘要。", true, waitForUpdate)
 	tool(s, "cancel_matchmaking", "取消该请求尚未完成的匹配，不能退出已开始的对局。", false, cancelQueue)
 	return s
 }
