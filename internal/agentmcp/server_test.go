@@ -37,8 +37,29 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestForwarded(t *testing.T) {
+	for _, tc := range []struct {
+		peer, client string
+		want         bool
+	}{
+		{"127.0.0.1:9000", "", false}, {"127.0.0.1:9000", "192.0.2.1", true}, {"192.0.2.2:9000", "192.0.2.1", false}, {"127.0.0.1:9000", "127.0.0.1", false},
+	} {
+		c, r := gin.CreateTestContext(httptest.NewRecorder())
+		if err := r.SetTrustedProxies([]string{"127.0.0.1"}); err != nil {
+			t.Fatal(err)
+		}
+		c.Request = httptest.NewRequest("POST", "https://game.example/mcp", nil)
+		c.Request.RemoteAddr = tc.peer
+		c.Request.Header.Set("X-Forwarded-For", tc.client)
+		if forwarded(c) != tc.want {
+			t.Fatal(tc)
+		}
+	}
+}
 
 func TestMCPTools(t *testing.T) {
 	s := newServer()

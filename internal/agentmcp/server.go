@@ -28,8 +28,10 @@ package agentmcp
 import (
 	"context"
 	"errors"
+
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
@@ -53,7 +55,10 @@ type callerKey struct{}
 
 func Handler() gin.HandlerFunc {
 	server := newServer()
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	newHandler := func(proxied bool) http.Handler {
+		return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: proxied})
+	}
+	direct, proxy := newHandler(false), newHandler(true)
 	return func(c *gin.Context) {
 		r := c.Request
 		if !validOrigin(r) {
@@ -88,8 +93,22 @@ func Handler() gin.HandlerFunc {
 		r.Body = http.MaxBytesReader(c.Writer, r.Body, 64<<10)
 		r.Header.Del("Authorization")
 		r.Header.Del("Cookie")
+		handler := direct
+		if forwarded(c) {
+			handler = proxy
+		}
 		handler.ServeHTTP(c.Writer, r.WithContext(context.WithValue(ctx, callerKey{}, caller{token, cfg, c.ClientIP()})))
 	}
+}
+
+// Gin 只在对端属于 app.trusted_proxies 时采信转发地址。
+func forwarded(c *gin.Context) bool {
+	peer, err := netip.ParseAddr(c.RemoteIP())
+	if err != nil {
+		return false
+	}
+	client, err := netip.ParseAddr(c.ClientIP())
+	return err == nil && peer.Unmap() != client.Unmap() && !client.IsLoopback()
 }
 
 func validOrigin(r *http.Request) bool {
