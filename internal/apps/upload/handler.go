@@ -37,13 +37,13 @@ import (
 
 // CreateUpload
 // @Tags upload
-// @Summary 上传图片
-// @Description multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片(管理员);
-// @Description 按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload
+// @Summary 上传图片或品质音效
+// @Description multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片、reveal 品质音效(管理员);
+// @Description 音效支持 5 秒以内的 16 位 PCM WAV, 上限 1 MiB; 图片按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload
 // @Accept multipart/form-data
 // @Produce json
-// @Param purpose formData string true "用途" Enums(avatar, item, venue, shop)
-// @Param file formData file true "图片"
+// @Param purpose formData string true "用途" Enums(avatar, item, venue, shop, reveal)
+// @Param file formData file true "图片或音效"
 // @Success 200 {object} reply.Response{data=View}
 // @Failure 400 {object} reply.Response
 // @Failure 401 {object} reply.Response
@@ -59,6 +59,10 @@ func CreateUpload(c *gin.Context) {
 	if err != nil {
 		reply.Fail(c, err, "[CreateUpload] get settings failed")
 		return
+	}
+	imageLimit := maxSize
+	if user.IsAdmin {
+		maxSize = max(maxSize, MaxRevealSize)
 	}
 	tooLarge := fmt.Sprintf(FileTooLarge, maxSize>>10)
 	// 请求头中的大小已经超过上限时直接拒绝, 不读取请求体(客户端等待 100 Continue 时不会再上传)
@@ -87,7 +91,13 @@ func CreateUpload(c *gin.Context) {
 		reply.Error(c, http.StatusBadRequest, FileRequired)
 		return
 	}
+	if purpose == PurposeReveal {
+		maxSize = MaxRevealSize
+	} else {
+		maxSize = imageLimit
+	}
 	if file.Size > maxSize {
+		tooLarge = fmt.Sprintf(FileTooLarge, maxSize>>10)
 		reply.Error(c, http.StatusRequestEntityTooLarge, tooLarge)
 		return
 	}
