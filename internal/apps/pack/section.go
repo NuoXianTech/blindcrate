@@ -39,12 +39,12 @@ import (
 type Section struct {
 	Code      string // 包中的文件名(加上 .json), 也是导入结果中的 section
 	Label     string // 名称, 用于提示
-	Hint      string // 导出时的说明, 如按什么对应、带不带图片
+	Hint      string // 导出时的说明, 如按什么对应、带不带资源
 	Order     int    // 依赖顺序, 导出和导入时从小到大处理, 被引用的配置排在前面
 	Renamable bool   // 是否可以改名导入, 代码或 ID 被别处直接引用、或者不能修改的配置不能改名
 
-	// Export 在只读事务中读取全部配置, 返回写入包中的内容和条数; 本站图片的地址用 image 转换后写入
-	Export func(ctx context.Context, tx *gorm.DB, image func(string) string) (any, int, error)
+	// Export 在只读事务中读取全部配置, 返回写入包中的内容和条数; 本站资源的地址用 asset 转换后写入
+	Export func(ctx context.Context, tx *gorm.DB, asset func(string) string) (any, int, error)
 	// Decode 严格解析包中的文件, 可以使用 DecodeList
 	Decode func(data []byte) (Content, error)
 }

@@ -3843,7 +3843,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/packs/export": {
             "post": {
-                "description": "zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下引用到的本站图片;\n已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段",
+                "description": "zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下的图片和 audio/ 下的品质音效;\n已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段",
                 "consumes": [
                     "application/json"
                 ],
@@ -11818,7 +11818,7 @@ const docTemplate = `{
         },
         "/api/v1/uploads": {
             "post": {
-                "description": "multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片(管理员);\n按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload",
+                "description": "multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片、reveal 品质音效(管理员);\n音效支持 5 秒以内的 16 位 PCM WAV, 上限 1 MiB; 图片按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -11828,14 +11828,15 @@ const docTemplate = `{
                 "tags": [
                     "upload"
                 ],
-                "summary": "上传图片",
+                "summary": "上传图片或品质音效",
                 "parameters": [
                     {
                         "enum": [
                             "avatar",
                             "item",
                             "venue",
-                            "shop"
+                            "shop",
+                            "reveal"
                         ],
                         "type": "string",
                         "description": "用途",
@@ -11845,7 +11846,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "file",
-                        "description": "图片",
+                        "description": "图片或音效",
                         "name": "file",
                         "in": "formData",
                         "required": true
@@ -15211,6 +15212,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string"
+                },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒",
                     "type": "integer"
@@ -15261,6 +15266,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 32
+                },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string",
+                    "maxLength": 512
                 },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久",
@@ -15509,6 +15519,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string"
+                },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒",
                     "type": "integer"
@@ -15546,6 +15560,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 32
+                },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string",
+                    "maxLength": 512
                 },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久",

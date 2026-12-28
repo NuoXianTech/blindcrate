@@ -31,6 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/effect"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/pack"
+	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"gorm.io/gorm"
 )
 
@@ -43,18 +44,20 @@ type ItemPack struct {
 func init() {
 	// 品质按等级对应; 等级相同而代码不同的不能导入, 代码不能修改
 	pack.RegisterTable(pack.Table[item.Quality, CreateQualityRequest]{
-		Code: pack.PackQualities, Label: "品质", Hint: "按等级对应", Order: pack.OrderQualities,
+		Code: pack.PackQualities, Label: "品质", Hint: "按等级对应，含揭晓音效", Order: pack.OrderQualities,
 		Query: pack.OrderBy("level"),
-		Pack: func(q *item.Quality, _ func(string) string) CreateQualityRequest {
+		Pack: func(q *item.Quality, asset func(string) string) CreateQualityRequest {
 			return CreateQualityRequest{Level: q.Level, Code: q.Code, QualityRequest: QualityRequest{
-				Name:      q.Name,
-				Color:     q.Color,
+				Name:           q.Name,
+				Color:          q.Color,
 				Effect:         q.Effect,
 				InspectEnabled: q.InspectEnabled,
 				ScanMs:         q.ScanMs,
-				SortOrder: q.SortOrder,
+				RevealURL:      asset(q.RevealURL),
+				SortOrder:      q.SortOrder,
 			}}
 		},
+		Asset: func(req *CreateQualityRequest) (string, *string) { return upload.PurposeReveal, &req.RevealURL },
 		Key:   func(req *CreateQualityRequest) string { return strconv.Itoa(int(req.Level)) },
 		Name:  func(req *CreateQualityRequest) string { return req.Name },
 		Taken: item.QualityTaken,
@@ -113,7 +116,7 @@ func init() {
 		},
 		Find:    pack.FindBy[item.Item]("id", func(req *ItemPack) any { return req.ID }, true),
 		Deleted: func(it *item.Item) bool { return it.DeletedAt.Valid },
-		Image:   func(req *ItemPack) (string, *string) { return item.ImagePurpose, &req.ImageURL },
+		Asset:   func(req *ItemPack) (string, *string) { return item.ImagePurpose, &req.ImageURL },
 		Lock:    func(tx *gorm.DB, current *item.Item) error { return LockItem(tx, current, current.ID) },
 		Save: func(tx *gorm.DB, r *pack.Run, current *item.Item, req *ItemPack) error {
 			if current != nil {

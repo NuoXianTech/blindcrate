@@ -29,17 +29,18 @@ const (
 	packFormat   = "blindcrate-pack" // manifest.json 中的 format
 	packVersion  = 1                 // 当前的格式版本, 只支持与当前版本一致的配置包
 	packManifest = "manifest.json"
-	packImageDir = "images/" // 打包的上传图片放在这个目录下, 路径为 images/<key>, 配置中的图片地址也写成这个路径
+	packAudioDir = "audio/"
+	packImageDir = "images/" // 图片目录
 )
 
 // 配置包的限制
 const (
 	maxPackSize      = 64 << 20 // 配置包文件的大小上限
 	maxPackJSONSize  = 16 << 20 // 包中单个 JSON 文件解压后的大小上限
-	maxPackImageSize = 20 << 20 // 包中单张图片的大小上限, 与上传图片的大小上限一致
+	maxPackAssetSize = 20 << 20 // 包中单个资源的大小上限，音效另有限制
 	maxPackFiles     = 5000     // 包中的文件数上限
 	maxPackEntries   = 2000     // 每种配置的条数上限
-	maxPackImages    = 4900     // 导出时的图片数上限, 给 manifest 和配置文件留出位置, 不超过 maxPackFiles
+	maxPackAssets    = 4900     // 导出时的资源数上限, 给 manifest 和配置文件留出位置, 不超过 maxPackFiles
 	packFormOverhead = 1 << 20  // 上传表单中除文件以外的部分
 )
 

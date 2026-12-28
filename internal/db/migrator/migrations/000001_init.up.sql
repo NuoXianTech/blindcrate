@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS qualities
     color           VARCHAR(7)  NOT NULL,               -- #rrggbb
     effect          VARCHAR(16) NOT NULL DEFAULT '',    -- 特效, 空表示纯色, rainbow 为流动渐变
     inspect_enabled BOOLEAN     NOT NULL DEFAULT FALSE, -- 开箱获得该品质藏品时是否自动播放检视动画
+    reveal_url      VARCHAR(512) NOT NULL DEFAULT '',   -- 揭晓音效
     scan_ms         INTEGER     NOT NULL DEFAULT 0,     -- 开箱时扫描这一品质藏品的时长, 毫秒
     sort_order      INTEGER     NOT NULL DEFAULT 0,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),

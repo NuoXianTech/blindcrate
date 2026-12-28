@@ -24,7 +24,65 @@
 
 package pack
 
-import "testing"
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
+	"github.com/NuoXianTech/blindcrate/internal/config"
+	"strings"
+	"testing"
+)
+
+func TestPreviewReveal(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	const path = "audio/test.wav"
+	w, err := zw.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.Write([]byte("RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x02\x00\x00\x00\x00\x00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Run{ctx: context.Background(), pack: &pack{assets: map[string]*zip.File{path: zr.File[0]}}, dryRun: true, assets: map[string]*packAssetRef{}}
+	url := path
+	if reason, err := r.CompareAsset(upload.PurposeReveal, &url); err != nil || reason != "" || !upload.ValidRevealURL(url) {
+		t.Fatal(reason, err, url)
+	}
+	if got, err := r.Asset(upload.PurposeReveal, path); err != nil || got != url || r.assets[upload.PurposeReveal+":"+path].ready {
+		t.Fatal(got, err)
+	}
+}
+
+func TestRevealAsset(t *testing.T) {
+	key := "reveal/ab/ab" + strings.Repeat("c", 62) + ".wav"
+	url := strings.TrimRight(config.Config.Storage.PublicURL, "/") + "/" + key
+	path := packAsset(url)
+	if path != "audio/"+key || !upload.ValidRevealURL(url) {
+		t.Fatal(path)
+	}
+	if got, ok := assetKey(path); !ok || got != key {
+		t.Fatal(got)
+	}
+	r := Run{pack: &pack{}, dryRun: true}
+	for _, bad := range []string{path, "images/" + key, "https://example.com/file.wav"} {
+		if _, err := r.Asset(upload.PurposeReveal, bad); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	if got, err := r.Asset(upload.PurposeReveal, ""); err != nil || got != "" {
+		t.Fatal(got, err)
+	}
+}
 
 func TestSnakeCase(t *testing.T) {
 	for in, want := range map[string]string{

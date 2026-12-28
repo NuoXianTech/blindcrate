@@ -37,37 +37,48 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"github.com/NuoXianTech/blindcrate/internal/storage"
 	"gorm.io/gorm"
 )
 
-// packImage 图片地址在包中的写法: 本站存储的文件写成 images/<key>, 其他地址原样保留
-func packImage(url string) string {
+func assetKey(path string) (string, bool) {
+	if key, ok := strings.CutPrefix(path, packAudioDir); ok {
+		return key, true
+	}
+	return strings.CutPrefix(path, packImageDir)
+}
+
+// packAsset 把本站上传的资源地址转成包内路径
+func packAsset(url string) string {
 	if key, ok := storage.KeyOf(url); ok {
+		if strings.HasPrefix(key, upload.PurposeReveal+"/") {
+			return packAudioDir + key
+		}
 		return packImageDir + key
 	}
 	return url
 }
 
-// packExporter 导出时收集引用到的上传图片
+// packExporter 导出时收集引用到的上传资源
 type packExporter struct {
 	ctx    context.Context
 	store  storage.Storage
-	images map[string][]byte // 按包中的路径
-	size   int               // 图片的总大小
-	err    error             // 读取图片时的第一个错误
+	assets map[string][]byte // 按包中的路径
+	size   int               // 资源的总大小
+	err    error             // 读取资源时的第一个错误
 }
 
-// image 本站存储的图片打包进 images/ 并返回包中的路径; 文件已不存在时清空地址, 其他地址原样保留
-func (ex *packExporter) image(url string) string {
-	path := packImage(url)
-	key, ok := strings.CutPrefix(path, packImageDir)
+// asset 收集文件并返回包内路径，缺失图片时沿用原有的清空规则
+func (ex *packExporter) asset(url string) string {
+	path := packAsset(url)
+	key, ok := assetKey(path)
 	if !ok || ex.err != nil {
 		return path
 	}
-	if _, ok := ex.images[path]; ok {
+	if _, ok := ex.assets[path]; ok {
 		return path
 	}
 	if ex.store == nil {
@@ -77,7 +88,7 @@ func (ex *packExporter) image(url string) string {
 	}
 	rc, err := ex.store.Open(ex.ctx, key)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) && !strings.HasPrefix(path, packAudioDir) {
 			logger.WarnF(ex.ctx, "[Pack] image %s not found, exported without it", key)
 			return ""
 		}
@@ -85,25 +96,25 @@ func (ex *packExporter) image(url string) string {
 		return path
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, maxPackImageSize+1))
+	data, err := io.ReadAll(io.LimitReader(rc, maxPackAssetSize+1))
 	if err != nil {
 		ex.err = err
 		return path
 	}
-	if len(data) > maxPackImageSize {
+	if len(data) > maxPackAssetSize {
 		logger.WarnF(ex.ctx, "[Pack] image %s is too large, exported without it", key)
 		return ""
 	}
-	// 图片超过包的大小上限时提前结束, 不再读取
+	// 资源超过包的大小上限时提前结束, 不再读取
 	if ex.size += len(data); ex.size > maxPackSize {
 		ex.err = packErrorf(PackTooLarge, maxPackSize>>20)
 		return path
 	}
-	if len(ex.images) >= maxPackImages {
-		ex.err = packErrorf(PackImagesTooMany, maxPackImages)
+	if len(ex.assets) >= maxPackAssets {
+		ex.err = packErrorf(PackAssetsTooMany, maxPackAssets)
 		return path
 	}
-	ex.images[path] = data
+	ex.assets[path] = data
 	return path
 }
 
@@ -120,12 +131,12 @@ func doExportPack(ctx context.Context, req *ExportPackRequest) ([]byte, map[stri
 		return nil, nil, err
 	}
 
-	ex := &packExporter{ctx: ctx, images: map[string][]byte{}}
+	ex := &packExporter{ctx: ctx, assets: map[string][]byte{}}
 	files := map[string]any{}
 	counts := map[string]int{}
 	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, section := range sections {
-			value, count, err := sectionOf(section).Export(ctx, tx, ex.image)
+			value, count, err := sectionOf(section).Export(ctx, tx, ex.asset)
 			if err != nil {
 				return err
 			}
@@ -173,18 +184,18 @@ func doExportPack(ctx context.Context, req *ExportPackRequest) ([]byte, map[stri
 			return nil, nil, err
 		}
 	}
-	paths := make([]string, 0, len(ex.images))
-	for path := range ex.images {
+	paths := make([]string, 0, len(ex.assets))
+	for path := range ex.assets {
 		paths = append(paths, path)
 	}
 	slices.Sort(paths)
 	for _, path := range paths {
-		// 图片已经压缩过, 直接存储
+		// 资源已经压缩过, 直接存储
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: path, Method: zip.Store, Modified: manifest.ExportedAt})
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, err := w.Write(ex.images[path]); err != nil {
+		if _, err := w.Write(ex.assets[path]); err != nil {
 			return nil, nil, err
 		}
 	}

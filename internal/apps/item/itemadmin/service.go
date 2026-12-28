@@ -37,6 +37,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
+	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -302,6 +303,10 @@ func ApplyQuality(target *item.Quality, req *QualityRequest) error {
 	target.Color = strings.ToLower(req.Color)
 	target.Effect = req.Effect
 	target.InspectEnabled = req.InspectEnabled
+	if !upload.ValidRevealURL(req.RevealURL) {
+		return fault.Invalid("请上传有效的品质音效")
+	}
+	target.RevealURL = req.RevealURL
 	target.ScanMs = req.ScanMs
 	target.SortOrder = req.SortOrder
 	return item.ValidateQuality(target)
@@ -315,6 +320,7 @@ func qualityFields(target *item.Quality) map[string]interface{} {
 		"color":           target.Color,
 		"effect":          target.Effect,
 		"inspect_enabled": target.InspectEnabled,
+		"reveal_url":      target.RevealURL,
 		"scan_ms":         target.ScanMs,
 		"sort_order":      target.SortOrder,
 	}
