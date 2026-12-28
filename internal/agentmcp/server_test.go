@@ -116,19 +116,32 @@ func TestMCPTools(t *testing.T) {
 
 func TestOrigin(t *testing.T) {
 	r := httptest.NewRequest("POST", "https://game.example/mcp", nil)
-	if !validOrigin(r) {
+	if !validOrigin(r, false) {
 		t.Fatal("native client")
 	}
 	r.Header.Set("Origin", "https://other.example")
-	if validOrigin(r) {
+	if validOrigin(r, false) {
 		t.Fatal("foreign origin")
 	}
 	r.Header.Set("Origin", "https://game.example")
-	if !validOrigin(r) {
+	if !validOrigin(r, false) {
 		t.Fatal("same origin")
 	}
+	r.Host = "localhost:8000"
+	r.Header.Set("X-Forwarded-Host", "game.example")
+	if validOrigin(r, true) {
+		t.Fatal("missing browser context")
+	}
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if validOrigin(r, false) || !validOrigin(r, true) {
+		t.Fatal("proxy trust")
+	}
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	if validOrigin(r, true) {
+		t.Fatal("cross site")
+	}
 	r.Header.Add("Origin", "null")
-	if validOrigin(r) {
+	if validOrigin(r, false) {
 		t.Fatal("ambiguous origin")
 	}
 }

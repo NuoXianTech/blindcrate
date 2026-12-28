@@ -8114,6 +8114,25 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/agent-tokens/skill": {
+            "get": {
+                "produces": [
+                    "application/zip"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "下载随当前服务发布的 Blindcrate Skill",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/agent-tokens/{id}": {
             "delete": {
                 "tags": [
@@ -12329,6 +12348,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/agent.Token"
                     }
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         },

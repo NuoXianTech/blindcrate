@@ -1,6 +1,17 @@
 import {BaseService, captchaConfig} from '../core';
 
+export interface AgentLimits {
+  disable_pve: boolean;
+  daily_games: number;
+  max_carry: number;
+  daily_spend?: Record<string, number>;
+  venues?: string[];
+  items?: number[];
+  history: boolean;
+}
+
 export interface AgentToken {
+  limits: AgentLimits;
   id: number;
   name: string;
   use_items: boolean;
@@ -10,6 +21,7 @@ export interface AgentToken {
 }
 
 export interface AgentAccess {
+  version: string;
   settings: {
     enabled: boolean;
     pve: boolean;
@@ -27,8 +39,8 @@ export class AgentService extends BaseService {
     return this.get<AgentAccess>('');
   }
 
-  static create(name: string, days: number, ranked: boolean, useItems: boolean, captcha?: string) {
-    return this.post<{key: string; token: AgentToken}>('', {name, days, ranked, use_items: useItems}, captchaConfig(captcha));
+  static create(name: string, days: number, ranked: boolean, useItems: boolean, limits: AgentLimits, captcha?: string) {
+    return this.post<{key: string; token: AgentToken}>('', {name, days, ranked, use_items: useItems, limits}, captchaConfig(captcha));
   }
 
   static revoke(id: number) {

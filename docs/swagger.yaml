@@ -50,6 +50,8 @@ definitions:
         items:
           $ref: '#/definitions/agent.Token'
         type: array
+      version:
+        type: string
     type: object
   agentapi.CreateRequest:
     properties:
@@ -10868,6 +10870,18 @@ paths:
           schema:
             $ref: '#/definitions/reply.Response'
       summary: 撤销自己的智能体密钥
+      tags:
+      - agent
+  /api/v1/agent-tokens/skill:
+    get:
+      produces:
+      - application/zip
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      summary: 下载随当前服务发布的 Blindcrate Skill
       tags:
       - agent
   /api/v1/auctions/{match_id}:

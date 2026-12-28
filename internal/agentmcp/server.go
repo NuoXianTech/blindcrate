@@ -63,7 +63,8 @@ func Handler() gin.HandlerFunc {
 	direct, proxy := newHandler(false), newHandler(true)
 	return func(c *gin.Context) {
 		r := c.Request
-		if !validOrigin(r) {
+		proxied := forwarded(c)
+		if !validOrigin(r, proxied) {
 			c.AbortWithStatus(http.StatusForbidden)
 			return
 		}
@@ -97,7 +98,7 @@ func Handler() gin.HandlerFunc {
 		r.Header.Del("Authorization")
 		r.Header.Del("Cookie")
 		handler := direct
-		if forwarded(c) {
+		if proxied {
 			handler = proxy
 		}
 		handler.ServeHTTP(c.Writer, r.WithContext(context.WithValue(ctx, callerKey{}, caller{token, cfg, c.ClientIP()})))
@@ -114,9 +115,20 @@ func forwarded(c *gin.Context) bool {
 	return err == nil && peer.Unmap() != client.Unmap() && !client.IsLoopback()
 }
 
-func validOrigin(r *http.Request) bool {
+func validOrigin(r *http.Request, proxied bool) bool {
 	origins := r.Header.Values("Origin")
-	return len(origins) == 0 || len(origins) == 1 && strings.EqualFold(origins[0], "https://"+r.Host)
+	if len(origins) == 0 {
+		return true
+	}
+	if len(origins) != 1 {
+		return false
+	}
+	if strings.EqualFold(origins[0], "https://"+r.Host) {
+		return true
+	}
+	// Next 转发 /api 时改写 Host。仅接受可信代理转发、浏览器确认同源的 HTTPS 请求。
+	hosts := r.Header.Values("X-Forwarded-Host")
+	return proxied && r.Header.Get("Sec-Fetch-Site") == "same-origin" && len(hosts) == 1 && hosts[0] != "" && !strings.ContainsAny(hosts[0], ", /") && strings.EqualFold(origins[0], "https://"+hosts[0])
 }
 
 const Version = "1.0.0"
