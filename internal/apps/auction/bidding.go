@@ -83,12 +83,33 @@ func rejectBid(format string, args ...any) error {
 	return &bidError{reason: fmt.Sprintf(format, args...)}
 }
 
+// checkControl 在对局锁内校验来源。网页需明确确认共同操作，不能指定智能体密钥。
+func checkControl(tx *gorm.DB, m *match.Match, players []match.Player, uid, tokenID uint64, shared bool) error {
+	i := slices.IndexFunc(players, func(p match.Player) bool { return p.UserID == uid })
+	if i < 0 || uid == 0 {
+		return rejectBid(match.MatchNotFound)
+	}
+	owner := players[i].AgentTokenID
+	if tokenID != 0 {
+		if owner != tokenID {
+			return rejectBid(match.MatchNotFound)
+		}
+		_, err := match.AuthorizeAgent(tx, m.Mode, tokenID, uid)
+		return err
+	}
+	if owner != 0 && !shared {
+		return rejectBid("智能体正在操作，请先开启共同操作")
+	}
+	return nil
+}
+
 // BidRequest 出价
 type BidRequest struct {
-	AgentTokenID uint64         `json:"-"` // 仅 MCP 入口设置，客户端不能指定
-	MatchID      match.PublicID `json:"match_id" swaggertype:"string"`
-	Round        int32          `json:"round"`  // 出价的轮次, 与当前轮次不一致时拒绝, 避免上一轮的出价落到下一轮
-	Amount       int64          `json:"amount"` // 0 表示不加价; 否则不低于当前拍品的起拍价和自己之前的出价, 不超过剩余资金
+	SharedControl bool           `json:"shared_control"`
+	AgentTokenID  uint64         `json:"-"` // 仅 MCP 入口设置，客户端不能指定
+	MatchID       match.PublicID `json:"match_id" swaggertype:"string"`
+	Round         int32          `json:"round"`  // 出价的轮次, 与当前轮次不一致时拒绝, 避免上一轮的出价落到下一轮
+	Amount        int64          `json:"amount"` // 0 表示不加价; 否则不低于当前拍品的起拍价和自己之前的出价, 不超过剩余资金
 }
 
 // loadBiddingState 校验用户是否在出价阶段的当前轮次中, 并加载暗拍状态和该玩家的座位号
@@ -133,13 +154,8 @@ func wrapBidAdvanceErr(err error) error {
 func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView, error) {
 	var pushedView *AuctionView
 	_, err := match.AdvanceForPlayer(ctx, userID, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
-		if req.AgentTokenID != 0 {
-			if !slices.ContainsFunc(players, func(p match.Player) bool { return p.UserID == userID && p.AgentTokenID == req.AgentTokenID }) {
-				return nil, rejectBid(match.MatchNotFound)
-			}
-			if _, err := match.AuthorizeAgent(tx, m.Mode, req.AgentTokenID, userID); err != nil {
-				return nil, err
-			}
+		if err := checkControl(tx, m, players, userID, req.AgentTokenID, req.SharedControl); err != nil {
+			return nil, err
 		}
 		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)
 		if err != nil {
@@ -176,8 +192,8 @@ func PlaceBid(ctx context.Context, userID uint64, req *BidRequest) (*AuctionView
 	if err != nil {
 		return nil, wrapBidAdvanceErr(err)
 	}
-	if pushedView != nil {
-		return pushedView, nil
+	if pushedView == nil {
+		pushedView, err = QueryAuction(ctx, userID, req.MatchID)
 	}
-	return QueryAuction(ctx, userID, req.MatchID)
+	return syncAgentView(ctx, userID, req.AgentTokenID, pushedView, err)
 }
