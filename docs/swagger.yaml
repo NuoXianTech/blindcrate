@@ -2759,48 +2759,6 @@ definitions:
         description: 后台展示的名称, 如 "全服邮件"
         type: string
     type: object
-  mailboxadmin.BroadcastItem:
-    properties:
-      attachments:
-        $ref: '#/definitions/reward.Bundle'
-      claimed:
-        description: 已领取附件的人数
-        type: integer
-      content:
-        type: string
-      created_at:
-        type: string
-      created_by:
-        type: integer
-      created_username:
-        type: string
-      expanded:
-        description: 已放进信箱的人数, 包括之后删除的
-        type: integer
-      expires_at:
-        description: 展开的邮件同时过期
-        type: string
-      id:
-        type: integer
-      registered_before:
-        description: 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
-        type: string
-      requirements:
-        description: 收件条件, 需要全部满足, 展开时检查
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
-      revoked_at:
-        type: string
-      revoked_by:
-        type: integer
-      revoked_username:
-        type: string
-      sender:
-        type: string
-      title:
-        type: string
-    type: object
   mailboxadmin.BroadcastRequest:
     properties:
       attachments:
@@ -2836,14 +2794,28 @@ definitions:
     - idempotency_key
     - title
     type: object
-  mailboxadmin.ListBroadcastsResponseData:
+  mailboxadmin.BroadcastSummary:
     properties:
-      broadcasts:
-        items:
-          $ref: '#/definitions/mailboxadmin.BroadcastItem'
-        type: array
-      total:
+      claimed:
         type: integer
+      created_by:
+        type: integer
+      created_username:
+        type: string
+      expanded:
+        type: integer
+      registered_before:
+        type: string
+      requirements:
+        items:
+          $ref: '#/definitions/condition.Condition'
+        type: array
+      revoked_at:
+        type: string
+      revoked_by:
+        type: integer
+      revoked_username:
+        type: string
     type: object
   mailboxadmin.ListMailSourcesResponseData:
     properties:
@@ -2865,6 +2837,10 @@ definitions:
     properties:
       attachments:
         $ref: '#/definitions/reward.Bundle'
+      broadcast:
+        allOf:
+        - $ref: '#/definitions/mailboxadmin.BroadcastSummary'
+        description: 只在全服发送记录中返回
       claimed_at:
         description: 领取附件的时间, 没有附件时始终为空
         type: string
@@ -7557,54 +7533,6 @@ paths:
       tags:
       - admin
   /api/v1/admin/mail-broadcasts:
-    get:
-      description: 从新到旧, 带上已放进信箱和已领取附件的人数
-      parameters:
-      - in: query
-        minimum: 1
-        name: current
-        type: integer
-      - description: 按标题搜索, 不区分大小写
-        in: query
-        maxLength: 64
-        name: keyword
-        type: string
-      - in: query
-        maximum: 100
-        minimum: 1
-        name: size
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/reply.Response'
-            - properties:
-                data:
-                  $ref: '#/definitions/mailboxadmin.ListBroadcastsResponseData'
-              type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/reply.Response'
-      summary: 获取全服邮件列表
-      tags:
-      - admin
     post:
       consumes:
       - application/json
@@ -7702,7 +7630,7 @@ paths:
       - admin
   /api/v1/admin/mails:
     get:
-      description: 从新到旧, 包括已删除的邮件, 带上收件人的用户名
+      description: 按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。
       parameters:
       - in: query
         minimum: 1
