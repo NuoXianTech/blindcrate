@@ -63,5 +63,29 @@ test('成交后按实际扫描进度揭晓，回看和刷新不重放', () => {
   assert.equal(auctionFeedback(start, {...mid, viewing: true}).quality, undefined);
   const end = {...mid, done: 3, scanning: false};
   assert.deepEqual(auctionFeedback(mid, end), {cues: ['complete'], quality: 999, musicScale: 1});
+  assert.equal(auctionFeedback(mid, {...end, finished: true}).quality, 999);
   assert.equal(auctionFeedback(end, end).quality, undefined);
+});
+
+test('无出价资格、流拍和取消不播放成交音效', () => {
+  const blocked = frame(3);
+  blocked.view.self.can_bid = false;
+  assert.deepEqual(auctionFeedback(frame(), blocked).cues, []);
+  for (const outcome of ['unsold', 'cancelled']) {
+    const now = frame(0);
+    now.view.phase = 'reveal';
+    now.view.lots[0].outcome = outcome;
+    now.finished = outcome === 'cancelled';
+    assert.deepEqual(auctionFeedback(frame(), now).cues, [outcome]);
+    assert.deepEqual(auctionFeedback(now, now).cues, []);
+  }
+});
+
+test('最后一件扫描完成后恢复音乐，已提交停止催促', () => {
+  const now = frame(2);
+  assert.ok(auctionFeedback(frame(), now).musicScale < 1);
+  const submitted = frame(2);
+  submitted.view.self.submitted = true;
+  assert.equal(auctionFeedback(now, submitted).musicScale, 1);
+  assert.ok(auctionFeedback(undefined, {...submitted, scanning: true}).musicScale < 1);
 });

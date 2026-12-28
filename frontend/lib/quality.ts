@@ -33,6 +33,7 @@ export interface QualityStyle {
   effect: string;
   /** 开箱获得该品质藏品时是否自动播放检视动画 */
   inspect_enabled: boolean;
+  reveal_url: string;
   text: string;
   bar: string;
 }
@@ -44,6 +45,7 @@ export const UNKNOWN_QUALITY: QualityStyle = {
   color: '#94a3b8',
   effect: '',
   inspect_enabled: false,
+  reveal_url: '',
   text: 'text-muted-foreground',
   bar: 'bg-muted-foreground',
 };
@@ -61,6 +63,7 @@ export function qualityStyle(q: Quality): QualityStyle {
       color,
       effect: q.effect,
       inspect_enabled: inspectEnabled,
+      reveal_url: q.reveal_url,
       text: 'quality-rainbow bg-clip-text text-transparent',
       bar: 'quality-rainbow',
     };
@@ -71,6 +74,7 @@ export function qualityStyle(q: Quality): QualityStyle {
     color,
     effect: q.effect,
     inspect_enabled: inspectEnabled,
+    reveal_url: q.reveal_url,
     text: `quality-text-${q.level}`,
     bar: `quality-bar-${q.level}`,
   };

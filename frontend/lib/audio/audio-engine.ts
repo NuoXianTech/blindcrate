@@ -203,6 +203,7 @@ export class AudioEngine {
 
   /** 临时调整场景音乐，试听和玩家设置保持原音量。 */
   setMusicScale(scale: number) {
+    if (this.musicScale === scale) return;
     this.musicScale = Math.max(0, Math.min(1, scale));
     if (this.ctx && this.musicGain && this.scene && this.current === this.scene && !this.preview) {
       this.musicGain.gain.setTargetAtTime(this.tracks[this.scene].volume * this.musicScale, this.ctx.currentTime, 0.06);

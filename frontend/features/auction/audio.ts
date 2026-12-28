@@ -30,10 +30,12 @@ export function auctionFeedback(prev: AudioFrame | undefined, now: AudioFrame): 
   const result: Feedback = {cues, musicScale: scanning && !viewing ? 0.48 : urgent ? 0.65 : 1};
   if (!prev || prev.finished || prev.view.match_id !== view.match_id) return result;
   const old = prev.view;
-  if (finished) {
-    if (current.outcome === 'cancelled' && old.lots[lot - 1]?.outcome !== 'cancelled') cues.push('cancelled');
+  if (finished && current.outcome === 'cancelled') {
+    if (old.lots[lot - 1]?.outcome !== 'cancelled') cues.push('cancelled');
     return result;
   }
+  // 结算推送可能比扫描的最后一次定时刷新更早到达。
+  if (finished && !(prev.scanning && lot === old.lot)) return result;
   if (lot !== old.lot) {
     if (phase === 'bidding') cues.push('lot');
     return result;

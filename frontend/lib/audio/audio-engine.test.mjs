@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {AudioEngine} from './audio-engine.ts';
@@ -209,4 +210,27 @@ test('变体一起预载和释放，自定义资源失败回退到默认音效',
   assert.equal(events.loads, 4);
   globalThis.fetch = async () => new Response('', {status: 404});
   assert.equal(await engine.play('preview.click', undefined, 'missing.wav'), true);
+});
+
+test('注册的音乐、音效和变体都随前端发布', () => {
+  for (const clip of Object.values({...effects, ...tracks})) {
+    for (const src of [clip.src, ...clip.variants ?? []]) {
+      assert.ok(existsSync(new URL('../../public' + src, import.meta.url)), src);
+    }
+  }
+});
+
+test('品质音效只内置一份，使用配置文件时沿用相同的播放限制', async (t) => {
+  assert.equal(effects['auction.reveal'].variants, undefined);
+  const {engine, events} = fixture(t);
+  engine.unlock();
+  const paths = ['/uploads/reveal/green.wav', '/uploads/reveal/blue.wav'];
+  await engine.preload([], paths);
+  assert.equal(events.loads, 2);
+  assert.equal(await engine.play('auction.reveal', undefined, paths[0]), true);
+  assert.equal(await engine.play('auction.reveal', undefined, paths[1]), false);
+  assert.equal(events.loads, 2);
+  engine.release([], paths);
+  await engine.preload([], paths);
+  assert.equal(events.loads, 4);
 });
