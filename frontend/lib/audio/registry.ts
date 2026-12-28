@@ -1,6 +1,7 @@
 /** 试听资源只在设置页按需加载。正式音频按场景增加独立 ID。 */
 export interface Effect {
   src: string;
+  variants?: readonly string[];
   channel: 'sfx' | 'ui';
   volume: number;
   cooldown: number;

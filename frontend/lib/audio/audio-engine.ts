@@ -35,6 +35,7 @@ export class AudioEngine {
   private generation = 0;
   private music?: HTMLAudioElement;
   private musicGain?: GainNode;
+  private musicScale = 1;
   private scene?: TrackId;
   private preview?: TrackId;
   private current?: TrackId;
@@ -133,24 +134,39 @@ export class AudioEngine {
     return pending;
   }
 
-  async preload(ids: EffectId[]) {
-    const ctx = this.ctx;
-    if (!ctx || !this.audible('master')) return;
-    await Promise.allSettled(ids.filter((id) => this.audible(this.effects[id].channel)).map((id) => this.load(ctx, this.effects[id].src)));
+  private sources(id: EffectId) {
+    const {src, variants = []} = this.effects[id];
+    return [src, ...variants];
   }
 
-  release(ids: EffectId[]) {
-    for (const id of ids) this.cache.delete(this.effects[id].src);
+  async preload(ids: EffectId[], extra: string[] = []) {
+    const ctx = this.ctx;
+    if (!ctx || !this.audible('master')) return;
+    const sources = ids.filter((id) => this.audible(this.effects[id].channel)).flatMap((id) => this.sources(id));
+    if (this.audible('sfx')) sources.push(...extra);
+    await Promise.allSettled(sources.map((src) => this.load(ctx, src)));
+  }
+
+  release(ids: EffectId[], extra: string[] = []) {
+    for (const src of [...ids.flatMap((id) => this.sources(id)), ...extra]) this.cache.delete(src);
   }
 
   /** 不积压被拦截的音效。解码期间离场、静音或超时则丢弃。 */
-  async play(id: EffectId, signal?: AbortSignal): Promise<boolean> {
+  async play(id: EffectId, signal?: AbortSignal, customSrc?: string): Promise<boolean> {
     const {ctx, mixer, generation} = this;
     const clip = this.effects[id];
     if (!ctx || !mixer || signal?.aborted || !this.audible(clip.channel)) return false;
     const start = performance.now();
     try {
-      const buffer = await this.load(ctx, clip.src);
+      const choices = this.sources(id);
+      const src = customSrc || choices[Math.floor(Math.random() * choices.length)];
+      let buffer: AudioBuffer;
+      try {
+        buffer = await this.load(ctx, src);
+      } catch {
+        if (src === clip.src || signal?.aborted || generation !== this.generation) return false;
+        buffer = await this.load(ctx, clip.src);
+      }
       const now = performance.now();
       if (signal?.aborted || generation !== this.generation || ctx.state !== 'running' ||
         now - start > MAX_DELAY_MS || !this.audible(clip.channel) ||
@@ -185,6 +201,14 @@ export class AudioEngine {
     this.last.clear();
   }
 
+  /** 临时调整场景音乐，试听和玩家设置保持原音量。 */
+  setMusicScale(scale: number) {
+    this.musicScale = Math.max(0, Math.min(1, scale));
+    if (this.ctx && this.musicGain && this.scene && this.current === this.scene && !this.preview) {
+      this.musicGain.gain.setTargetAtTime(this.tracks[this.scene].volume * this.musicScale, this.ctx.currentTime, 0.06);
+    }
+  }
+
   playMusic(id: TrackId) {
     this.scene = id;
     if (this.preview) return Promise.resolve(false);
@@ -200,7 +224,9 @@ export class AudioEngine {
   stopPreview(fadeMs = 0) {
     if (!this.preview) return;
     const scene = this.scene;
+    const scale = this.musicScale;
     this.stopMusic(scene ? 0 : fadeMs);
+    this.musicScale = scale;
     if (scene) void this.playMusic(scene);
   }
 
@@ -219,12 +245,15 @@ export class AudioEngine {
         this.music = element;
       }
       clearTimeout(this.fadeTimer);
-      if (this.current !== id) {
+      const changed = this.current !== id;
+      if (changed) {
         this.music.src = track.src;
         this.music.loop = track.loop;
         this.current = id;
       }
-      this.musicGain?.gain.setTargetAtTime(track.volume, ctx.currentTime, 0.025);
+      const scale = this.preview ? 1 : this.musicScale;
+      if (changed && !this.preview) this.musicGain?.gain.setValueAtTime(0, ctx.currentTime);
+      this.musicGain?.gain.setTargetAtTime(track.volume * scale, ctx.currentTime, changed && !this.preview ? 0.2 : 0.025);
       if (this.music.paused) await this.music.play();
       return this.requested === id;
     } catch {
@@ -233,6 +262,7 @@ export class AudioEngine {
   }
 
   stopMusic(fadeMs = 0) {
+    this.musicScale = 1;
     this.scene = undefined;
     this.preview = undefined;
     clearTimeout(this.fadeTimer);

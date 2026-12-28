@@ -29,7 +29,7 @@ function fixture(t) {
       events.contexts++;
     }
     createGain() {
-      const gain = {setTargetAtTime: (n) => gain.value = n};
+      const gain = {setValueAtTime: (n) => gain.value = n, setTargetAtTime: (n) => gain.value = n};
       events.levels.push(gain);
       return {gain, connect() {}, disconnect() {}};
     }
@@ -178,4 +178,35 @@ test('淡出时重新请求同一首音乐, 旧定时器不会停止新播放', 
   engine.stopMusic(150);
   t.mock.timers.tick(200);
   assert.ok(element.paused);
+});
+
+test('压低音乐不修改玩家设置，试听结束后恢复，离场重置', async (t) => {
+  const {engine, events} = fixture(t);
+  engine.setMusicScale(0.35);
+  engine.unlock();
+  await engine.playMusic('preview.loop');
+  const volume = events.levels.at(-1);
+  assert.equal(volume.value, 0.35);
+  await engine.previewMusic('preview.loop');
+  assert.equal(volume.value, 1);
+  engine.stopPreview();
+  assert.equal(volume.value, 0.35);
+  assert.equal(events.levels[1].value, 0.4);
+  engine.stopMusic();
+  await engine.playMusic('preview.loop');
+  assert.equal(volume.value, 1);
+});
+
+test('变体一起预载和释放，自定义资源失败回退到默认音效', async (t) => {
+  const {events} = fixture(t);
+  const engine = new AudioEngine({...effects, 'preview.click': {...effects['preview.click'], variants: ['alternate.wav']}}, tracks);
+  engine.configure(prefs);
+  engine.unlock();
+  await engine.preload(['preview.click']);
+  assert.equal(events.loads, 2);
+  engine.release(['preview.click']);
+  await engine.preload(['preview.click']);
+  assert.equal(events.loads, 4);
+  globalThis.fetch = async () => new Response('', {status: 404});
+  assert.equal(await engine.play('preview.click', undefined, 'missing.wav'), true);
 });
