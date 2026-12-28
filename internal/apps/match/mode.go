@@ -80,6 +80,7 @@ type JoinChecker interface {
 
 // RejectedError 玩家不满足玩法的条件, Reason 展示给玩家
 type RejectedError struct {
+	Code   string `json:"-"`
 	Reason string
 }
 

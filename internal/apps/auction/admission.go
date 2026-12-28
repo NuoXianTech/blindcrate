@@ -100,7 +100,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	}
 	// 先检查带入资金, 不够时不扣入场费
 	if balance.Balance < carry+v.Auction.EntryFee {
-		return match.Reject(fmt.Sprintf(CarryShort, carry))
+		return &match.RejectedError{Reason: fmt.Sprintf(CarryShort, carry), Code: "INSUFFICIENT_FUNDS"}
 	}
 	bizID := m.PublicID.String()
 	remark := remarkOf(v.Name, vm.kind)
@@ -135,7 +135,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64) error {
 	if err != nil {
 		// 读余额之后被并发的出售等扣走了
 		if err.Error() == wallet.InsufficientBalance {
-			return match.Reject(fmt.Sprintf(CarryShort, carry))
+			return &match.RejectedError{Reason: fmt.Sprintf(CarryShort, carry), Code: "INSUFFICIENT_FUNDS"}
 		}
 		return err
 	}

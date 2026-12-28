@@ -74,7 +74,7 @@ func checkAgentEntry(tx *gorm.DB, code string, u queuedUser) error {
 		return err
 	}
 	if n >= int64(cfg.DailyLimit) {
-		return Reject("今日智能体对局已达上限")
+		return &RejectedError{Reason: "今日智能体对局已达上限", Code: "DAILY_LIMIT_REACHED"}
 	}
 	var used bool
 	if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM match_players WHERE agent_token_id = ? AND agent_request = ?)", ticket.TokenID, ticket.RequestID).Scan(&used).Error; err != nil {

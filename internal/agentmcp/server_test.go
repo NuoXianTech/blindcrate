@@ -105,7 +105,7 @@ func TestMCPTools(t *testing.T) {
 		}
 	}
 	reply := call(`{"id":2,"jsonrpc":"2.0","method":"tools/call","params":{"name":"start_match","arguments":{"request_id":"abc","venue":"dock","mode":"ranked"}}}`)
-	if !strings.Contains(reply, "未授权") {
+	if !strings.Contains(reply, "未授权") || !strings.Contains(reply, `"isError":true`) || !strings.Contains(reply, `"code":"FORBIDDEN"`) {
 		t.Fatal(reply)
 	}
 }
@@ -147,5 +147,25 @@ func TestObserve(t *testing.T) {
 	}
 	if observe(ticket{"a"}, v, end).Actions.CanBid {
 		t.Fatal("expired")
+	}
+}
+
+func TestDiscovery(t *testing.T) {
+	s := newServer()
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if got := session.InitializeResult(); got.ServerInfo.Version != Version || got.ProtocolVersion != "2026-07-28" {
+		t.Fatal(got)
+	}
+	tools, err := session.ListTools(t.Context(), nil)
+	if err != nil || len(tools.Tools) != 11 {
+		t.Fatal(tools, err)
 	}
 }
