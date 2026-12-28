@@ -24,3 +24,8 @@ export function scanProgress(durations: number[], elapsed: number): ScanProgress
   }
   return {done: durations.length, fraction: 1};
 }
+
+/** 竞拍期间扫描时钟停走，重连首帧至少推进到快照到达的时刻。 */
+export function scanProgressAt(durations: number[], start: number, now: number, receivedAt: number) {
+  return scanProgress(durations, Math.max(now, receivedAt) - start);
+}

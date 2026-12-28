@@ -38,7 +38,7 @@ function newer<T extends { version: number }>(prev: T | null, next: T): T {
   return prev && prev.version > next.version ? prev : next;
 }
 
-type TableView = AuctionView & {snapshot?: boolean};
+type TableView = AuctionView & {receivedAt: number; snapshot?: boolean};
 
 // 同一阶段出价和道具不会增加对局版本，旧的 HTTP 回复不能覆盖个人推送。
 function newerAuction(prev: TableView | null, next: TableView) {
@@ -62,11 +62,16 @@ export function AuctionMain({matchId}: { matchId: string }) {
   const [notFound, setNotFound] = useState(false);
   const [decimals, setDecimals] = useState(0);
 
+  const receive = useCallback((next: AuctionView, snapshot = false) => {
+    const receivedAt = Date.now();
+    setView((prev) => newerAuction(prev, {...next, receivedAt, snapshot}));
+  }, []);
+
   const load = useCallback(async (snapshot = false) => {
     if (!user) return;
     try {
       const [auction, matchView] = await Promise.all([AuctionService.getAuction(matchId), MatchService.getMatch(matchId)]);
-      setView((prev) => newerAuction(prev, {...auction, snapshot}));
+      receive(auction, snapshot);
       setMatch((prev) => newer(prev, matchView));
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -75,7 +80,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
       }
       toast.error(toErrorMessage(err));
     }
-  }, [matchId, user]);
+  }, [matchId, receive, user]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 进入对局和重连后拉取最新状态
@@ -93,7 +98,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
   }, [currency, user]);
 
   useWsEvent<AuctionView>(AUCTION_MESSAGES.updated, (data) => {
-    if (data.match_id === matchId) setView((prev) => newerAuction(prev, data));
+    if (data.match_id === matchId) receive(data);
   });
 
   useWsEvent<MatchView>(MATCH_MESSAGES.updated, (data) => {
@@ -133,7 +138,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
       match={match}
       decimals={decimals}
       remaining={remaining}
-      onView={(next) => setView((prev) => newerAuction(prev, next))}
+      onView={receive}
     />
   );
 }
@@ -171,7 +176,7 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
   // 格子可以属于别的拍品(如提前看到的下一个拍品), 从全部用过的道具里找
   const intel = useMemo(() => intelPieces(view.self.uses, lot.lot_no), [view.self.uses, lot.lot_no]);
   const finished = match.status !== MATCH_STATUS.playing;
-  const currentScan = useScan(current, view.venue.bid_currency, finished);
+  const currentScan = useScan(current, view.venue.bid_currency, finished, view.receivedAt);
   // 其他拍品不播放扫描: 之前的早已扫完, 之后的还没开拍
   const otherScan = useScan(lot, view.venue.bid_currency, true);
   const scan = viewing ? otherScan : currentScan;

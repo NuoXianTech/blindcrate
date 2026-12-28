@@ -1,12 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {auctionFeedback} from './audio.ts';
+import {scanProgressAt} from './scan.ts';
+import {auctionFeedback, scheduleCue} from './audio.ts';
 
 function frame(seconds = 6) {
   return {
     seconds, done: 0, scanning: false, finished: false, locked: false, viewing: false,
     view: {
-      match_id: 'match', lot: 1, round: 1, lot_round: 1, phase: 'bidding', venue: {rounds: 2},
+      match_id: 'match', lot: 1, round: 1, lot_round: 1, phase: 'bidding', venue: {rounds: 2, round_seconds: 20},
       self: {can_bid: true, submitted: false, uses: []},
       lots: [{footprints: [], outcome: ''}, {footprints: [], outcome: ''}],
     },
@@ -88,4 +89,44 @@ test('最后一件扫描完成后恢复音乐，已提交停止催促', () => {
   submitted.view.self.submitted = true;
   assert.equal(auctionFeedback(now, submitted).musicScale, 1);
   assert.ok(auctionFeedback(undefined, {...submitted, scanning: true}).musicScale < 1);
+});
+
+test('短回合只在后半段提醒，长回合最多提醒五秒', () => {
+  for (const [duration, threshold] of [[5, 2], [7, 3], [10, 5], [120, 5]]) {
+    const now = frame(threshold + 1);
+    now.view.venue.round_seconds = duration;
+    assert.deepEqual(auctionFeedback(frame(duration), now), {cues: [], musicScale: 1});
+    const alert = auctionFeedback(now, {...now, seconds: threshold});
+    assert.ok(alert.musicScale < 1);
+    assert.deepEqual(alert.cues, [threshold <= 3 ? 'urgent' : 'tick']);
+  }
+});
+
+test('扫描中途重连不补播，下一件揭晓时正常播放', () => {
+  const snapshot = frame(0);
+  snapshot.view.phase = 'reveal';
+  snapshot.view.lots[0] = {outcome: 'sold', pieces: [{quality: 9}, {quality: 3}]};
+  snapshot.scanning = true;
+  snapshot.done = scanProgressAt([500, 500], 10000, 0, 10800).done;
+  assert.equal(snapshot.done, 1);
+  assert.equal(auctionFeedback(undefined, snapshot).quality, undefined);
+  const tick = {...snapshot, done: scanProgressAt([500, 500], 10000, 10900, 10800).done};
+  assert.equal(auctionFeedback(snapshot, tick).quality, undefined);
+  const next = {...tick, done: scanProgressAt([500, 500], 10000, 11000, 10800).done, scanning: false};
+  assert.equal(auctionFeedback(tick, next).quality, 3);
+});
+
+test('换轮或切换阶段取消旧的延迟提示', (t) => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const before = new AbortController();
+  const after = new AbortController();
+  const played = [];
+  scheduleCue(before.signal, () => played.push('intel'));
+  t.mock.timers.tick(100);
+  before.abort();
+  scheduleCue(after.signal, () => played.push('rescan'));
+  t.mock.timers.tick(179);
+  assert.deepEqual(played, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(played, ['rescan']);
 });

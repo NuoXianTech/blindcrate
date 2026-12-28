@@ -25,7 +25,8 @@ export function auctionFeedback(prev: AudioFrame | undefined, now: AudioFrame): 
   const {self, lot, round, phase} = view;
   const current = view.lots[lot - 1];
   const waiting = !finished && !locked && phase === 'bidding' && self.can_bid && !self.submitted;
-  const urgent = waiting && seconds > 0 && seconds <= 5;
+  const warningSeconds = Math.min(5, Math.floor(view.venue.round_seconds / 2));
+  const urgent = waiting && seconds > 0 && seconds <= warningSeconds;
   const cues: AuctionCue[] = [];
   const result: Feedback = {cues, musicScale: scanning && !viewing ? 0.48 : urgent ? 0.65 : 1};
   if (!prev || prev.finished || prev.view.match_id !== view.match_id) return result;
@@ -53,7 +54,6 @@ export function auctionFeedback(prev: AudioFrame | undefined, now: AudioFrame): 
       cues.push(view.lot_round > view.venue.rounds ? 'extra' : 'round');
       if (!viewing && current.footprints.length > before.footprints.length) cues.push('rescan');
     } else if (urgent && seconds < prev.seconds && !prev.locked && !prev.view.self.submitted) {
-      // 短回合留出开拍时间，不在第一秒催促。
       cues.push(seconds <= 3 ? 'urgent' : 'tick');
     }
     if (!viewing && self.uses.length > old.self.uses.length) {
@@ -71,4 +71,15 @@ export function auctionFeedback(prev: AudioFrame | undefined, now: AudioFrame): 
     if (!scanning) cues.push('complete');
   }
   return result;
+}
+
+/** 为主提示留出起音时间，阶段结束时立即撤销尚未触发的次提示。 */
+export function scheduleCue(signal: AbortSignal, play: () => void) {
+  if (signal.aborted) return;
+  const cancel = () => clearTimeout(timer);
+  const timer = setTimeout(() => {
+    signal.removeEventListener('abort', cancel);
+    play();
+  }, 180);
+  signal.addEventListener('abort', cancel, {once: true});
 }

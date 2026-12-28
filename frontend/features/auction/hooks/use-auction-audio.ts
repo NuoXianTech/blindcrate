@@ -4,7 +4,7 @@ import {useEffect, useRef} from 'react';
 import {useAudio} from '@/features/audio/AudioProvider';
 import {useQualities} from '@/features/site';
 import {effects, type EffectId} from '@/lib/audio/registry';
-import {auctionFeedback, type AudioFrame, type AuctionCue} from '../audio';
+import {auctionFeedback, scheduleCue, type AudioFrame, type AuctionCue} from '../audio';
 
 const clips = (Object.keys(effects) as EffectId[]).filter((id) => id.startsWith('auction.'));
 const cues: Record<AuctionCue, EffectId> = {
@@ -19,6 +19,7 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
   const audio = useAudio();
   const {qualities, qualityOf} = useQualities();
   const reveal = useRef<AbortController | null>(null);
+  const delayed = useRef<AbortController | null>(null);
   const entering = useRef(true);
   const previous = useRef<AudioFrame | undefined>(undefined);
   const countdown = useRef<AbortController | null>(null);
@@ -51,6 +52,12 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
     reveal.current = controller;
     return () => controller.abort();
   }, [matchId, lot, frame.viewing]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    delayed.current = controller;
+    return () => controller.abort();
+  }, [matchId, lot, view.round, view.phase, frame.viewing, finished]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -104,9 +111,12 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
         // 最后一件的专属音效保留完整尾音。
         continue;
       } else if (event === 'complete' || event === 'intel' || event === 'rescan') {
-        setTimeout(() => {
-          if (!scanSignal?.aborted && !document.hidden) void audio.play(id, scanSignal);
-        }, 180);
+        const phase = delayed.current?.signal;
+        if (phase) {
+          scheduleCue(phase, () => {
+            if (!document.hidden) void audio.play(id, phase);
+          });
+        }
       } else {
         void audio.play(id, event === 'scan' ? scanSignal : signal);
       }
