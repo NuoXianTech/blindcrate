@@ -27,8 +27,12 @@ package agentmcp
 import (
 	"context"
 	"encoding/json"
+	"github.com/NuoXianTech/blindcrate/skills"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +171,29 @@ func TestDiscovery(t *testing.T) {
 	tools, err := session.ListTools(t.Context(), nil)
 	if err != nil || len(tools.Tools) != 14 {
 		t.Fatal(tools, err)
+	}
+	files, err := session.ListResources(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var docs strings.Builder
+	links := regexp.MustCompile(`\]\(([^)]+)\)`)
+	for _, file := range files.Resources {
+		body, err := fs.ReadFile(skills.Files, file.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs.Write(body)
+		for _, link := range links.FindAllSubmatch(body, -1) {
+			if _, err := fs.Stat(skills.Files, path.Join(path.Dir(file.Name), string(link[1]))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, tool := range tools.Tools {
+		if !strings.Contains(docs.String(), tool.Name) {
+			t.Errorf("missing skill instructions for %s", tool.Name)
+		}
 	}
 }
 
