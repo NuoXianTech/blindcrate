@@ -128,7 +128,7 @@ type ListMailsResponseData struct {
 // ListMails
 // @Tags admin
 // @Summary 查询邮件
-// @Description 从新到旧, 包括已删除的邮件, 带上收件人的用户名
+// @Description 按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。
 // @Produce json
 // @Param request query ListMailsRequest true "request query"
 // @Success 200 {object} reply.Response{data=ListMailsResponseData}
@@ -149,45 +149,6 @@ func ListMails(c *gin.Context) {
 		return
 	}
 	reply.OK(c, ListMailsResponseData{Total: total, Mails: mails})
-}
-
-// ListBroadcastsRequest 全服邮件查询参数
-type ListBroadcastsRequest struct {
-	Current int    `json:"current" form:"current" binding:"min=1"`
-	Size    int    `json:"size" form:"size" binding:"min=1,max=100"`
-	Keyword string `json:"keyword" form:"keyword" binding:"max=64"` // 按标题搜索, 不区分大小写
-}
-
-// ListBroadcastsResponseData 全服邮件分页结果
-type ListBroadcastsResponseData struct {
-	Total      int64           `json:"total"`
-	Broadcasts []BroadcastItem `json:"broadcasts"`
-}
-
-// ListMailBroadcasts
-// @Tags admin
-// @Summary 获取全服邮件列表
-// @Description 从新到旧, 带上已放进信箱和已领取附件的人数
-// @Produce json
-// @Param request query ListBroadcastsRequest true "request query"
-// @Success 200 {object} reply.Response{data=ListBroadcastsResponseData}
-// @Failure 400 {object} reply.Response
-// @Failure 401 {object} reply.Response
-// @Failure 403 {object} reply.Response
-// @Failure 500 {object} reply.Response
-// @Router /api/v1/admin/mail-broadcasts [get]
-func ListMailBroadcasts(c *gin.Context) {
-	ctx := c.Request.Context()
-	req := &ListBroadcastsRequest{}
-	if !reply.Query(c, req) {
-		return
-	}
-	total, items, err := QueryBroadcasts(ctx, req)
-	if err != nil {
-		reply.Fail(c, err, "[ListMailBroadcasts] query failed")
-		return
-	}
-	reply.OK(c, ListBroadcastsResponseData{Total: total, Broadcasts: items})
 }
 
 // BroadcastRequest 发送全服邮件的请求体

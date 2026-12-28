@@ -2922,82 +2922,6 @@ const docTemplate = `{
             }
         },
         "/api/v1/admin/mail-broadcasts": {
-            "get": {
-                "description": "从新到旧, 带上已放进信箱和已领取附件的人数",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "admin"
-                ],
-                "summary": "获取全服邮件列表",
-                "parameters": [
-                    {
-                        "minimum": 1,
-                        "type": "integer",
-                        "name": "current",
-                        "in": "query"
-                    },
-                    {
-                        "maxLength": 64,
-                        "type": "string",
-                        "description": "按标题搜索, 不区分大小写",
-                        "name": "keyword",
-                        "in": "query"
-                    },
-                    {
-                        "maximum": 100,
-                        "minimum": 1,
-                        "type": "integer",
-                        "name": "size",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/reply.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/mailboxadmin.ListBroadcastsResponseData"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    }
-                }
-            },
             "post": {
                 "description": "只写一条记录, 玩家打开信箱时放进信箱; 发送后不能修改, 只能撤回。幂等键相同的重复提交返回已有的全服邮件, 内容与已发送的不同时返回 409",
                 "consumes": [
@@ -3152,7 +3076,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/mails": {
             "get": {
-                "description": "从新到旧, 包括已删除的邮件, 带上收件人的用户名",
+                "description": "按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。",
                 "produces": [
                     "application/json"
                 ],
@@ -16333,67 +16257,6 @@ const docTemplate = `{
                 }
             }
         },
-        "mailboxadmin.BroadcastItem": {
-            "type": "object",
-            "properties": {
-                "attachments": {
-                    "$ref": "#/definitions/reward.Bundle"
-                },
-                "claimed": {
-                    "description": "已领取附件的人数",
-                    "type": "integer"
-                },
-                "content": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "created_by": {
-                    "type": "integer"
-                },
-                "created_username": {
-                    "type": "string"
-                },
-                "expanded": {
-                    "description": "已放进信箱的人数, 包括之后删除的",
-                    "type": "integer"
-                },
-                "expires_at": {
-                    "description": "展开的邮件同时过期",
-                    "type": "string"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "registered_before": {
-                    "description": "只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到",
-                    "type": "string"
-                },
-                "requirements": {
-                    "description": "收件条件, 需要全部满足, 展开时检查",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
-                },
-                "revoked_at": {
-                    "type": "string"
-                },
-                "revoked_by": {
-                    "type": "integer"
-                },
-                "revoked_username": {
-                    "type": "string"
-                },
-                "sender": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                }
-            }
-        },
         "mailboxadmin.BroadcastRequest": {
             "type": "object",
             "required": [
@@ -16441,17 +16304,38 @@ const docTemplate = `{
                 }
             }
         },
-        "mailboxadmin.ListBroadcastsResponseData": {
+        "mailboxadmin.BroadcastSummary": {
             "type": "object",
             "properties": {
-                "broadcasts": {
+                "claimed": {
+                    "type": "integer"
+                },
+                "created_by": {
+                    "type": "integer"
+                },
+                "created_username": {
+                    "type": "string"
+                },
+                "expanded": {
+                    "type": "integer"
+                },
+                "registered_before": {
+                    "type": "string"
+                },
+                "requirements": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/mailboxadmin.BroadcastItem"
+                        "$ref": "#/definitions/condition.Condition"
                     }
                 },
-                "total": {
+                "revoked_at": {
+                    "type": "string"
+                },
+                "revoked_by": {
                     "type": "integer"
+                },
+                "revoked_username": {
+                    "type": "string"
                 }
             }
         },
@@ -16485,6 +16369,14 @@ const docTemplate = `{
             "properties": {
                 "attachments": {
                     "$ref": "#/definitions/reward.Bundle"
+                },
+                "broadcast": {
+                    "description": "只在全服发送记录中返回",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/mailboxadmin.BroadcastSummary"
+                        }
+                    ]
                 },
                 "claimed_at": {
                     "description": "领取附件的时间, 没有附件时始终为空",

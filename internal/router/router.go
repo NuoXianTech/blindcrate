@@ -497,7 +497,6 @@ func adminRoutes(r *gin.RouterGroup) {
 	}
 	mailBroadcastAdminRouter := r.Group("/mail-broadcasts")
 	{
-		mailBroadcastAdminRouter.GET("", mailboxadmin.ListMailBroadcasts)
 		mailBroadcastAdminRouter.POST("", mailboxadmin.CreateMailBroadcast)
 		mailBroadcastAdminRouter.POST("/:id/revoke", mailboxadmin.RevokeMailBroadcast)
 	}
