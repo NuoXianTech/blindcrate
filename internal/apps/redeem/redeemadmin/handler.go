@@ -83,13 +83,13 @@ func ListRedeemBatches(c *gin.Context) {
 //
 // 奖励、使用条件和次数不在这里校验, 由 redeem.Validate 校验, 提示更具体。
 type BatchRequest struct {
-	Name         string                `json:"name" binding:"required,max=64"` // 兑换成功后展示给玩家, 也是奖励邮件的标题
-	Reward       reward.Bundle         `json:"reward" binding:"-"`             // 兑换一次得到的奖励, 数量为正数, 不能为空
-	Requirements []condition.Condition `json:"requirements" binding:"-"`       // 使用条件, 需要全部满足
-	MaxUses      int32                 `json:"max_uses"`                       // 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
-	UserLimit    int32                 `json:"user_limit"`                     // 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
-	ExpiresAt    *time.Time            `json:"expires_at"`                     // RFC3339, 不包含, 精确到分钟, 为空时不过期
-	IsEnabled    bool                  `json:"is_enabled"`                     // 停用后不能兑换
+	Name         string         `json:"name" binding:"required,max=64"`                // 兑换成功后展示给玩家, 也是奖励邮件的标题
+	Reward       reward.Bundle  `json:"reward" binding:"-"`                            // 兑换一次得到的奖励, 数量为正数, 不能为空
+	Requirements condition.Rule `json:"requirements" binding:"-" swaggertype:"object"` // 使用条件, 需要全部满足
+	MaxUses      int32          `json:"max_uses"`                                      // 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
+	UserLimit    int32          `json:"user_limit"`                                    // 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
+	ExpiresAt    *time.Time     `json:"expires_at"`                                    // RFC3339, 不包含, 精确到分钟, 为空时不过期
+	IsEnabled    bool           `json:"is_enabled"`                                    // 停用后不能兑换
 }
 
 // CreateBatchRequest 生成兑换码的请求体

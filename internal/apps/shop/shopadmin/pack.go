@@ -33,6 +33,7 @@ import (
 )
 
 func init() {
+	pack.RegisterReference(pack.PackShopItems, "shop_item")
 	pack.RegisterTable(pack.Table[shop.Item, ShopItemRequest]{
 		Code: pack.PackShopItems, Label: "商品", Hint: "按代码对应, 带上商品图片; 导入时已有商品的剩余库存不变", Order: pack.OrderShopItems,
 		Query: pack.OrderBy("sort_order, id"),
@@ -61,7 +62,7 @@ func init() {
 		Rename: func(req *ShopItemRequest, code string) { req.Code = code },
 		// 购买条件中引用的配置(如统计范围里的地图)跟着一起改名
 		Renamed: func(req *ShopItemRequest, section, old, next string) {
-			pack.RenameConditions(req.Requirements, section, old, next)
+			req.Requirements = pack.RenameConditions(req.Requirements, section, old, next)
 		},
 		// 包中的时间与已有配置按分钟比较
 		Prepare: func(req *ShopItemRequest) {

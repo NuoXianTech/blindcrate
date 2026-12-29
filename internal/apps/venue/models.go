@@ -38,28 +38,28 @@ import (
 //
 // 删除为软删除; 代码在已删除的地图中也唯一, 避免新地图沿用旧地图的统计。
 type Venue struct {
-	ID            uint64                `gorm:"primaryKey" json:"id"`
-	Code          string                `gorm:"size:32;not null;uniqueIndex:uniq_venues_code" json:"code"` // 拼进玩法代码和统计范围, 创建后不能修改
-	Name          string                `gorm:"size:64;not null" json:"name"`
-	Description   string                `gorm:"size:255;not null;default:''" json:"description"`
-	ImageURL      string                `gorm:"size:1024;not null;default:''" json:"image_url"`
-	SortOrder     int32                 `gorm:"not null;default:0" json:"sort_order"`     // 大厅中从小到大排列
-	IsEnabled     bool                  `gorm:"not null;default:false" json:"is_enabled"` // 停用后不能加入队列, 进行中的对局照常打完
-	PveEnabled    bool                  `gorm:"not null;default:false" json:"pve_enabled"`
-	RankedEnabled bool                  `gorm:"not null;default:false" json:"ranked_enabled"`
-	BidCurrency   string                `gorm:"size:32;not null" json:"bid_currency"`                                 // 出价和计算货仓价值的货币
-	EntryCost     reward.Bundle         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"entry_cost"`   // 入场代价, 数量为正数, 开局时扣除
-	Requirements  []condition.Condition `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"requirements"` // 入场条件, 需要全部满足
-	Lots          LotRule               `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"lots"`         // 仓库: 一局开拍几个货仓, 从哪些档次中抽
-	Auction       AuctionRule           `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"auction"`      // 拍卖参数
-	Bots          BotRule               `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"bots"`         // 人机风格, 按模式配置出场的风格和权重
-	Pve           PveRule               `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"pve"`          // 人机模式防刷参数
-	Consumables   ConsumableRule        `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"consumables"`  // 对局中使用道具的规则
-	Host          HostRule              `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"host"`         // 主持人的提示
-	Simulation    Simulation            `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"simulation"`   // 保存时的模拟结果, 掉落池或物品改动后需要重新保存才会更新
-	CreatedAt     time.Time             `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
-	UpdatedAt     time.Time             `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
-	DeletedAt     gorm.DeletedAt        `gorm:"index" json:"-"`
+	ID            uint64         `gorm:"primaryKey" json:"id"`
+	Code          string         `gorm:"size:32;not null;uniqueIndex:uniq_venues_code" json:"code"` // 拼进玩法代码和统计范围, 创建后不能修改
+	Name          string         `gorm:"size:64;not null" json:"name"`
+	Description   string         `gorm:"size:255;not null;default:''" json:"description"`
+	ImageURL      string         `gorm:"size:1024;not null;default:''" json:"image_url"`
+	SortOrder     int32          `gorm:"not null;default:0" json:"sort_order"`     // 大厅中从小到大排列
+	IsEnabled     bool           `gorm:"not null;default:false" json:"is_enabled"` // 停用后不能加入队列, 进行中的对局照常打完
+	PveEnabled    bool           `gorm:"not null;default:false" json:"pve_enabled"`
+	RankedEnabled bool           `gorm:"not null;default:false" json:"ranked_enabled"`
+	BidCurrency   string         `gorm:"size:32;not null" json:"bid_currency"`                                                                                             // 出价和计算货仓价值的货币
+	EntryCost     reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"entry_cost"`                                                               // 入场代价, 数量为正数, 开局时扣除
+	Requirements  condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 入场条件, 需要全部满足
+	Lots          LotRule        `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"lots"`                                                                     // 仓库: 一局开拍几个货仓, 从哪些档次中抽
+	Auction       AuctionRule    `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"auction"`                                                                  // 拍卖参数
+	Bots          BotRule        `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"bots"`                                                                     // 人机风格, 按模式配置出场的风格和权重
+	Pve           PveRule        `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"pve"`                                                                      // 人机模式防刷参数
+	Consumables   ConsumableRule `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"consumables"`                                                              // 对局中使用道具的规则
+	Host          HostRule       `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"host"`                                                                     // 主持人的提示
+	Simulation    Simulation     `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"simulation"`                                                               // 保存时的模拟结果, 掉落池或物品改动后需要重新保存才会更新
+	CreatedAt     time.Time      `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
+	UpdatedAt     time.Time      `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
+	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 // TableName 自定义表名

@@ -29,7 +29,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
@@ -75,21 +75,21 @@ type PveView struct {
 
 // VenueView 玩家看到的地图
 type VenueView struct {
-	Code          string               `json:"code"`
-	Name          string               `json:"name"`
-	Description   string               `json:"description"`
-	ImageURL      string               `json:"image_url"`
-	PveEnabled    bool                 `json:"pve_enabled"`
-	RankedEnabled bool                 `json:"ranked_enabled"`
-	BidCurrency   string               `json:"bid_currency"`
-	EntryCost     []CostLine           `json:"entry_cost"`   // 开局时扣除的全部代价, 出价货币的入场费在前
-	Requirements  []condition.Progress `json:"requirements"` // 每个入场条件的达成情况
-	Eligible      bool                 `json:"eligible"`     // 满足全部入场条件
-	Auction       AuctionRule          `json:"auction"`
-	Host          HostRule             `json:"host"`        // 主持人的提示
-	ValueRange    ValueRange           `json:"value_range"` // 排位模式单个拍品的价值区间, 保存地图时模拟
-	Pve           PveView              `json:"pve"`
-	Lots          LotsView             `json:"lots"` // 仓库的拍品数和格子大小
+	Code          string         `json:"code"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	ImageURL      string         `json:"image_url"`
+	PveEnabled    bool           `json:"pve_enabled"`
+	RankedEnabled bool           `json:"ranked_enabled"`
+	BidCurrency   string         `json:"bid_currency"`
+	EntryCost     []CostLine     `json:"entry_cost"`   // 开局时扣除的全部代价, 出价货币的入场费在前
+	Requirements  *engine.Result `json:"requirements"` // 每个入场条件的达成情况
+	Eligible      bool           `json:"eligible"`     // 满足全部入场条件
+	Auction       AuctionRule    `json:"auction"`
+	Host          HostRule       `json:"host"`        // 主持人的提示
+	ValueRange    ValueRange     `json:"value_range"` // 排位模式单个拍品的价值区间, 保存地图时模拟
+	Pve           PveView        `json:"pve"`
+	Lots          LotsView       `json:"lots"` // 仓库的拍品数和格子大小
 }
 
 // LotsView 玩家看到的仓库: 拍品数和每种格子大小的出现比例、起拍价; 档次不公开, 只按格子大小汇总
@@ -208,12 +208,8 @@ func resolveCosts(tx *gorm.DB, venues []Venue) (*costNames, error) {
 }
 
 // newView 生成玩家看到的地图
-func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []ProfitCap) (*VenueView, error) {
-	progress, eligible, err := condition.EvaluateAll(tx, userID, v.Requirements)
-	if err != nil {
-		return nil, err
-	}
-	view := &VenueView{
+func newView(v *Venue, names *costNames, caps []ProfitCap, progress *engine.Result) VenueView {
+	view := VenueView{
 		Code:          v.Code,
 		Name:          v.Name,
 		Description:   v.Description,
@@ -223,7 +219,7 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 		BidCurrency:   v.BidCurrency,
 		EntryCost:     EntryLines(v.Entry()),
 		Requirements:  progress,
-		Eligible:      eligible,
+		Eligible:      progress.Met,
 		Auction:       v.Auction,
 		Host:          v.Host,
 		ValueRange:    newValueRange(v.Simulation.Ranked),
@@ -247,7 +243,7 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 		target := names.items[line.ItemID]
 		line.Name, line.ImageURL = target.Name, target.ImageURL
 	}
-	return view, nil
+	return view
 }
 
 // newValueRange 取模拟结果中的价值区间

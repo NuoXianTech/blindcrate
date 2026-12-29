@@ -27,7 +27,6 @@ package shop
 import (
 	"context"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -52,7 +51,6 @@ func cloneShopItem(it Item) Item {
 	it.Goods = it.Goods.Clone()
 	it.Price = it.Price.Clone()
 	it.OriginalPrice = it.OriginalPrice.Clone()
-	it.Requirements = condition.Clone(it.Requirements)
 	if it.Stock != nil {
 		stock := *it.Stock
 		it.Stock = &stock

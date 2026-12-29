@@ -49,24 +49,25 @@ func QueryVenues(ctx context.Context, userID uint64) ([]VenueView, error) {
 	if err != nil {
 		return nil, err
 	}
-	reqGroups := make([][]condition.Condition, len(venues))
+	reqGroups := make([]condition.Rule, len(venues))
 	for i := range venues {
 		reqGroups[i] = venues[i].Requirements
 	}
-	evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+	now := time.Now()
+	batchRules, err := condition.Prepare(tx, userID, condition.Entry, now, reqGroups)
 	if err != nil {
 		return nil, err
 	}
-	capsBatch, err := pveProfitCapsBatch(tx, userID, venues, condition.Now(evalTx))
+	capsBatch, err := pveProfitCapsBatch(tx, userID, venues, now)
 	if err != nil {
 		return nil, err
 	}
 	for i := range venues {
-		view, err := newView(evalTx, userID, &venues[i], costs, capsBatch[i])
+		progress, err := batchRules.Explain(i)
 		if err != nil {
 			return nil, err
 		}
-		views[i] = *view
+		views[i] = newView(&venues[i], costs, capsBatch[i], progress)
 	}
 	return views, nil
 }
@@ -85,16 +86,21 @@ func QueryVenue(ctx context.Context, userID uint64, code string) (*VenueDetail, 
 	if err != nil {
 		return nil, err
 	}
-	caps, err := PveProfitCaps(tx, userID, v, time.Now())
+	now := time.Now()
+	caps, err := PveProfitCaps(tx, userID, v, now)
 	if err != nil {
 		return nil, err
 	}
-	view, err := newView(tx, userID, v, costs, caps)
+	batchRules, err := condition.Prepare(tx, userID, condition.Entry, now, []condition.Rule{v.Requirements})
+	if err != nil {
+		return nil, err
+	}
+	progress, err := batchRules.Explain(0)
 	if err != nil {
 		return nil, err
 	}
 
-	detail := &VenueDetail{VenueView: *view, LotSlots: []GridOdds{}}
+	detail := &VenueDetail{VenueView: newView(v, costs, caps, progress), LotSlots: []GridOdds{}}
 	weights := map[Grid]int64{}
 	for _, t := range v.Lots.Tiers {
 		weights[t.Depot.Grid] += int64(t.Weight)

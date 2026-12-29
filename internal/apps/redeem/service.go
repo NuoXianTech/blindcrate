@@ -37,6 +37,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
@@ -79,11 +80,8 @@ func Validate(tx *gorm.DB, b *Batch) error {
 		return fault.Invalid(RewardEmpty)
 	}
 	b.Reward = bundle
-	if b.Requirements == nil {
-		b.Requirements = []condition.Condition{}
-	}
-	if err := condition.Validate(tx, b.Requirements); err != nil {
-		var conditionErr *condition.InvalidError
+	if err := b.Requirements.Validate(tx, condition.Redeem); err != nil {
+		var conditionErr *engine.Problem
 		if errors.As(err, &conditionErr) {
 			return fault.Invalid(RequirementInvalid, conditionErr.Error())
 		}
@@ -240,12 +238,12 @@ func redeemOnce(ctx context.Context, userID uint64, code string, expiresAt time.
 				return fault.Forbidden(UserLimitReached, batch.UserLimit)
 			}
 		}
-		unmet, err := condition.FirstUnmet(tx, userID, batch.Requirements)
+		decision, err := batch.Requirements.Check(tx, userID, condition.Redeem, now)
 		if err != nil {
 			return err
 		}
-		if unmet != nil {
-			return fault.Forbidden(RequirementUnmet, unmet.Text)
+		if !decision.Met {
+			return fault.Forbidden(RequirementUnmet, decision.Failure.Text)
 		}
 		record := Record{BatchID: batch.ID, CodeID: target.ID, UserID: userID, Reward: batch.Reward}
 		if err := tx.Create(&record).Error; err != nil {

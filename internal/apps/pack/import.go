@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -122,7 +123,8 @@ func (r *Run) run(tx *gorm.DB, actions []PackAction) ([]PackEntryResult, error) 
 	}
 
 	results := make([]PackEntryResult, 0, len(entries))
-	for _, e := range entries {
+	pending := make([]condition.PendingReferences, len(entries))
+	for i, e := range entries {
 		action := chosen[e]
 		if action.Action == "" {
 			action.Action = PackActionOverwrite
@@ -140,7 +142,7 @@ func (r *Run) run(tx *gorm.DB, actions []PackAction) ([]PackEntryResult, error) 
 		}
 		if action.Action != PackActionSkip && (result.Status == PackStatusNew || result.Status == PackStatusChanged) {
 			if err := db.WithSavePoint(tx, packSavePoint, func() error {
-				return e.Apply(tx, result.Status == PackStatusChanged)
+				return e.Apply(pending[i].Collect(tx), result.Status == PackStatusChanged)
 			}); err != nil {
 				if !packFailure(err) {
 					return nil, err
@@ -152,6 +154,17 @@ func (r *Run) run(tx *gorm.DB, actions []PackAction) ([]PackEntryResult, error) 
 			}
 		}
 		results = append(results, result)
+	}
+	for i, refs := range pending {
+		if results[i].Status == PackStatusConflict {
+			continue
+		}
+		if err := refs.Validate(tx); err != nil {
+			if !packFailure(err) {
+				return nil, err
+			}
+			results[i].Status, results[i].Reason = PackStatusConflict, err.Error()
+		}
 	}
 	return results, nil
 }

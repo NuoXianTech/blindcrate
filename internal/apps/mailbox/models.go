@@ -69,21 +69,21 @@ func (m *Mail) Claimable(now time.Time) bool {
 
 // Broadcast 全服邮件, 玩家打开信箱时展开成自己的邮件, 发送后不能修改, 只能撤回
 type Broadcast struct {
-	ArchivedExpanded int64                 `gorm:"not null;default:0" json:"-"`
-	ArchivedClaimed  int64                 `gorm:"not null;default:0" json:"-"`
-	ID               uint64                `gorm:"primaryKey" json:"id"`
-	Sender           string                `gorm:"size:32;not null" json:"sender"`
-	Title            string                `gorm:"size:64;not null" json:"title"`
-	Content          string                `gorm:"size:2000;not null;default:''" json:"content"`
-	Attachments      reward.Bundle         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"attachments"`
-	Requirements     []condition.Condition `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"requirements"`       // 收件条件, 需要全部满足, 展开时检查
-	RegisteredBefore *time.Time            `json:"registered_before"`                                                          // 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
-	ExpiresAt        time.Time             `gorm:"not null;index" json:"expires_at"`                                           // 展开的邮件同时过期
-	IdempotencyKey   string                `gorm:"size:64;not null;uniqueIndex:uniq_mail_broadcasts_idempotency_key" json:"-"` // 重复提交只发送一次
-	CreatedBy        uint64                `gorm:"not null;default:0" json:"created_by"`
-	RevokedAt        *time.Time            `json:"revoked_at"`
-	RevokedBy        uint64                `gorm:"not null;default:0" json:"revoked_by"`
-	CreatedAt        time.Time             `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
+	ArchivedExpanded int64          `gorm:"not null;default:0" json:"-"`
+	ArchivedClaimed  int64          `gorm:"not null;default:0" json:"-"`
+	ID               uint64         `gorm:"primaryKey" json:"id"`
+	Sender           string         `gorm:"size:32;not null" json:"sender"`
+	Title            string         `gorm:"size:64;not null" json:"title"`
+	Content          string         `gorm:"size:2000;not null;default:''" json:"content"`
+	Attachments      reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"attachments"`
+	Requirements     condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 收件条件, 需要全部满足, 展开时检查
+	RegisteredBefore *time.Time     `json:"registered_before"`                                                                                                                // 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
+	ExpiresAt        time.Time      `gorm:"not null;index" json:"expires_at"`                                                                                                 // 展开的邮件同时过期
+	IdempotencyKey   string         `gorm:"size:64;not null;uniqueIndex:uniq_mail_broadcasts_idempotency_key" json:"-"`                                                       // 重复提交只发送一次
+	CreatedBy        uint64         `gorm:"not null;default:0" json:"created_by"`
+	RevokedAt        *time.Time     `json:"revoked_at"`
+	RevokedBy        uint64         `gorm:"not null;default:0" json:"revoked_by"`
+	CreatedAt        time.Time      `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
 }
 
 // TableName 自定义表名

@@ -36,6 +36,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -158,15 +159,15 @@ type MailItem struct {
 }
 
 type BroadcastSummary struct {
-	RegisteredBefore *time.Time            `json:"registered_before"`
-	Requirements     []condition.Condition `json:"requirements"`
-	CreatedBy        uint64                `json:"created_by"`
-	CreatedUsername  string                `json:"created_username"`
-	RevokedAt        *time.Time            `json:"revoked_at"`
-	RevokedBy        uint64                `json:"revoked_by"`
-	RevokedUsername  string                `json:"revoked_username"`
-	Expanded         int64                 `json:"expanded"`
-	Claimed          int64                 `json:"claimed"`
+	RegisteredBefore *time.Time     `json:"registered_before"`
+	Requirements     condition.Rule `json:"requirements" swaggertype:"object"`
+	CreatedBy        uint64         `json:"created_by"`
+	CreatedUsername  string         `json:"created_username"`
+	RevokedAt        *time.Time     `json:"revoked_at"`
+	RevokedBy        uint64         `json:"revoked_by"`
+	RevokedUsername  string         `json:"revoked_username"`
+	Expanded         int64          `json:"expanded"`
+	Claimed          int64          `json:"claimed"`
 }
 
 type mailKey struct {
@@ -305,9 +306,6 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 	}
 	letter := mailbox.Letter{Sender: req.Sender, Title: req.Title, Content: req.Content, Attachments: req.Attachments}
 	target := &mailbox.Broadcast{Requirements: req.Requirements, ExpiresAt: expiresAt, IdempotencyKey: req.IdempotencyKey, CreatedBy: operatorID}
-	if target.Requirements == nil {
-		target.Requirements = []condition.Condition{}
-	}
 	if !req.IncludeNewUsers {
 		now := time.Now()
 		target.RegisteredBefore = &now
@@ -316,8 +314,8 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 		if err := mailbox.ValidateLetter(tx, &letter); err != nil {
 			return err
 		}
-		if err := condition.Validate(tx, target.Requirements); err != nil {
-			var invalid *condition.InvalidError
+		if err := target.Requirements.Validate(tx, condition.Receive); err != nil {
+			var invalid *engine.Problem
 			if errors.As(err, &invalid) {
 				return fault.Invalid(mailbox.RequirementInvalid, invalid.Error())
 			}

@@ -107,17 +107,17 @@ func ListMissionOptions(c *gin.Context) {
 //
 // 奖励和任务条件不在这里校验, 由 mission.Validate 校验, 提示更具体。
 type MissionRequest struct {
-	Code         string                `json:"code" binding:"required,max=32"` // 小写字母、数字和下划线, 创建后不能修改
-	Name         string                `json:"name" binding:"required,max=64"`
-	Description  string                `json:"description" binding:"max=255"`
-	Cycle        string                `json:"cycle" binding:"required"`  // daily、weekly 或 once
-	Scope        string                `json:"scope" binding:"required"`  // 统计范围, 如 all、mode:ranked、venue:dock
-	Metric       string                `json:"metric" binding:"required"` // 统计指标, 见可以选择的指标
-	Target       int64                 `json:"target"`                    // 1-1000000000000
-	Reward       reward.Bundle         `json:"reward" binding:"-"`        // 数量为正数, 不能为空
-	Requirements []condition.Condition `json:"requirements" binding:"-"`  // 领取条件, 需要全部满足
-	SortOrder    int32                 `json:"sort_order" binding:"min=-1000000,max=1000000"`
-	IsEnabled    bool                  `json:"is_enabled"`
+	Code         string         `json:"code" binding:"required,max=32"` // 小写字母、数字和下划线, 创建后不能修改
+	Name         string         `json:"name" binding:"required,max=64"`
+	Description  string         `json:"description" binding:"max=255"`
+	Cycle        string         `json:"cycle" binding:"required"`                      // daily、weekly 或 once
+	Scope        string         `json:"scope" binding:"required"`                      // 统计范围, 如 all、mode:ranked、venue:dock
+	Metric       string         `json:"metric" binding:"required"`                     // 统计指标, 见可以选择的指标
+	Target       int64          `json:"target"`                                        // 1-1000000000000
+	Reward       reward.Bundle  `json:"reward" binding:"-"`                            // 数量为正数, 不能为空
+	Requirements condition.Rule `json:"requirements" binding:"-" swaggertype:"object"` // 领取条件, 需要全部满足
+	SortOrder    int32          `json:"sort_order" binding:"min=-1000000,max=1000000"`
+	IsEnabled    bool           `json:"is_enabled"`
 }
 
 // CreateMission

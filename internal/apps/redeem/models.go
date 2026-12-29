@@ -36,20 +36,20 @@ import (
 //
 // 删除为软删除, 兑换记录仍然对应得上; 删除后批次中的兑换码不能再兑换, 也不能被新的批次使用。
 type Batch struct {
-	ID             uint64                `gorm:"primaryKey" json:"id"`
-	Name           string                `gorm:"size:64;not null" json:"name"`                                                   // 兑换成功后展示给玩家, 也是奖励邮件的标题
-	Reward         reward.Bundle         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"reward"`                 // 兑换一次得到的奖励, 数量为正数, 不能为空
-	Requirements   []condition.Condition `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"requirements"`           // 使用条件, 需要全部满足
-	MaxUses        int32                 `gorm:"not null;check:chk_redeem_batches_max_uses,max_uses >= 0" json:"max_uses"`       // 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
-	UserLimit      int32                 `gorm:"not null;check:chk_redeem_batches_user_limit,user_limit >= 0" json:"user_limit"` // 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
-	CodeCount      int32                 `gorm:"not null" json:"code_count"`                                                     // 兑换码的个数, 生成后不变
-	ExpiresAt      *time.Time            `json:"expires_at"`                                                                     // 到期时间, 不包含, 为空时不过期
-	IsEnabled      bool                  `gorm:"not null;default:false" json:"is_enabled"`                                       // 停用后不能兑换
-	IdempotencyKey string                `gorm:"size:64;not null;uniqueIndex:uniq_redeem_batches_idempotency_key" json:"-"`      // 重复提交只生成一次
-	CreatedBy      uint64                `gorm:"not null;default:0" json:"created_by"`
-	CreatedAt      time.Time             `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
-	UpdatedAt      time.Time             `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
-	DeletedAt      gorm.DeletedAt        `gorm:"index" json:"-"`
+	ID             uint64         `gorm:"primaryKey" json:"id"`
+	Name           string         `gorm:"size:64;not null" json:"name"`                                                                                                     // 兑换成功后展示给玩家, 也是奖励邮件的标题
+	Reward         reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"reward"`                                                                   // 兑换一次得到的奖励, 数量为正数, 不能为空
+	Requirements   condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 使用条件, 需要全部满足
+	MaxUses        int32          `gorm:"not null;check:chk_redeem_batches_max_uses,max_uses >= 0" json:"max_uses"`                                                         // 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
+	UserLimit      int32          `gorm:"not null;check:chk_redeem_batches_user_limit,user_limit >= 0" json:"user_limit"`                                                   // 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
+	CodeCount      int32          `gorm:"not null" json:"code_count"`                                                                                                       // 兑换码的个数, 生成后不变
+	ExpiresAt      *time.Time     `json:"expires_at"`                                                                                                                       // 到期时间, 不包含, 为空时不过期
+	IsEnabled      bool           `gorm:"not null;default:false" json:"is_enabled"`                                                                                         // 停用后不能兑换
+	IdempotencyKey string         `gorm:"size:64;not null;uniqueIndex:uniq_redeem_batches_idempotency_key" json:"-"`                                                        // 重复提交只生成一次
+	CreatedBy      uint64         `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt      time.Time      `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
+	UpdatedAt      time.Time      `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 // TableName 自定义表名

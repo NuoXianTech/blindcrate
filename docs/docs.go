@@ -1320,6 +1320,14 @@ const docTemplate = `{
                     "admin"
                 ],
                 "summary": "获取全部条件类型",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "使用场景",
+                        "name": "scene",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -14459,71 +14467,26 @@ const docTemplate = `{
                 }
             }
         },
-        "condition.Condition": {
-            "type": "object",
-            "properties": {
-                "params": {
-                    "description": "参数, 结构由条件类型决定",
-                    "type": "object"
-                },
-                "type": {
-                    "description": "条件类型, 见 constants.go",
-                    "type": "string"
-                }
-            }
-        },
-        "condition.Progress": {
-            "type": "object",
-            "properties": {
-                "current": {
-                    "description": "当前值, 如已玩局数; 没有进度的条件为 0",
-                    "type": "integer"
-                },
-                "met": {
-                    "type": "boolean"
-                },
-                "target": {
-                    "description": "目标值; 没有进度的条件为 0",
-                    "type": "integer"
-                },
-                "text": {
-                    "description": "展示给玩家的描述, 如 \"完成 10 局排位(3/10)\"",
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
-        "condition.TypeView": {
-            "type": "object",
-            "properties": {
-                "description": {
-                    "type": "string"
-                },
-                "fields": {
-                    "description": "参数的表单描述",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/params.Field"
-                    }
-                },
-                "label": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
         "conditionadmin.ListConditionTypesResponseData": {
             "type": "object",
             "properties": {
-                "types": {
+                "facts": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/condition.TypeView"
+                        "$ref": "#/definitions/engine.Metadata"
                     }
+                },
+                "max_bytes": {
+                    "type": "integer"
+                },
+                "max_children": {
+                    "type": "integer"
+                },
+                "max_depth": {
+                    "type": "integer"
+                },
+                "max_nodes": {
+                    "type": "integer"
                 }
             }
         },
@@ -14691,6 +14654,146 @@ const docTemplate = `{
                     "description": "一句话说明使用后会发生什么",
                     "type": "string"
                 }
+            }
+        },
+        "engine.Kind": {
+            "type": "string",
+            "enum": [
+                "integer",
+                "money",
+                "boolean",
+                "string",
+                "enum",
+                "timestamp",
+                "set"
+            ],
+            "x-enum-varnames": [
+                "Integer",
+                "Money",
+                "Boolean",
+                "String",
+                "Enum",
+                "Timestamp",
+                "Set"
+            ]
+        },
+        "engine.Metadata": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/params.Field"
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "$ref": "#/definitions/engine.Kind"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "operators": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.Operator"
+                    }
+                },
+                "scenes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "engine.Operator": {
+            "type": "string",
+            "enum": [
+                "eq",
+                "ne",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "between",
+                "in",
+                "not_in",
+                "before",
+                "after",
+                "contains",
+                "contains_any",
+                "contains_all"
+            ],
+            "x-enum-varnames": [
+                "Eq",
+                "Ne",
+                "Gt",
+                "Gte",
+                "Lt",
+                "Lte",
+                "Between",
+                "In",
+                "NotIn",
+                "Before",
+                "After",
+                "Contains",
+                "ContainsAny",
+                "ContainsAll"
+            ]
+        },
+        "engine.Result": {
+            "type": "object",
+            "properties": {
+                "children": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.Result"
+                    }
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "current": {},
+                "fact": {
+                    "type": "string"
+                },
+                "matched": {
+                    "type": "integer"
+                },
+                "met": {
+                    "type": "boolean"
+                },
+                "op": {
+                    "type": "string"
+                },
+                "operator": {
+                    "$ref": "#/definitions/engine.Operator"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "value": {}
             }
         },
         "github_com_NuoXianTech_blindcrate_internal_apps_stats.Metric": {
@@ -16221,10 +16324,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "收件条件, 需要全部满足, 展开时检查",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "revoked_at": {
                     "type": "string"
@@ -16375,10 +16475,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "sender": {
                     "description": "为空时为 \"系统\"",
@@ -16410,10 +16507,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "requirements": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "revoked_at": {
                     "type": "string"
@@ -16974,10 +17068,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "领取条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "reward": {
                     "description": "数量为正数, 不能为空",
@@ -17045,10 +17136,11 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "每个任务条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "reward": {
                     "type": "array",
@@ -17145,10 +17237,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "领取条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "reward": {
                     "description": "数量为正数, 不能为空",
@@ -17687,10 +17776,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -17799,10 +17885,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -17846,10 +17929,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -17905,10 +17985,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -18565,10 +18642,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "购买条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "sold": {
                     "description": "已售出的份数, 退款时扣回",
@@ -18652,10 +18726,11 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "每个购买条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "stock": {
                     "description": "全服剩余库存, 为空时不限",
@@ -18912,10 +18987,7 @@ const docTemplate = `{
                     ]
                 },
                 "requirements": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "sort_order": {
                     "description": "商城中从小到大排列",
@@ -19964,10 +20036,7 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "入场条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "simulation": {
                     "description": "保存时的模拟结果, 掉落池或物品改动后需要重新保存才会更新",
@@ -20052,10 +20121,11 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "每个入场条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "value_range": {
                     "description": "排位模式单个拍品的价值区间, 保存地图时模拟",
@@ -20126,10 +20196,11 @@ const docTemplate = `{
                 },
                 "requirements": {
                     "description": "每个入场条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "value_range": {
                     "description": "排位模式单个拍品的价值区间, 保存地图时模拟",
@@ -20288,10 +20359,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "requirements": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "sort_order": {
                     "description": "大厅中从小到大排列",

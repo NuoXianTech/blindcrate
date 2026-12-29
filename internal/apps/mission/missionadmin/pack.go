@@ -37,6 +37,7 @@ const (
 )
 
 func init() {
+	pack.RegisterReference(PackMissions, "mission")
 	// 任务按代码对应; 同代码的任务已删除时只能改名导入
 	pack.RegisterTable(pack.Table[mission.Mission, MissionRequest]{
 		Code: PackMissions, Label: "任务", Hint: "按代码对应", Order: OrderMissions,
@@ -65,7 +66,7 @@ func init() {
 			if section == pack.PackVenues {
 				req.Scope = pack.RenameScope(req.Scope, old, next)
 			}
-			pack.RenameConditions(req.Requirements, section, old, next)
+			req.Requirements = pack.RenameConditions(req.Requirements, section, old, next)
 		},
 		Find:    pack.FindByCode[mission.Mission](func(req *MissionRequest) string { return req.Code }, true),
 		Deleted: func(m *mission.Mission) bool { return m.DeletedAt.Valid },

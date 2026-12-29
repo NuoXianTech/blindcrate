@@ -36,16 +36,12 @@ func TestChanges(t *testing.T) {
 		Currency string `json:"currency"`
 		Amount   int64  `json:"amount"`
 	}
-	type requirement struct {
-		Type   string          `json:"type"`
-		Params json.RawMessage `json:"params"`
-	}
 	stock := int64(5)
 	fields := func(name string, lines []line, params string, big int64, stock interface{}, extra map[string]any) map[string]interface{} {
 		return map[string]interface{}{
 			"name":         name,
 			"price":        lines,
-			"requirements": []requirement{{Type: "min_stat", Params: json.RawMessage(params)}},
+			"requirements": json.RawMessage(params),
 			"big":          big,
 			"stock":        stock,
 			"params":       extra,
@@ -53,14 +49,14 @@ func TestChanges(t *testing.T) {
 		}
 	}
 	// 从数据库读出的 JSONB: 键按 JSONB 的顺序排列, 冒号和逗号后有空格
-	old := fields("a", []line{{"chip", 100}}, `{"count": 3, "scope": "all", "metric": "matches"}`, 1<<60, stock, map[string]any{"bias": float64(1000), "guard": true})
+	old := fields("a", []line{{"chip", 100}}, `{"value":3,"operator":"gte","fact":"stats.matches"}`, 1<<60, stock, map[string]any{"bias": float64(1000), "guard": true})
 	// 请求中的写法: 键按表单的顺序, 没有空格; map 中的数字是另一种类型
-	same := fields("a", []line{{"chip", 100}}, `{"metric":"matches","scope":"all","count":3}`, 1<<60, &stock, map[string]any{"guard": true, "bias": 1000})
+	same := fields("a", []line{{"chip", 100}}, `{"fact":"stats.matches","operator":"gte","value":3}`, 1<<60, &stock, map[string]any{"guard": true, "bias": 1000})
 	if changes := Changes(old, same); len(changes) != 0 {
 		t.Errorf("same content: got %v", changes)
 	}
 
-	next := fields("b", []line{{"chip", 100}, {"gold", 1}}, `{"metric":"matches","scope":"all","count":5}`, 1<<60+1, nil, map[string]any{"bias": 1000, "guard": false})
+	next := fields("b", []line{{"chip", 100}, {"gold", 1}}, `{"fact":"stats.matches","operator":"gte","value":5}`, 1<<60+1, nil, map[string]any{"bias": 1000, "guard": false})
 	changes := Changes(old, next)
 	changed := slices.Sorted(maps.Keys(changes))
 	if want := []string{"big", "name", "params", "price", "requirements", "stock"}; !slices.Equal(changed, want) {

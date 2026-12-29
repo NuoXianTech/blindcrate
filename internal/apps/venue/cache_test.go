@@ -40,7 +40,7 @@ func TestCloneVenueIsolatesNestedSlices(t *testing.T) {
 			Currencies: []reward.CurrencyLine{{Currency: "gold", Amount: 100}},
 			Items:      []reward.ItemLine{{ItemID: 1, Quantity: 2}},
 		},
-		Requirements: []condition.Condition{{Type: "min_balance", Params: json.RawMessage(`{"amount":10}`)}},
+		Requirements: condition.Open(),
 		Lots: LotRule{
 			Tiers: []Tier{{
 				Code: "standard",
@@ -59,7 +59,13 @@ func TestCloneVenueIsolatesNestedSlices(t *testing.T) {
 
 	cloned := cloneVenue(orig)
 	cloned.EntryCost.Currencies[0].Amount = 999
-	cloned.Requirements[0].Params[0] = 'X'
+	if err := json.Unmarshal([]byte(`{"fact":"account.email_verified","operator":"eq","value":true}`), &cloned.Requirements); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(orig.Requirements)
+	if err != nil || string(raw) != `{"op":"and","children":[]}` {
+		t.Fatal(string(raw), err)
+	}
 	cloned.Lots.Tiers[0].Depot.Slots[0].Pool = "mutated"
 	cloned.Auction.QuickWin[0] = 1
 	cloned.Bots.Pve[0].Persona = "mutated"
@@ -68,7 +74,7 @@ func TestCloneVenueIsolatesNestedSlices(t *testing.T) {
 	cloned.Simulation.Tiers[0].Code = "mutated"
 
 	if orig.EntryCost.Currencies[0].Amount != 100 ||
-		orig.Requirements[0].Params[0] != '{' ||
+
 		orig.Lots.Tiers[0].Depot.Slots[0].Pool != "p1" ||
 		orig.Auction.QuickWin[0] != 20000 ||
 		orig.Bots.Pve[0].Persona != "steady" ||

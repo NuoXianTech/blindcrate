@@ -373,22 +373,22 @@ func Expand(ctx context.Context, user *auth.User) error {
 		return nil
 	}
 
-	reqGroups := make([][]condition.Condition, len(pending))
+	reqGroups := make([]condition.Rule, len(pending))
 	for i, b := range pending {
 		reqGroups[i] = b.Requirements
 	}
-	evalTx, err := condition.Prepare(db.DB(ctx), user.ID, reqGroups...)
+	batchRules, err := condition.Prepare(db.DB(ctx), user.ID, condition.Receive, now, reqGroups)
 	if err != nil {
 		return err
 	}
 
 	ready := make([]Broadcast, 0, len(pending))
-	for _, b := range pending {
-		unmet, err := condition.FirstUnmet(evalTx, user.ID, b.Requirements)
+	for i, b := range pending {
+		decision, err := batchRules.Check(i)
 		if err != nil {
 			return err
 		}
-		if unmet == nil {
+		if decision.Met {
 			ready = append(ready, b)
 		}
 	}

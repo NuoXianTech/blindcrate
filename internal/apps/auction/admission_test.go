@@ -30,6 +30,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
@@ -81,8 +82,9 @@ func TestEntryRecheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := &venue.Venue{Code: "dock", IsEnabled: true, RankedEnabled: true, PveEnabled: true, BidCurrency: "coin",
-		Auction:   venue.AuctionRule{StartPrice: 10, MaxCarry: 200, EntryFee: 10},
-		EntryCost: reward.Bundle{Items: []reward.ItemLine{{ItemID: 2, Quantity: 1}}},
+		Requirements: condition.Open(),
+		Auction:      venue.AuctionRule{StartPrice: 10, MaxCarry: 200, EntryFee: 10},
+		EntryCost:    reward.Bundle{Items: []reward.ItemLine{{ItemID: 2, Quantity: 1}}},
 	}
 	vm := venueMode{kind: venue.ModeRanked, venue: v}
 	balance := int64(110)

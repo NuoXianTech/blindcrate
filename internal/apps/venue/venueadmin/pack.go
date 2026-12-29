@@ -32,6 +32,7 @@ import (
 )
 
 func init() {
+	pack.RegisterReference(pack.PackVenues, "venue")
 	pack.RegisterTable(pack.Table[venue.Venue, VenueRequest]{
 		Code: pack.PackVenues, Label: "地图", Hint: "按代码对应, 带上地图图片", Order: pack.OrderVenues,
 		Query: pack.OrderBy("sort_order, id"),
@@ -93,5 +94,5 @@ func venueRenamed(req *VenueRequest, section, old, next string) {
 			}
 		}
 	}
-	pack.RenameConditions(req.Requirements, section, old, next)
+	req.Requirements = pack.RenameConditions(req.Requirements, section, old, next)
 }
