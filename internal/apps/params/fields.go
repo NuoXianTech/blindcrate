@@ -53,8 +53,8 @@ type Field struct {
 	Key      string            `json:"key"`
 	Label    string            `json:"label"`
 	Help     string            `json:"help"`
-	Type     string            `json:"type"`              // string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型
-	Input    string            `json:"input"`             // text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+	Type     string            `json:"type"`              // string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型
+	Input    string            `json:"input"`             // text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
 	Options  []resource.Choice `json:"options,omitempty"` // 下拉框、多选和输入建议的可选值
 	Unit     string            `json:"unit,omitempty"`    // 整数的单位: bp / second / millisecond
 	Default  string            `json:"default,omitempty"` // 新建时的默认值, 由可选值来源给出
@@ -107,6 +107,11 @@ func Describe(typ reflect.Type, name string, v Vocabulary) []Field {
 			Required: slices.Contains(strings.Split(sf.Tag.Get("binding"), ","), "required"),
 		}
 		switch kind := sf.Type.Kind(); {
+		case sf.Type == reflect.TypeFor[resource.Scope[resource.Code]]() || sf.Type == reflect.TypeFor[resource.Scope[resource.ID]]():
+			if sf.Tag.Get("source") == "" || f.Input != "" {
+				panic(fmt.Sprintf("params: %s: scope requires a source and no input", fieldName))
+			}
+			f.Type, f.Input = "scope", "scope"
 		case kinds[sf.Type] != "":
 			f.Type, f.Input = kinds[sf.Type], kinds[sf.Type]
 		case kind == reflect.String:

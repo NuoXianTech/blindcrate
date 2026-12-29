@@ -1,14 +1,14 @@
-import type {ResourceOption} from '../options';
+import type {ResourceOption, ResourceScope} from '../options';
 
-export type SettingValue = string | number | boolean | number[] | string[];
+export type SettingValue = string | number | boolean | number[] | string[] | ResourceScope;
 
 /** 设置项的描述, 后台据此生成表单, 对应后端 settings.Field */
 export interface SettingField {
   key: string;
   label: string;
   help: string;
-  type: 'string' | 'bool' | 'int' | 'int_list' | 'string_list';
-  input: 'text' | 'textarea' | 'password' | 'select' | 'multiselect' | 'switch' | 'number' | 'list';
+  type: 'string' | 'bool' | 'int' | 'int_list' | 'string_list' | 'scope';
+  input: 'text' | 'textarea' | 'password' | 'select' | 'multiselect' | 'switch' | 'number' | 'list' | 'scope';
   /** 静态选项 */
   options?: ResourceOption[];
   /** 引用其他模块的数据, 如 currency 为启用的货币 */

@@ -50,6 +50,11 @@ type Field struct {
 	index  int
 }
 
+type scopeField interface {
+	Mode() resource.Mode
+	Validate(*resource.Registry, *gorm.DB, string) error
+}
+
 // vocabulary 设置组可以使用的写法
 var vocabulary = params.Vocabulary{
 	Units:    []string{params.UnitBasisPoints, params.UnitSecond, params.UnitMillisecond},
@@ -162,10 +167,14 @@ func newGroup[T any](def Group[T]) *group {
 		switch {
 		case f.Secret && (f.Type != "string" || len(f.Options) > 0 || f.Source != ""):
 			panic(fmt.Sprintf("settings: %s: only plain strings can be secret", name))
-		case f.Source != "" && f.Type != "string" && f.Type != "string_list":
-			panic(fmt.Sprintf("settings: %s: resource fields must be strings or string lists", name))
+		case f.Source != "" && f.Type != "string" && f.Type != "string_list" && f.Type != "scope":
+			panic(fmt.Sprintf("settings: %s: resource fields must be strings, string lists or scopes", name))
 		case f.Source != "" && (len(f.Options) > 0 || sf.Tag.Get("input") != ""):
 			panic(fmt.Sprintf("settings: %s: source cannot be combined with options or input", name))
+		case f.Type == "scope":
+			if reflect.ValueOf(g.defaults()).Elem().Field(i).Interface().(scopeField).Mode() == "" {
+				panic(fmt.Sprintf("settings: %s: scope requires an explicit default", name))
+			}
 		case f.Secret:
 			f.Input = "password"
 		case f.Source != "" && f.Type == "string":
@@ -276,6 +285,13 @@ func (g *group) validate(tx *gorm.DB, v any) error {
 			continue
 		}
 		field := rv.Field(f.index)
+		if f.Type == "scope" {
+			scope := field.Interface().(scopeField)
+			if err := scope.Validate(&resource.Default, tx, f.Source); err != nil {
+				return err
+			}
+			continue
+		}
 		var values []string
 		if f.Input == "multiselect" {
 			if f.Required && field.Len() == 0 {
@@ -374,11 +390,23 @@ func (g *group) decode(ctx context.Context, row *Setting) (any, []string) {
 	if row.Key == "" {
 		return v, nil
 	}
+	// 已保存的设置若缺少授权或格式错误，不能继承可能放宽权限的默认值。
+	rv := reflect.ValueOf(v).Elem()
+	for _, f := range g.fields {
+		if f.Type != "scope" {
+			continue
+		}
+		switch scope := rv.Field(f.index).Addr().Interface().(type) {
+		case *resource.Scope[resource.Code]:
+			*scope = resource.DenyAll[resource.Code]()
+		case *resource.Scope[resource.ID]:
+			*scope = resource.DenyAll[resource.ID]()
+		}
+	}
 	if err := json.Unmarshal([]byte(row.Value), v); err != nil {
 		logger.ErrorF(ctx, "[Settings] decode %s failed: %v", g.key, err)
 	}
 	var broken []string
-	rv := reflect.ValueOf(v).Elem()
 	for _, f := range g.fields {
 		fv := rv.Field(f.index)
 		if !f.Secret || fv.String() == "" {

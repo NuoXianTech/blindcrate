@@ -69,6 +69,45 @@ func NewScope[K Key](mode Mode, values []K) (Scope[K], error) {
 	return Scope[K]{mode: mode, values: slices.Clone(values)}, nil
 }
 
+func AllowAll[K Key]() Scope[K] { return Scope[K]{mode: All} }
+func DenyAll[K Key]() Scope[K]  { return Scope[K]{mode: None} }
+
+// Intersect 保留两层都允许的资源，不依赖当前目录。两份排除列表取并集，
+// 以便新资源也遵循原来的授权语义。任一层未设置时拒绝访问。
+func (s Scope[K]) Intersect(other Scope[K]) Scope[K] {
+	if s.mode == "" || other.mode == "" || s.mode == None || other.mode == None {
+		return DenyAll[K]()
+	}
+	if s.mode == All {
+		return other
+	}
+	if other.mode == All {
+		return s
+	}
+	if s.mode == Exclude && other.mode == Include {
+		return other.Intersect(s)
+	}
+	if s.mode == Include {
+		var values []K
+		for _, v := range s.values {
+			if other.Allows(v) {
+				values = append(values, v)
+			}
+		}
+		if len(values) == 0 {
+			return DenyAll[K]()
+		}
+		return Scope[K]{mode: Include, values: values}
+	}
+	values := s.Values()
+	for _, v := range other.values {
+		if s.Allows(v) {
+			values = append(values, v)
+		}
+	}
+	return Scope[K]{mode: Exclude, values: values}
+}
+
 func (s Scope[K]) Mode() Mode  { return s.mode }
 func (s Scope[K]) Values() []K { return slices.Clone(s.values) }
 

@@ -17856,7 +17856,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "input": {
-                    "description": "text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
+                    "description": "text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
                     "type": "string"
                 },
                 "key": {
@@ -17877,7 +17877,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "type": {
-                    "description": "string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型",
+                    "description": "string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型",
                     "type": "string"
                 },
                 "unit": {
@@ -18774,7 +18774,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "input": {
-                    "description": "text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
+                    "description": "text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
                     "type": "string"
                 },
                 "key": {
@@ -18807,7 +18807,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
-                    "description": "string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型",
+                    "description": "string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型",
                     "type": "string"
                 },
                 "unit": {

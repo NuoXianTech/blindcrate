@@ -92,3 +92,53 @@ func TestSettingResourceFields(t *testing.T) {
 		t.Fatal("invalid submission changed saved values")
 	}
 }
+
+func TestSettingScopes(t *testing.T) {
+	old := options.Default
+	options.Default = options.Registry{}
+	t.Cleanup(func() { options.Default = old })
+	options.Register(&options.Default, "venue", options.Source[options.Code]{List: func(*gorm.DB) ([]options.Choice, error) {
+		return []options.Choice{{Value: "dock", Label: "码头"}, {Value: "closed", Label: "停用", Disabled: true}}, nil
+	}})
+	options.Register(&options.Default, "item", options.Source[options.ID]{List: func(*gorm.DB) ([]options.Option[options.ID], error) {
+		return []options.Option[options.ID]{{Value: ^options.ID(0), Label: "道具"}}, nil
+	}})
+	type testGroup struct {
+		Venues options.Scope[options.Code] `json:"venues" source:"venue"`
+		Items  options.Scope[options.ID]   `json:"items" source:"item"`
+	}
+	g := newGroup(Group[testGroup]{Key: "test", Defaults: func() *testGroup {
+		return &testGroup{Venues: options.AllowAll[options.Code](), Items: options.DenyAll[options.ID]()}
+	}})
+	cur := g.defaults().(*testGroup)
+	if g.fields[0].Input != "scope" || g.fields[1].Type != "scope" {
+		t.Fatal(g.fields)
+	}
+	next, err := g.merge(nil, cur, nil, json.RawMessage(`{"venues":{"mode":"exclude","values":["dock"]},"items":{"mode":"include","values":["18446744073709551615"]}}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := g.encode(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, _ := g.decode(context.Background(), &Setting{Key: g.key, Value: stored})
+	if !reflect.DeepEqual(decoded, next) || len(g.diff(cur, nil, next)) != 2 || !cur.Venues.Allows("dock") {
+		t.Fatal(stored)
+	}
+	for _, raw := range []string{
+		`{"venues":"dock"}`, `{"venues":["dock"]}`, `{"venues":{"mode":"include","values":[]}}`,
+		`{"venues":{"mode":"exclude","values":["closed"]}}`, `{"venues":{"mode":"include","values":["unknown"]}}`,
+		`{"items":{"mode":"include","values":[1]}}`, `{"items":{"mode":"exclude","values":["1"]}}`,
+	} {
+		if _, err := g.merge(nil, cur, nil, json.RawMessage(raw), nil); fault.KindOf(err) != fault.KindInvalid {
+			t.Fatalf("%s: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{`{}`, `{"venues":"dock"}`} {
+		value, _ := g.decode(context.Background(), &Setting{Key: g.key, Value: raw})
+		if value.(*testGroup).Venues.Mode() != options.None {
+			t.Fatal("invalid stored scope granted access")
+		}
+	}
+}

@@ -86,7 +86,7 @@ func TestScopeIntersection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := func(code Code) bool { return admin.Allows(code) && player.Allows(code) }
+	allowed := admin.Intersect(player).Allows
 	if !allowed("dock") || allowed("pier") || allowed("new") {
 		t.Fatal("scope widened")
 	}
@@ -106,6 +106,32 @@ func TestResourceID(t *testing.T) {
 		var id ID
 		if json.Unmarshal([]byte(v), &id) == nil {
 			t.Fatal(v)
+		}
+	}
+}
+
+func TestScopeCombinations(t *testing.T) {
+	scopes := []Scope[Code]{{}, AllowAll[Code](), DenyAll[Code]()}
+	for _, mode := range []Mode{Include, Exclude} {
+		for _, keys := range [][]Code{{"dock"}, {"yard"}, {"dock", "hill"}} {
+			s, err := NewScope(mode, keys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopes = append(scopes, s)
+		}
+	}
+	for _, a := range scopes {
+		for _, b := range scopes {
+			got := a.Intersect(b)
+			if _, err := json.Marshal(got); err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range []Code{"dock", "yard", "hill", "new", ""} {
+				if got.Allows(k) != (a.Allows(k) && b.Allows(k)) {
+					t.Fatalf("%v intersect %v: %q", a, b, k)
+				}
+			}
 		}
 	}
 }

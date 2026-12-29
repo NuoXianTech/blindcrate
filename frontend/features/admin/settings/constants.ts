@@ -1,7 +1,8 @@
+import type {ScopeDraft} from '@/lib/services/options/scope';
 import type {SettingField, SettingGroup} from '@/lib/services/settings';
 
-/** 表单里的值: 开关为布尔, 列表为字符串数组, 其余都按字符串编辑 */
-export type FormValue = string | boolean | string[];
+/** 表单里的值: 开关为布尔, 列表为字符串数组, 授权范围允许暂时为空 */
+export type FormValue = string | boolean | string[] | ScopeDraft;
 export type FormValues = Record<string, FormValue>;
 
 /** 整数单位的后缀 */
@@ -29,7 +30,10 @@ export function toFormValues(group: SettingGroup): FormValues {
   const values: FormValues = {};
   for (const f of group.fields) {
     const v = group.value[f.key];
-    if (f.type === 'bool') {
+    if (f.type === 'scope') {
+      if (typeof v !== 'object' || !v || Array.isArray(v)) throw new Error(`${f.label}缺少授权范围`);
+      values[f.key] = v;
+    } else if (f.type === 'bool') {
       values[f.key] = !!v;
     } else if (f.type === 'int') {
       values[f.key] = formatInt(f, Number(v ?? 0));
@@ -57,6 +61,11 @@ export function diff(group: SettingGroup, values: FormValues): FormValues {
       const items = f.type === 'string_list' ? v : v.map((s) => s.trim());
       if (!Array.isArray(old) || items.length !== old.length || items.some((item, i) => item !== old[i])) {
         changes[f.key] = items;
+      }
+    } else if (typeof v === 'object') {
+      if (typeof old !== 'object' || Array.isArray(old) || v.mode !== old.mode ||
+        v.values?.length !== old.values?.length || v.values?.some((key, i) => key !== old.values?.[i])) {
+        changes[f.key] = v;
       }
     } else if (f.secret) {
       if (v !== '') changes[f.key] = v;

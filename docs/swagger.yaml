@@ -3693,7 +3693,7 @@ definitions:
         type: string
       input:
         description: text / textarea / datetime / password / select / suggest / multiselect
-          / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+          / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
         type: string
       key:
         type: string
@@ -3708,7 +3708,7 @@ definitions:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'
         type: boolean
       type:
-        description: string / bool / int / int_list / string_list, 或 RegisterKind
+        description: string / bool / int / int_list / string_list / scope, 或 RegisterKind
           登记的类型
         type: string
       unit:
@@ -4320,7 +4320,7 @@ definitions:
         type: string
       input:
         description: text / textarea / datetime / password / select / suggest / multiselect
-          / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+          / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
         type: string
       key:
         type: string
@@ -4344,7 +4344,7 @@ definitions:
         description: 动态选项来源，管理端按需查询
         type: string
       type:
-        description: string / bool / int / int_list / string_list, 或 RegisterKind
+        description: string / bool / int / int_list / string_list / scope, 或 RegisterKind
           登记的类型
         type: string
       unit:

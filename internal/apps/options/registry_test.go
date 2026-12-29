@@ -107,3 +107,35 @@ func TestRegistryRejectsBrokenCatalogs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestValidateScopeSource(t *testing.T) {
+	var r Registry
+	Register(&r, "item", Source[ID]{List: func(*gorm.DB) ([]Option[ID], error) {
+		t.Fatal("unexpected catalog lookup")
+		return nil, nil
+	}})
+	if err := AllowAll[ID]().Validate(&r, nil, "item"); err != nil {
+		t.Fatal(err)
+	}
+	if err := DenyAll[Code]().Validate(&r, nil, "item"); err == nil {
+		t.Fatal("accepted mismatched key type")
+	}
+	if err := AllowAll[ID]().Validate(&r, nil, "unknown"); err == nil {
+		t.Fatal("accepted unknown source")
+	}
+	var empty Scope[ID]
+	if err := empty.Validate(&r, nil, "item"); err == nil {
+		t.Fatal("accepted missing scope")
+	}
+	ids := make([]ID, MaxScopeValues+1)
+	for i := range ids {
+		ids[i] = ID(i + 1)
+	}
+	large, err := NewScope(Exclude, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := large.Validate(&r, nil, "item"); err == nil {
+		t.Fatal("accepted oversized scope")
+	}
+}

@@ -1,3 +1,4 @@
+import {ResourceScopeEditor} from '@/components/form/ResourceScopeEditor';
 import {Eraser, Globe, Plus, Trash2, TriangleAlert} from 'lucide-react';
 import {ResourceSelect} from '@/components/form/ResourceSelect';
 import {Badge} from '@/components/ui/badge';
@@ -54,6 +55,18 @@ export function SettingInput({
     </Label>
   );
   const help = f.help && <span className="text-xs text-muted-foreground">{f.help}</span>;
+
+  if (f.input === 'scope') {
+    if (!f.source || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${f.label}授权范围配置错误`);
+    return (
+      <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+        {label}
+        <ResourceScopeEditor audience="admin" source={f.source} id={id} label={f.label}
+          value={value} onChange={onChange} disabled={disabled} />
+        {help}
+      </div>
+    );
+  }
 
   if (f.input === 'switch') {
     return (

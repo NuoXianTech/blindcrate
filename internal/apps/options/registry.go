@@ -26,10 +26,12 @@ package options
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 
 	"gorm.io/gorm"
@@ -60,6 +62,7 @@ type Registry struct {
 var Default Registry
 
 type entry struct {
+	keyType  reflect.Type
 	load     func(*gorm.DB) (Catalog, error)
 	snapshot *cache.Store[*index]
 	valid    func(Code) bool
@@ -102,7 +105,7 @@ func Register[K Key](r *Registry, name string, source Source[K]) {
 		}
 		return out, nil
 	}
-	e := entry{load: load, valid: zero.validText}
+	e := entry{load: load, valid: zero.validText, keyType: reflect.TypeFor[K]()}
 	if source.Namespace != "" {
 		e.snapshot = cache.New[*index](source.Namespace, cache.DefaultConfigTTL)
 	}
@@ -118,4 +121,38 @@ func (r *Registry) Load(tx *gorm.DB, name string) (Catalog, error) {
 		return Catalog{}, fmt.Errorf("options: unknown source %q", name)
 	}
 	return e.load(tx)
+}
+
+// MaxScopeValues 限制单次配置的数量，两层权限交集的排除列表可以更长。
+const MaxScopeValues = 256
+
+// Validate 检查保存时的资源来源和可选性。直接在当前事务读取，避免使用过期的查询缓存。
+func (s Scope[K]) Validate(r *Registry, tx *gorm.DB, source string) error {
+	e, ok := r.sources[source]
+	if !ok || e.keyType != reflect.TypeFor[K]() {
+		return fmt.Errorf("options: invalid scope source %q for %T", source, s)
+	}
+	if s.mode == "" {
+		return fault.Invalid("请选择授权范围")
+	}
+	if len(s.values) > MaxScopeValues {
+		return fault.Invalid("授权范围最多可选择 %d 项", MaxScopeValues)
+	}
+	if len(s.values) == 0 {
+		return nil
+	}
+	catalog, err := e.load(tx)
+	if err != nil {
+		return err
+	}
+	enabled := make(map[string]bool, len(catalog.Items))
+	for _, item := range catalog.Items {
+		enabled[string(item.Value)] = !item.Disabled
+	}
+	for _, v := range s.values {
+		if !enabled[v.text()] {
+			return fault.Invalid("授权范围包含不存在或已停用的资源")
+		}
+	}
+	return nil
 }
