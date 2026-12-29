@@ -3495,6 +3495,21 @@ definitions:
     - name
     - scope
     type: object
+  options.Choice:
+    properties:
+      disabled:
+        type: boolean
+      hint:
+        type: string
+      image:
+        type: string
+      label:
+        type: string
+      quality:
+        type: integer
+      value:
+        type: string
+    type: object
   pack.ExportPackRequest:
     properties:
       author:
@@ -3648,7 +3663,7 @@ definitions:
       options:
         description: 下拉框、多选和输入建议的可选值
         items:
-          $ref: '#/definitions/params.Option'
+          $ref: '#/definitions/options.Choice'
         type: array
       required:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'
@@ -3659,22 +3674,6 @@ definitions:
         type: string
       unit:
         description: '整数的单位: bp / second / millisecond'
-        type: string
-    type: object
-  params.Option:
-    properties:
-      disabled:
-        description: 不能新选, 已经选了的照常展示, 如已下架的物品
-        type: boolean
-      hint:
-        description: 次要的说明, 如代码
-        type: string
-      label:
-        type: string
-      quality:
-        description: 按这个品质的颜色展示, 0 为不着色
-        type: integer
-      value:
         type: string
     type: object
   playersettings.Settings:
@@ -4291,13 +4290,13 @@ definitions:
       options:
         description: 下拉框、多选和输入建议的可选值
         items:
-          $ref: '#/definitions/params.Option'
+          $ref: '#/definitions/options.Choice'
         type: array
       public:
         description: 可以公开给前端
         type: boolean
       ref:
-        description: 引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成
+        description: 引用其他模块的数据, 如 currency; 可选值在读取时由 resource.Register 登记的来源生成
         type: string
       required:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'

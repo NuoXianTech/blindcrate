@@ -44,28 +44,21 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
 )
 
 // Field 一个参数的描述, 后台据此自动生成表单
 type Field struct {
-	Key      string   `json:"key"`
-	Label    string   `json:"label"`
-	Help     string   `json:"help"`
-	Type     string   `json:"type"`              // string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型
-	Input    string   `json:"input"`             // text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
-	Options  []Option `json:"options,omitempty"` // 下拉框、多选和输入建议的可选值
-	Unit     string   `json:"unit,omitempty"`    // 整数的单位: bp / second / millisecond
-	Default  string   `json:"default,omitempty"` // 新建时的默认值, 由可选值来源给出
-	Required bool     `json:"required"`          // binding 规则中有 required: 字符串不能为空, 列表不能为空
-}
-
-// Option 下拉框的一个可选值
-type Option struct {
-	Value    string `json:"value"`
-	Label    string `json:"label"`
-	Hint     string `json:"hint,omitempty"`     // 次要的说明, 如代码
-	Quality  int16  `json:"quality,omitempty"`  // 按这个品质的颜色展示, 0 为不着色
-	Disabled bool   `json:"disabled,omitempty"` // 不能新选, 已经选了的照常展示, 如已下架的物品
+	Key      string            `json:"key"`
+	Label    string            `json:"label"`
+	Help     string            `json:"help"`
+	Type     string            `json:"type"`              // string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型
+	Input    string            `json:"input"`             // text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+	Options  []resource.Choice `json:"options,omitempty"` // 下拉框、多选和输入建议的可选值
+	Unit     string            `json:"unit,omitempty"`    // 整数的单位: bp / second / millisecond
+	Default  string            `json:"default,omitempty"` // 新建时的默认值, 由可选值来源给出
+	Required bool              `json:"required"`          // binding 规则中有 required: 字符串不能为空, 列表不能为空
 }
 
 // 整数的单位
@@ -176,17 +169,17 @@ func isInt(kind reflect.Kind) bool {
 }
 
 // ParseOptions 解析 options tag, 格式为 "值:名称,值:名称"; name 只用于出错时的提示, 格式不对时 panic, 需要在启动前调用
-func ParseOptions(name, tag string) []Option {
+func ParseOptions(name, tag string) []resource.Choice {
 	if tag == "" {
 		return nil
 	}
-	var options []Option
+	var options []resource.Choice
 	for _, part := range strings.Split(tag, ",") {
 		value, label, ok := strings.Cut(part, ":")
 		if !ok || value == "" || label == "" {
 			panic(fmt.Sprintf("params: %s: invalid options %q", name, tag))
 		}
-		options = append(options, Option{Value: value, Label: label})
+		options = append(options, resource.Choice{Value: resource.Code(value), Label: label})
 	}
 	return options
 }

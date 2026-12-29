@@ -17409,6 +17409,29 @@ const docTemplate = `{
                 }
             }
         },
+        "options.Choice": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "quality": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
         "pack.ExportPackRequest": {
             "type": "object",
             "required": [
@@ -17626,7 +17649,7 @@ const docTemplate = `{
                     "description": "下拉框、多选和输入建议的可选值",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/params.Option"
+                        "$ref": "#/definitions/options.Choice"
                     }
                 },
                 "required": {
@@ -17639,29 +17662,6 @@ const docTemplate = `{
                 },
                 "unit": {
                     "description": "整数的单位: bp / second / millisecond",
-                    "type": "string"
-                }
-            }
-        },
-        "params.Option": {
-            "type": "object",
-            "properties": {
-                "disabled": {
-                    "description": "不能新选, 已经选了的照常展示, 如已下架的物品",
-                    "type": "boolean"
-                },
-                "hint": {
-                    "description": "次要的说明, 如代码",
-                    "type": "string"
-                },
-                "label": {
-                    "type": "string"
-                },
-                "quality": {
-                    "description": "按这个品质的颜色展示, 0 为不着色",
-                    "type": "integer"
-                },
-                "value": {
                     "type": "string"
                 }
             }
@@ -18567,7 +18567,7 @@ const docTemplate = `{
                     "description": "下拉框、多选和输入建议的可选值",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/params.Option"
+                        "$ref": "#/definitions/options.Choice"
                     }
                 },
                 "public": {
@@ -18575,7 +18575,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "ref": {
-                    "description": "引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成",
+                    "description": "引用其他模块的数据, 如 currency; 可选值在读取时由 resource.Register 登记的来源生成",
                     "type": "string"
                 },
                 "required": {

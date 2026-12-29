@@ -29,10 +29,11 @@ import (
 	"fmt"
 	"math/bits"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/effect"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"gorm.io/gorm"
@@ -186,14 +187,14 @@ func winRate(r engine.Reader, p matchFilter) (int64, error) {
 }
 
 func init() {
-	params.RegisterSource("venue", params.Source{Options: func(tx *gorm.DB) ([]params.Option, error) {
+	resource.Register(&resource.Default, "venue", resource.Source[resource.Code]{List: func(tx *gorm.DB) ([]resource.Choice, error) {
 		var rows []Venue
 		if err := tx.Select("code", "name").Order("sort_order, id").Find(&rows).Error; err != nil {
 			return nil, err
 		}
-		options := make([]params.Option, len(rows))
+		options := make([]resource.Choice, len(rows))
 		for i, v := range rows {
-			options[i] = params.Option{Value: v.Code, Label: v.Name, Hint: v.Code}
+			options[i] = resource.Choice{Value: resource.Code(v.Code), Label: v.Name, Hint: v.Code}
 		}
 		return options, nil
 	}})

@@ -60,6 +60,7 @@ type Code string
 type Key interface {
 	Code | ID
 	valid() bool
+	text() string
 }
 
 // 资源存在性、可见性和业务格式由对应来源校验。

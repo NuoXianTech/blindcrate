@@ -27,10 +27,11 @@ package loot
 import (
 	"context"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
@@ -78,19 +79,19 @@ func init() {
 	audit.RegisterAction(ActionLootPoolUpdate, "修改掉落池")
 	audit.RegisterAction(ActionLootPoolDelete, "删除掉落池")
 	audit.RegisterAction(ActionLootPoolEntriesUpdate, "修改掉落池条目")
-	params.RegisterSource(SourcePool, params.Source{Options: poolOptions})
+	resource.Register(&resource.Default, SourcePool, resource.Source[resource.Code]{List: poolOptions})
 	wallet.RegisterCurrencyColumn("loot_pool_entries", "currency")
 }
 
 // poolOptions 可以选的掉落池, 按代码排列; 已停用的也可以选, 启用后生效
-func poolOptions(tx *gorm.DB) ([]params.Option, error) {
+func poolOptions(tx *gorm.DB) ([]resource.Choice, error) {
 	var pools []Pool
 	if err := tx.Order("code").Find(&pools).Error; err != nil {
 		return nil, err
 	}
-	options := make([]params.Option, len(pools))
+	options := make([]resource.Choice, len(pools))
 	for i, pool := range pools {
-		options[i] = params.Option{Value: pool.Code, Label: pool.Name, Hint: pool.Code}
+		options[i] = resource.Choice{Value: resource.Code(pool.Code), Label: pool.Name, Hint: pool.Code}
 		if !pool.IsEnabled {
 			options[i].Hint += " 已停用"
 		}

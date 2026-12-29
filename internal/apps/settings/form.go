@@ -33,6 +33,8 @@ import (
 	"regexp"
 	"slices"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -42,7 +44,7 @@ import (
 // Field 设置项的描述, 后台据此自动生成表单; 写法见 params 包, 另支持 ref、secret、public 三个 tag
 type Field struct {
 	params.Field
-	Ref    string `json:"ref,omitempty"` // 引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成
+	Ref    string `json:"ref,omitempty"` // 引用其他模块的数据, 如 currency; 可选值在读取时由 resource.Register 登记的来源生成
 	Secret bool   `json:"secret"`        // 密钥, 加密保存, 后台不回显
 	Public bool   `json:"public"`        // 可以公开给前端
 	index  int
@@ -201,11 +203,11 @@ func (g *group) formFields(tx *gorm.DB) ([]Field, error) {
 		if fields[i].Ref == "" {
 			continue
 		}
-		options, err := params.SourceOptions(tx, fields[i].Ref)
+		catalog, err := resource.Default.Load(tx, fields[i].Ref)
 		if err != nil {
 			return nil, err
 		}
-		fields[i].Options = options
+		fields[i].Options = catalog.Items
 	}
 	return fields, nil
 }
@@ -279,16 +281,17 @@ func (g *group) validate(tx *gorm.DB, v any) error {
 		}
 		options := f.Options
 		if f.Ref != "" {
-			var err error
-			if options, err = params.SourceOptions(tx, f.Ref); err != nil {
+			catalog, err := resource.Default.Load(tx, f.Ref)
+			if err != nil {
 				return err
 			}
+			options = catalog.Items
 		}
 		value := rv.Field(f.index).String()
 		if f.Ref != "" && value == "" {
 			continue
 		}
-		if !slices.ContainsFunc(options, func(o params.Option) bool { return o.Value == value }) {
+		if !slices.ContainsFunc(options, func(o resource.Choice) bool { return string(o.Value) == value }) {
 			return fault.Invalid(OptionInvalid, f.Label)
 		}
 	}

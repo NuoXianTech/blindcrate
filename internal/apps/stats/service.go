@@ -33,8 +33,9 @@ import (
 	"strings"
 	"time"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
@@ -42,22 +43,22 @@ import (
 )
 
 func init() {
-	params.RegisterSource(SourceMetric, params.Source{Options: metricOptions, First: true})
-	params.RegisterSource(SourceScope, params.Source{Options: scopeOptions, Free: true, Default: ScopeAll})
-	params.RegisterSource(SourcePeriod, params.Source{Options: periodOptions, Default: PeriodTotal})
+	resource.Register(&resource.Default, SourceMetric, resource.Source[resource.Code]{List: metricOptions, First: true})
+	resource.Register(&resource.Default, SourceScope, resource.Source[resource.Code]{List: scopeOptions, Free: true, Default: ScopeAll})
+	resource.Register(&resource.Default, SourcePeriod, resource.Source[resource.Code]{List: periodOptions, Default: PeriodTotal})
 }
 
 // metricOptions 可以选的计数指标, 按注册顺序
-func metricOptions(_ *gorm.DB) ([]params.Option, error) {
-	options := make([]params.Option, len(metrics))
+func metricOptions(_ *gorm.DB) ([]resource.Choice, error) {
+	options := make([]resource.Choice, len(metrics))
 	for i, m := range metrics {
-		options[i] = params.Option{Value: m.Key, Label: m.Label}
+		options[i] = resource.Choice{Value: resource.Code(m.Key), Label: m.Label}
 	}
 	return options, nil
 }
 
 // ScopeOptions 生成一类统计范围的候选项, 如每种模式、每张地图
-type ScopeOptions func(tx *gorm.DB) ([]params.Option, error)
+type ScopeOptions func(tx *gorm.DB) ([]resource.Choice, error)
 
 // scopeProviders 统计范围候选项的提供方, 按登记顺序, 只在启动前写入
 var scopeProviders []ScopeOptions
@@ -68,8 +69,8 @@ func RegisterScopeOptions(provider ScopeOptions) {
 }
 
 // scopeOptions 统计范围的候选项: 全部对局, 以及各模块登记的; 只是输入建议, 也可以手动填写
-func scopeOptions(tx *gorm.DB) ([]params.Option, error) {
-	options := []params.Option{{Value: ScopeAll, Label: "全部对局"}}
+func scopeOptions(tx *gorm.DB) ([]resource.Choice, error) {
+	options := []resource.Choice{{Value: ScopeAll, Label: "全部对局"}}
 	for _, provider := range scopeProviders {
 		more, err := provider(tx)
 		if err != nil {
@@ -120,24 +121,24 @@ type namedPeriod struct {
 }
 
 // builtinPeriods 内置周期的名称和展示名称, 按展示的顺序
-var builtinPeriods = []params.Option{
+var builtinPeriods = []resource.Choice{
 	{Value: PeriodTotal, Label: "累计"},
 	{Value: PeriodNameDay, Label: "今天"},
 	{Value: PeriodNameWeek, Label: "本周"},
 }
 
 // periodOptions 可以按名称选择的统计周期: 累计、今天、本周, 以及各模块注册的
-func periodOptions(_ *gorm.DB) ([]params.Option, error) {
+func periodOptions(_ *gorm.DB) ([]resource.Choice, error) {
 	options := slices.Clone(builtinPeriods)
 	for _, p := range extraPeriods {
-		options = append(options, params.Option{Value: p.name, Label: p.label})
+		options = append(options, resource.Choice{Value: resource.Code(p.name), Label: p.label})
 	}
 	return options, nil
 }
 
 // HasPeriod 是否有名称为 name 的周期, 用于校验配置中选择的周期
 func HasPeriod(name string) bool {
-	if slices.ContainsFunc(builtinPeriods, func(o params.Option) bool { return o.Value == name }) {
+	if slices.ContainsFunc(builtinPeriods, func(o resource.Choice) bool { return string(o.Value) == name }) {
 		return true
 	}
 	return slices.ContainsFunc(extraPeriods, func(p namedPeriod) bool { return p.name == name })
@@ -146,7 +147,7 @@ func HasPeriod(name string) bool {
 // PeriodLabel 周期名称对应的展示名称, 如 day 为 "今天"; 名称不存在时返回名称本身
 func PeriodLabel(name string) string {
 	for _, option := range builtinPeriods {
-		if option.Value == name {
+		if string(option.Value) == name {
 			return option.Label
 		}
 	}

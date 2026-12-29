@@ -7,7 +7,7 @@ import {Button} from '@/components/ui/button';
 import {Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList} from '@/components/ui/command';
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 import {useQualities} from '@/features/site';
-import type {ConditionOption} from '@/lib/services/condition';
+import type {ResourceOption} from '@/lib/services/options/types';
 
 /**
  * 可选值下拉框的Props接口
@@ -15,7 +15,7 @@ import type {ConditionOption} from '@/lib/services/condition';
 interface OptionComboboxProps {
   id?: string;
   /** 可以选的可选值, 已经过滤掉不能新选的 */
-  options: ConditionOption[];
+  options: ResourceOption[];
   value: string;
   onChange: (value: string) => void;
   placeholder: string;

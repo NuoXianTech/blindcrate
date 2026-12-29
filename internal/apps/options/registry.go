@@ -1,0 +1,106 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package options
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"gorm.io/gorm"
+)
+
+// Choice 是动态表单共用的展示格式。数字 ID 在离开资源来源后转成十进制文本。
+type Choice = Option[Code]
+
+type Source[K Key] struct {
+	List    func(*gorm.DB) ([]Option[K], error)
+	Default K
+	First   bool
+	Free    bool
+}
+
+type Catalog struct {
+	Items   []Choice
+	Default string
+	Free    bool
+}
+
+type Registry struct {
+	sources map[string]func(*gorm.DB) (Catalog, error)
+}
+
+// Default 只在模块初始化时登记，运行期间只读。
+var Default Registry
+
+var namePattern = regexp.MustCompile("^[a-z][a-z0-9_]*$")
+
+func Register[K Key](r *Registry, name string, source Source[K]) {
+	if !namePattern.MatchString(name) || source.List == nil || r.sources[name] != nil {
+		panic(fmt.Sprintf("options: invalid or duplicate source %q", name))
+	}
+	var zero K
+	if source.Default != zero && (source.First || !source.Default.valid()) {
+		panic(fmt.Sprintf("options: invalid default for %s", name))
+	}
+	if r.sources == nil {
+		r.sources = make(map[string]func(*gorm.DB) (Catalog, error))
+	}
+	r.sources[name] = func(tx *gorm.DB) (Catalog, error) {
+		rows, err := source.List(tx)
+		if err != nil {
+			return Catalog{}, fmt.Errorf("options: load %s: %w", name, err)
+		}
+		out := Catalog{Items: make([]Choice, len(rows)), Free: source.Free}
+		if source.Default != zero {
+			out.Default = source.Default.text()
+		}
+		seen := make(map[K]bool, len(rows))
+		for i, row := range rows {
+			if !row.Value.valid() || seen[row.Value] || strings.TrimSpace(row.Label) == "" {
+				return Catalog{}, fmt.Errorf("options: invalid or duplicate option in %s at %d", name, i)
+			}
+			seen[row.Value] = true
+			value := row.Value.text()
+			out.Items[i] = Choice{Value: Code(value), Label: row.Label, Hint: row.Hint, Image: row.Image, Disabled: row.Disabled, Quality: row.Quality}
+			if source.First && out.Default == "" && !row.Disabled {
+				out.Default = value
+			}
+		}
+		return out, nil
+	}
+}
+
+func (c Code) text() string { return string(c) }
+func (id ID) text() string  { return strconv.FormatUint(uint64(id), 10) }
+
+func (r *Registry) Load(tx *gorm.DB, name string) (Catalog, error) {
+	load, ok := r.sources[name]
+	if !ok {
+		return Catalog{}, fmt.Errorf("options: unknown source %q", name)
+	}
+	return load(tx)
+}

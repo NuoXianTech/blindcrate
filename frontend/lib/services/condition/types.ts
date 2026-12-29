@@ -1,3 +1,4 @@
+import type {ResourceOption} from '../options/types';
 import type {Bundle} from '../reward';
 
 export type ParamValue = string | number | boolean | number[] | string[] | Bundle | Bundle[];
@@ -85,23 +86,11 @@ export interface ConditionField {
    */
   input: string;
   /** select、suggest 和 multiselect 的可选值 */
-  options?: ConditionOption[];
+  options?: ResourceOption[];
   /** 整数的单位, bp 为基点, 按百分比输入 */
   unit?: string;
   /** 新建时的默认值 */
   default?: string;
   /** 字符串不能为空, 列表不能为空 */
   required: boolean;
-}
-
-/** 参数的一个可选值, 对应后端 params.Option */
-export interface ConditionOption {
-  value: string;
-  label: string;
-  /** 次要的说明, 如代码 */
-  hint?: string;
-  /** 按这个品质的颜色展示 */
-  quality?: number;
-  /** 不能新选, 已经选了的照常展示, 如已下架的物品 */
-  disabled?: boolean;
 }

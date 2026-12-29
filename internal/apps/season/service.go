@@ -33,9 +33,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
@@ -59,7 +60,7 @@ func init() {
 		}
 		return Period(current.Code), nil
 	})
-	params.RegisterSource(SourceSeason, params.Source{Options: seasonOptions, Default: AnySeason})
+	resource.Register(&resource.Default, SourceSeason, resource.Source[resource.Code]{List: seasonOptions, Default: AnySeason})
 }
 
 // checkSeasonRewardCurrency 检查任意赛季奖励档位中是否引用了指定货币
@@ -73,14 +74,14 @@ func checkSeasonRewardCurrency(tx *gorm.DB, code string) (bool, error) {
 }
 
 // seasonOptions 可以选的赛季: 任意赛季, 以及还没结束的赛季, 按开始时间
-func seasonOptions(tx *gorm.DB) ([]params.Option, error) {
+func seasonOptions(tx *gorm.DB) ([]resource.Choice, error) {
 	var seasons []Season
 	if err := tx.Where("ends_at > ?", time.Now()).Order("starts_at").Find(&seasons).Error; err != nil {
 		return nil, err
 	}
-	options := []params.Option{{Value: AnySeason, Label: "任意赛季"}}
+	options := []resource.Choice{{Value: AnySeason, Label: "任意赛季"}}
 	for _, s := range seasons {
-		options = append(options, params.Option{Value: s.Code, Label: s.Name, Hint: s.Code})
+		options = append(options, resource.Choice{Value: resource.Code(s.Code), Label: s.Name, Hint: s.Code})
 	}
 	return options, nil
 }
