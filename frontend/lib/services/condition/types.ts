@@ -30,7 +30,37 @@ export interface ConditionFact {
   fields: ConditionField[];
 }
 
+export type ConditionScene = 'venue.entry' | 'mission.claim' | 'shop.purchase' | 'redeem.use' | 'mailbox.receive';
+
+export type ConditionResult = {
+  path: string;
+  met: boolean;
+  text: string;
+} & ({
+  op: GroupOp;
+  count?: number;
+  matched: number;
+  total: number;
+  children: ConditionResult[];
+} | {
+  fact: string;
+  operator: string;
+  current?: ConditionValue;
+  value: ConditionValue;
+});
+
+export interface ConditionReport {
+  result: ConditionResult;
+  entries: {
+    path: string;
+    elapsed_ns: number;
+    cached: boolean;
+    reads?: {source: string; cached: boolean}[];
+  }[];
+}
+
 export interface ConditionCatalog {
+  scene?: ConditionScene;
   facts: ConditionFact[];
   max_depth: number;
   max_nodes: number;

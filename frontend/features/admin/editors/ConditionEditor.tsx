@@ -8,6 +8,7 @@ import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {check} from '@/hooks/use-submit';
 import type {Condition, ConditionCatalog, ConditionGroup, GroupOp} from '@/lib/services/condition';
+import {ConditionSimulation} from './ConditionSimulation';
 import {Choice, ConditionFields, type FieldOptions} from './ConditionFields';
 import {conditionCount, conditionText, counted, groups, newLeaf, validateCondition, type ConditionDraft} from './expression';
 import {depth, move, nodeCount, replace} from './condition-tree';
@@ -220,6 +221,9 @@ export function ConditionEditor(props: EditorProps) {
         {error ? <p className="text-destructive">{error}</p> :
           <p><span className="mr-2 font-medium text-muted-foreground">预览 · {count} 条</span>{valid && count ? conditionText(valid, catalog) : empty}</p>}
       </div>
+      {valid && catalog.scene && (
+        <ConditionSimulation key={JSON.stringify(valid)} node={valid} catalog={catalog} disabled={disabled} />
+      )}
     </div>
   );
 }
