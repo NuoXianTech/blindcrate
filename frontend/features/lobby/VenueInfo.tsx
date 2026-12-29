@@ -1,5 +1,3 @@
-import {Check, X} from 'lucide-react';
-import {cn} from 'cn';
 import {CurrencyIcon} from '@/features/wallet';
 import type {Venue} from '@/lib/services/venue';
 import {formatAmount} from '@/lib/utils';
@@ -21,21 +19,5 @@ export function EntryCost({venue: v, decimals}: { venue: Venue; decimals: number
         </span>
       ))}
     </span>
-  );
-}
-
-/**
- * 入场条件: 逐条显示是否满足, 未满足的标红
- */
-export function RequirementList({venue: v}: { venue: Venue }) {
-  return (
-    <ul className="flex flex-col gap-1 text-sm">
-      {v.requirements.map((r, i) => (
-        <li key={i} className={cn('flex items-center gap-1.5', r.met ? 'text-muted-foreground' : 'text-destructive')}>
-          {r.met ? <Check className="size-4 shrink-0" /> : <X className="size-4 shrink-0" />}
-          {r.text}
-        </li>
-      ))}
-    </ul>
   );
 }

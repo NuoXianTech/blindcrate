@@ -13,16 +13,16 @@ import {
   BundleEditor,
   ConditionEditor,
   fromBundleDrafts,
-  fromConditionDrafts,
+  readCondition,
+  type ConditionDraft,
   toBundleDrafts,
-  toConditionDrafts,
   type ScopeOption,
 } from '@/features/admin/editors';
 import {FieldGroup, InputField, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {MissionAdminService} from '@/lib/services/mission/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {CodeLabel} from '@/lib/services/core';
 import type {AdminItem} from '@/lib/services/item';
 import type {AdminMission, MissionCycle, MissionRequest} from '@/lib/services/mission';
@@ -33,7 +33,6 @@ import {
   CODE_PATTERN,
   DEFAULT_CYCLE,
   MAX_BUNDLE_LINES,
-  MAX_REQUIREMENTS,
   MAX_SORT_ORDER,
   MAX_TARGET,
   metricCurrency,
@@ -45,7 +44,7 @@ export interface MissionFormOptions {
   currencies: Currency[];
   cycles: CodeLabel[];
   metrics: StatMetric[];
-  types: ConditionType[];
+  types: ConditionCatalog;
   scopes: ScopeOption[];
   loaded: boolean;
 }
@@ -123,7 +122,7 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
   const [sortOrder, setSortOrder] = useState(String(source?.sort_order ?? 0));
   const [isEnabled, setIsEnabled] = useState(source?.is_enabled ?? true);
   const [reward, setReward] = useState(() => toBundleDrafts(source?.reward ?? {}, currencies));
-  const [requirements, setRequirements] = useState(() => toConditionDrafts(source?.requirements ?? [], types, currencies));
+  const [requirements, setRequirements] = useState<ConditionDraft>(() => source?.requirements ?? {op: 'and', children: []});
 
   const currency = metricCurrency(metric, currencies);
   const unknownMetric = metric && !metrics.some((m) => m.key === metric);
@@ -143,7 +142,7 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
       metric,
       target: goal!,
       reward: fromBundleDrafts(reward, currencies, '奖励'),
-      requirements: fromConditionDrafts(requirements, types, '任务条件', currencies),
+      requirements: readCondition(requirements, types, '任务条件'),
       sort_order: sort!,
       is_enabled: isEnabled,
     };
@@ -291,14 +290,13 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
         />
       </FieldGroup>
 
-      <FieldGroup title="任务条件" help={`领取时需要全部满足, 不满足时玩家能看到任务但不能领取; 最多 ${MAX_REQUIREMENTS} 个`}>
+      <FieldGroup title="任务条件" help="留空表示不限制。可组合多个条件，也可直接编辑 JSON。">
         <ConditionEditor
-          drafts={requirements}
+          draft={requirements}
           onChange={setRequirements}
-          types={types}
+          catalog={types}
           items={items}
           currencies={currencies}
-          max={MAX_REQUIREMENTS}
           empty="没有任务条件, 所有玩家都能领取"
           disabled={pending}
         />

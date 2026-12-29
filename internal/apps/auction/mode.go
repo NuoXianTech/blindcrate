@@ -42,6 +42,7 @@ func init() {
 	match.RegisterProvider(venue.ModePve, &provider{kind: venue.ModePve})
 	match.RegisterProvider(venue.ModeRanked, &provider{kind: venue.ModeRanked})
 	stats.RegisterMetric(MetricBidWon, "成交次数")
+	venue.RegisterMatchMetric(MetricBidWon)
 	reward.RegisterBizType(BizEntryFee, "对局入场费")
 	reward.RegisterBizType(BizRefund, "对局退还")
 	reward.RegisterBizType(BizReward, "竞拍所得")

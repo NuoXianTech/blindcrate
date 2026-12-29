@@ -36,7 +36,6 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/gin-gonic/gin/binding"
@@ -239,17 +238,14 @@ func References(section string) []string {
 
 // RenameConditions 包中 section 的一项改名导入时, 把条件参数中对它的引用一起改为新代码, 条件组里的条件也一起改
 //
-// 地图改名时改统计范围中的地图代码; 其他配置按 RegisterReference 登记的可选值来源找引用它的参数。
-func RenameConditions(conditions []condition.Condition, section, old, next string) {
+// 根据字段的可选值来源匹配，避免误改其他参数中的同名值。
+func RenameConditions(rule condition.Rule, section, old, next string) condition.Rule {
 	sources := references[section]
-	if section != PackVenues && len(sources) == 0 {
-		return
+	if len(sources) == 0 {
+		return rule
 	}
-	condition.Rewrite(conditions, func(input, value string) string {
-		switch {
-		case section == PackVenues && input == stats.SourceScope:
-			return RenameScope(value, old, next)
-		case value == old && slices.Contains(sources, input):
+	return rule.Rewrite(func(input, value string) string {
+		if value == old && slices.Contains(sources, input) {
 			return next
 		}
 		return value

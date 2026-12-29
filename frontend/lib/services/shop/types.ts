@@ -1,7 +1,6 @@
-import type {Condition} from '../condition';
+import type {Condition, ConditionResult} from '../condition';
 import type {PageParams} from '../core';
 import type {Bundle, RewardLine} from '../reward';
-import type {RequirementProgress} from '../venue';
 
 /** 订单的状态, 对应后端 shop.StatusPaid 等 */
 export const SHOP_ORDER_STATUS = {
@@ -37,8 +36,8 @@ export interface ShopItem {
   /** 原价, 为空时不展示 */
   original_price: RewardLine[];
   /** 每个购买条件的达成情况 */
-  requirements: RequirementProgress[];
-  /** 满足全部购买条件 */
+  requirements: ConditionResult;
+  /** 满足购买条件 */
   eligible: boolean;
   /** 设置了的限购 */
   limits: ShopLimit[];
@@ -115,8 +114,8 @@ export interface AdminShopItem {
   price: Bundle;
   /** 原价, 只用于展示折扣 */
   original_price: Bundle;
-  /** 购买条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 购买条件表达式 */
+  requirements: Condition;
   limits: ShopLimits;
   /** 全服剩余库存, 为空时不限 */
   stock: number | null;

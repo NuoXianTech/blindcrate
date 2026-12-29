@@ -142,12 +142,12 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	if it.Stock != nil && *it.Stock < req.Quantity {
 		return nil, fault.Forbidden(SoldOut)
 	}
-	unmet, err := condition.FirstUnmet(tx, userID, it.Requirements)
+	decision, err := it.Requirements.Check(tx, userID, condition.Purchase, now)
 	if err != nil {
 		return nil, err
 	}
-	if unmet != nil {
-		return nil, fault.Forbidden(RequirementUnmet, unmet.Text)
+	if !decision.Met {
+		return nil, fault.Forbidden(RequirementUnmet, decision.Failure.Text)
 	}
 	if err := checkLimits(tx, userID, &it, req.Quantity, now); err != nil {
 		return nil, err

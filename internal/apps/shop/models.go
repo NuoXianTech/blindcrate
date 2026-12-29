@@ -36,26 +36,26 @@ import (
 //
 // 删除为软删除; 代码在已删除的商品中也唯一, 避免新商品沿用旧商品的限购计数。
 type Item struct {
-	ID            uint64                `gorm:"primaryKey" json:"id"`
-	Code          string                `gorm:"size:32;not null;uniqueIndex:uniq_shop_items_code" json:"code"` // 自然键, 拼进限购计数的指标, 创建后不能修改
-	Name          string                `gorm:"size:64;not null" json:"name"`
-	Description   string                `gorm:"size:255;not null;default:''" json:"description"`
-	ImageURL      string                `gorm:"size:1024;not null;default:''" json:"image_url"`
-	Tab           string                `gorm:"size:16;not null;default:''" json:"tab"`                                 // 页签, 如 道具、礼包; 为空时归入默认页签
-	SortOrder     int32                 `gorm:"not null;default:0" json:"sort_order"`                                   // 商城中从小到大排列
-	Goods         reward.Bundle         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"goods"`          // 一份商品, 数量为正数, 不能为空
-	Price         reward.Bundle         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"price"`          // 一份的价格, 数量为正数, 为空时免费
-	OriginalPrice reward.Bundle         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"original_price"` // 原价, 只用于展示折扣, 为空时不展示
-	Requirements  []condition.Condition `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"requirements"`   // 购买条件, 需要全部满足
-	Limits        Limits                `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"limits"`         // 每人限购的份数
-	Stock         *int64                `gorm:"check:chk_shop_items_stock,stock >= 0" json:"stock"`                     // 全服剩余库存, 为空时不限
-	Sold          int64                 `gorm:"not null;default:0" json:"sold"`                                         // 已售出的份数, 退款时扣回
-	StartsAt      *time.Time            `json:"starts_at"`                                                              // 上架时间, 包含, 为空时不限
-	EndsAt        *time.Time            `json:"ends_at"`                                                                // 下架时间, 不包含, 为空时不限
-	IsEnabled     bool                  `gorm:"not null;default:false" json:"is_enabled"`
-	CreatedAt     time.Time             `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
-	UpdatedAt     time.Time             `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
-	DeletedAt     gorm.DeletedAt        `gorm:"index" json:"-"`
+	ID            uint64         `gorm:"primaryKey" json:"id"`
+	Code          string         `gorm:"size:32;not null;uniqueIndex:uniq_shop_items_code" json:"code"` // 自然键, 拼进限购计数的指标, 创建后不能修改
+	Name          string         `gorm:"size:64;not null" json:"name"`
+	Description   string         `gorm:"size:255;not null;default:''" json:"description"`
+	ImageURL      string         `gorm:"size:1024;not null;default:''" json:"image_url"`
+	Tab           string         `gorm:"size:16;not null;default:''" json:"tab"`                                                                                           // 页签, 如 道具、礼包; 为空时归入默认页签
+	SortOrder     int32          `gorm:"not null;default:0" json:"sort_order"`                                                                                             // 商城中从小到大排列
+	Goods         reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"goods"`                                                                    // 一份商品, 数量为正数, 不能为空
+	Price         reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"price"`                                                                    // 一份的价格, 数量为正数, 为空时免费
+	OriginalPrice reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"original_price"`                                                           // 原价, 只用于展示折扣, 为空时不展示
+	Requirements  condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 购买条件表达式
+	Limits        Limits         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"limits"`                                                                   // 每人限购的份数
+	Stock         *int64         `gorm:"check:chk_shop_items_stock,stock >= 0" json:"stock"`                                                                               // 全服剩余库存, 为空时不限
+	Sold          int64          `gorm:"not null;default:0" json:"sold"`                                                                                                   // 已售出的份数, 退款时扣回
+	StartsAt      *time.Time     `json:"starts_at"`                                                                                                                        // 上架时间, 包含, 为空时不限
+	EndsAt        *time.Time     `json:"ends_at"`                                                                                                                          // 下架时间, 不包含, 为空时不限
+	IsEnabled     bool           `gorm:"not null;default:false" json:"is_enabled"`
+	CreatedAt     time.Time      `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
+	UpdatedAt     time.Time      `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
+	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 // Limits 每人限购的份数, 0 表示不限

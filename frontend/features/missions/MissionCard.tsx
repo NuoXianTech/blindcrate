@@ -1,4 +1,5 @@
-import {Check, CircleCheck, LoaderCircle, X} from 'lucide-react';
+import {ConditionProgress} from '@/features/condition/ConditionProgress';
+import {CircleCheck, LoaderCircle} from 'lucide-react';
 import {cn} from 'cn';
 import {Button} from '@/components/ui/button';
 import {PriceText} from '@/features/reward';
@@ -64,16 +65,7 @@ export function MissionCard({mission: m, claiming, disabled, onClaim}: MissionCa
           </span>
         </div>
 
-        {m.requirements.length > 0 && (
-          <ul className="flex flex-col gap-1 text-sm">
-            {m.requirements.map((r, i) => (
-              <li key={i} className={cn('flex items-center gap-1.5', r.met ? 'text-muted-foreground' : 'text-destructive')}>
-                {r.met ? <Check className="size-4 shrink-0" /> : <X className="size-4 shrink-0" />}
-                {r.text}
-              </li>
-            ))}
-          </ul>
-        )}
+        <ConditionProgress result={m.requirements} />
       </div>
 
       <div className="flex items-center justify-between gap-3 border-t pt-3 sm:w-56 sm:flex-col sm:items-end sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4">

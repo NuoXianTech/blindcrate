@@ -58,6 +58,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"gorm.io/gorm/schema"
 )
@@ -77,7 +78,7 @@ func TestInitMigrationEmbeddedAndConsistent(t *testing.T) {
 	for i, entry := range entries {
 		names[i] = entry.Name()
 	}
-	wantFiles := []string{"000001_init.down.sql", "000001_init.up.sql"}
+	wantFiles := []string{"000001_init.down.sql", "000001_init.up.sql", "000002_condition_expression.down.sql", "000002_condition_expression.up.sql"}
 	if !slices.Equal(names, wantFiles) {
 		t.Fatalf("unexpected migration files: got %v, want %v", names, wantFiles)
 	}
@@ -382,4 +383,55 @@ func splitTopLevelCSV(s string) []string {
 		parts = append(parts, s[start:])
 	}
 	return parts
+}
+
+func TestConditionMigration(t *testing.T) {
+	if !db.Ready() {
+		t.Skip("PostgreSQL disabled")
+	}
+	ctx := t.Context()
+	pool, err := db.DB(ctx).DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	exec := func(q string) {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("SET LOCAL search_path = pg_temp, pg_catalog")
+	tables := []string{"venues", "shop_items", "missions", "mail_broadcasts", "redeem_batches"}
+	for _, table := range tables {
+		exec("CREATE TEMP TABLE " + table + " (id bigint, requirements jsonb NOT NULL)")
+	}
+	exec("INSERT INTO missions VALUES (12, '[]')")
+	if err := checkExpressions(ctx, tx); err == nil || !strings.Contains(err.Error(), "missions id=12") {
+		t.Fatalf("preflight: %v", err)
+	}
+	exec("DELETE FROM pg_temp.missions WHERE id=12")
+	run := func(direction string) {
+		sql, err := migrationFS.ReadFile("migrations/000002_condition_expression." + direction + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stmt := range strings.Split(string(sql), ";") {
+			if strings.TrimSpace(stmt) != "" {
+				exec(stmt)
+			}
+		}
+	}
+	run("up")
+	for _, table := range tables {
+		exec("INSERT INTO " + table + "(id) VALUES(1)")
+	}
+	if err := checkExpressions(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	run("down")
+	run("up")
 }

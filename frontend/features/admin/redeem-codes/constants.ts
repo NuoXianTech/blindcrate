@@ -15,7 +15,6 @@ export const MAX_BATCH_CODES = 10_000;
 export const MAX_CODE_USES = 1_000_000;
 export const MAX_USER_LIMIT = 10_000;
 export const MAX_REWARD_LINES = 8;
-export const MAX_REQUIREMENTS = 16;
 /** 输入框中的兑换码最多的字符数, 含分隔用的空格和连字符 */
 export const MAX_CODE_INPUT = 64;
 

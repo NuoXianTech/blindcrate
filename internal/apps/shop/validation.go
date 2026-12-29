@@ -30,6 +30,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"gorm.io/gorm"
@@ -80,11 +81,8 @@ func Validate(tx *gorm.DB, it *Item) error {
 	if it.StartsAt != nil && it.EndsAt != nil && !it.EndsAt.After(*it.StartsAt) {
 		return fault.Invalid(TimeInvalid)
 	}
-	if it.Requirements == nil {
-		it.Requirements = []condition.Condition{}
-	}
-	if err := condition.Validate(tx, it.Requirements); err != nil {
-		var conditionErr *condition.InvalidError
+	if err := it.Requirements.Validate(tx, condition.Purchase); err != nil {
+		var conditionErr *engine.Problem
 		if errors.As(err, &conditionErr) {
 			return fault.Invalid(RequirementInvalid, conditionErr.Error())
 		}

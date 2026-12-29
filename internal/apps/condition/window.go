@@ -182,11 +182,3 @@ func (w *window) text() string {
 	}
 	return "开放时间: " + strings.Join(parts, " ")
 }
-
-func checkTimeWindow(tx *gorm.DB, _ uint64, p *timeWindowParams) (*Progress, error) {
-	w, reason := p.parse()
-	if reason != "" {
-		return nil, fmt.Errorf("condition: invalid time window: %s", reason)
-	}
-	return &Progress{Met: w.contains(Now(tx)), Text: w.text()}, nil
-}

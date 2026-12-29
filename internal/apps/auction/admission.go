@@ -64,12 +64,12 @@ func (vm *venueMode) checkEntry(tx *gorm.DB, userID uint64, ticket *match.AgentT
 	if !v.ModeEnabled(vm.kind) {
 		return nil, match.Reject(venue.ModeDisabled)
 	}
-	unmet, err := condition.FirstUnmet(tx, userID, v.Requirements)
+	decision, err := v.Requirements.Check(tx, userID, condition.Entry, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	if unmet != nil {
-		return nil, match.Reject(fmt.Sprintf(RequirementUnmet, unmet.Text))
+	if !decision.Met {
+		return nil, match.Reject(fmt.Sprintf(RequirementUnmet, decision.Failure.Text))
 	}
 	carry, err := CarryOf(tx, userID, v)
 	if err != nil {

@@ -429,6 +429,7 @@ func adminRoutes(r *gin.RouterGroup) {
 	conditionAdminRouter := r.Group("/conditions")
 	{
 		conditionAdminRouter.GET("/types", conditionadmin.ListConditionTypes)
+		conditionAdminRouter.POST("/simulate", conditionadmin.Simulate)
 	}
 
 	// Match

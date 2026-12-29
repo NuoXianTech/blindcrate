@@ -31,7 +31,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -41,23 +40,7 @@ import (
 )
 
 func init() {
-	condition.Register(TypeNoActiveMatch, "不在对局中", "现在没有进行中的对局; 用于不想让玩家在对局中途做的事, 如购买某些商品、领取活动奖励", checkNoActiveMatch)
 	mailbox.RegisterSource(SourceMatchCancel, "对局取消")
-}
-
-type activeMatchMemoKey struct{}
-
-// noActiveMatchParams 不在对局中没有参数
-type noActiveMatchParams struct{}
-
-func checkNoActiveMatch(tx *gorm.DB, userID uint64, _ *noActiveMatchParams) (*condition.Progress, error) {
-	matchID, err := condition.Memo(tx, userID, activeMatchMemoKey{}, func() (uint64, error) {
-		return activeMatchID(tx, userID)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &condition.Progress{Met: matchID == 0, Text: "不在对局中"}, nil
 }
 
 // AdvanceFunc 在锁定对局的事务内执行, 返回非 nil 的阶段时切换到该阶段

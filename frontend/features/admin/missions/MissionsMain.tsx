@@ -20,7 +20,8 @@ import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {MissionAdminService} from '@/lib/services/mission/admin';
 import {VenueAdminService} from '@/lib/services/venue/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import {emptyCatalog} from '@/features/admin/editors';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminMission, MissionCycle, MissionOptions} from '@/lib/services/mission';
 import type {AdminVenue} from '@/lib/services/venue';
@@ -58,7 +59,7 @@ export function MissionsMain() {
 
   const catalog = useAdminCatalog();
   const [choices, setChoices] = useState<MissionOptions | null>(null);
-  const [types, setTypes] = useState<ConditionType[] | null>(null);
+  const [types, setTypes] = useState<ConditionCatalog | null>(null);
   const [venues, setVenues] = useState<AdminVenue[] | null>(null);
 
   const [editing, setEditing] = useState<MissionTarget | null>(null);
@@ -69,12 +70,12 @@ export function MissionsMain() {
     if (!isAdmin) return;
     Promise.all([
       MissionAdminService.listOptions(),
-      ConditionAdminService.listConditionTypes(),
+      ConditionAdminService.catalog('mission.claim'),
       VenueAdminService.listVenues({current: 1, size: VENUE_LIMIT}),
     ])
         .then(([optionData, typeData, venueData]) => {
           setChoices(optionData);
-          setTypes(typeData.types);
+          setTypes(typeData);
           setVenues(venueData.venues);
         })
         .catch((err) => toast.error(toErrorMessage(err)));
@@ -85,7 +86,7 @@ export function MissionsMain() {
     currencies: catalog.currencies,
     cycles: choices?.cycles ?? [],
     metrics: choices?.metrics ?? [],
-    types: types ?? [],
+    types: types ?? emptyCatalog,
     scopes: scopeOptions(venues ?? []),
     loaded: catalog.loaded && choices !== null && types !== null && venues !== null,
   }), [catalog.items, catalog.currencies, catalog.loaded, choices, types, venues]);

@@ -13,7 +13,6 @@ export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 /** 与后端 shop.Validate 一致 */
 export const CODE_PATTERN = /^[a-z0-9_]{1,32}$/;
 export const MAX_BUNDLE_LINES = 8;
-export const MAX_REQUIREMENTS = 16;
 export const MAX_TAB_LENGTH = 16;
 /** 限购和库存的上限 */
 export const MAX_LIMIT = 1_000_000;

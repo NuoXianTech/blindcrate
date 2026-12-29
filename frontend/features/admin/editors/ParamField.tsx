@@ -13,7 +13,7 @@ import type {ConditionField} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {BundleEditor} from './BundleEditor';
-import {MAX_BUNDLE_LINES, MAX_PARAM_ITEMS, type BundleDraft, type ConditionDraft, type ParamDraft} from './drafts';
+import {MAX_BUNDLE_LINES, MAX_PARAM_ITEMS, type BundleDraft, type ParamDraft} from './drafts';
 import {OptionCombobox} from './OptionCombobox';
 
 /** 可选值超过这么多时用可搜索的下拉框 */
@@ -30,8 +30,6 @@ export interface ParamFieldProps {
   /** 物品和货币目录, 只有结构化的奖励参数用到 */
   items: AdminItem[];
   currencies: Currency[];
-  /** 渲染一组嵌套的条件, 由条件编辑器提供; 不提供时 conditions 参数不能编辑 */
-  renderConditions?: (drafts: ConditionDraft[], onChange: (drafts: ConditionDraft[]) => void) => React.ReactNode;
   disabled?: boolean;
 }
 
@@ -39,7 +37,7 @@ export interface ParamFieldProps {
  * 一个参数: 按字段的 input 选择输入控件, 基点参数按百分比输入; 条件、物品的使用效果和人机风格共用
  * 下拉框的可选值由后端填好, 这里不区分是货币、物品还是别的, 后端新增可选值来源时不用改这里
  */
-export function ParamField({id, field, value, onChange, items, currencies, renderConditions, disabled}: ParamFieldProps) {
+export function ParamField({id, field, value, onChange, items, currencies, disabled}: ParamFieldProps) {
   const {qualityOf} = useQualities();
   const text = typeof value === 'string' ? value : '';
   const options = field.options ?? [];
@@ -80,6 +78,14 @@ export function ParamField({id, field, value, onChange, items, currencies, rende
         </SelectContent>
       </Select>
     );
+    if (text && !field.required && !field.default) {
+      control = (
+        <div className="flex min-w-0 items-center gap-1">
+          <div className="min-w-0 flex-1">{control}</div>
+          <Button type="button" size="xs" variant="ghost" disabled={disabled} onClick={() => onChange('')}>清除</Button>
+        </div>
+      );
+    }
   } else if (field.input === 'suggest') {
     control = (
       <>
@@ -169,11 +175,6 @@ export function ParamField({id, field, value, onChange, items, currencies, rende
         </div>
       </div>
     );
-  } else if (field.type === 'conditions') {
-    wide = true;
-    control = renderConditions ?
-      renderConditions(Array.isArray(value) ? (value as ConditionDraft[]) : [], onChange) :
-      <p className="text-sm text-muted-foreground">这里不能编辑条件</p>;
   } else if (field.input === 'textarea') {
     wide = true;
     control = <Textarea id={id} value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} />;

@@ -1,5 +1,6 @@
 'use client';
 
+import {conditionCount} from '@/features/admin/editors';
 import {useEffect, useMemo, useState} from 'react';
 import {Search, Undo2} from 'lucide-react';
 import {toast} from 'sonner';
@@ -160,7 +161,7 @@ export function MailList({options, sources}: {
                       {b ? (
                         <div className="flex flex-col">
                           <span>{b.registered_before ? '发送时已注册的玩家' : '全服玩家（含新玩家）'}</span>
-                          {b.requirements.length > 0 && <span className="text-xs text-muted-foreground">{b.requirements.length} 个收件条件</span>}
+                          {conditionCount(b.requirements) > 0 && <span className="text-xs text-muted-foreground">{conditionCount(b.requirements)} 个收件条件</span>}
                         </div>
                       ) : (
                         <div className="flex flex-col">

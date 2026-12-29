@@ -30,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 )
 
@@ -103,10 +104,14 @@ func TestTimeWindowParse(t *testing.T) {
 
 // TestTimeWindowValidate 保存时按参数的校验规则检查星期: 只能是 1-7, 不能重复
 func TestTimeWindowValidate(t *testing.T) {
-	window := func(params string) []Condition {
-		return []Condition{{Type: TypeTimeWindow, Params: json.RawMessage(params)}}
+	window := func(params string) Rule {
+		var rule Rule
+		if err := json.Unmarshal([]byte(`{"fact":"time.window","operator":"eq","value":true,"params":`+params+"}"), &rule); err != nil {
+			t.Fatal(err)
+		}
+		return rule
 	}
-	if err := Validate(nil, window(`{"weekdays":[6,7],"from":"19:00","to":"23:00"}`)); err != nil {
+	if err := window(`{"weekdays":[6,7],"from":"19:00","to":"23:00"}`).Validate(nil, Entry); err != nil {
 		t.Errorf("valid: %v", err)
 	}
 	for name, params := range map[string]string{
@@ -116,8 +121,8 @@ func TestTimeWindowValidate(t *testing.T) {
 		"unknown param":  `{"weekdays":[1],"hours":3}`,
 		"nothing filled": `{}`,
 	} {
-		var invalid *InvalidError
-		if err := Validate(nil, window(params)); !errors.As(err, &invalid) || invalid.Index != 1 || invalid.Reason == "" {
+		var invalid *engine.Problem
+		if err := window(params).Validate(nil, Entry); !errors.As(err, &invalid) || invalid.Message == "" {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
@@ -205,22 +210,5 @@ func TestWindowText(t *testing.T) {
 		if got := w.text(); got != c.want {
 			t.Errorf("text = %q, want %q", got, c.want)
 		}
-	}
-}
-
-// TestCheckTimeWindow 检查时不查库, 只看现在的时间
-func TestCheckTimeWindow(t *testing.T) {
-	useZone(t)
-	open, err := checkTimeWindow(nil, 1, &timeWindowParams{StartsAt: "2000-01-01T00:00:00Z"})
-	if err != nil || !open.Met || open.Text != "开放时间: 2000-01-01 08:00 起" {
-		t.Errorf("open = %+v, %v", open, err)
-	}
-	closed, err := checkTimeWindow(nil, 1, &timeWindowParams{EndsAt: "2000-01-01T00:00:00Z"})
-	if err != nil || closed.Met {
-		t.Errorf("closed = %+v, %v", closed, err)
-	}
-	// 保存时已校验, 读出的参数不合法时返回内部错误而不是当作满足
-	if _, err := checkTimeWindow(nil, 1, &timeWindowParams{}); err == nil {
-		t.Error("empty window should fail")
 	}
 }

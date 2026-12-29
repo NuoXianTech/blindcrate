@@ -1,8 +1,7 @@
-import type {Condition} from '../condition';
+import type {Condition, ConditionResult} from '../condition';
 import type {StatMetric} from '../stats';
 import type {Bundle, RewardLine} from '../reward';
 import type {CodeLabel, PageParams} from '../core';
-import type {RequirementProgress} from '../venue';
 
 /** 任务的周期, 对应后端 mission.CycleDaily 等 */
 export const MISSION_CYCLE = {
@@ -28,8 +27,8 @@ export interface Mission {
   decimals: number;
   reward: RewardLine[];
   /** 每个任务条件的达成情况 */
-  requirements: RequirementProgress[];
-  /** 满足全部任务条件 */
+  requirements: ConditionResult;
+  /** 满足任务条件 */
   eligible: boolean;
   /** 当前周期已领取 */
   claimed: boolean;
@@ -82,8 +81,8 @@ export interface AdminMission {
   metric: string;
   target: number;
   reward: Bundle;
-  /** 领取条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 领取条件表达式 */
+  requirements: Condition;
   /** 同一周期内从小到大排列 */
   sort_order: number;
   is_enabled: boolean;

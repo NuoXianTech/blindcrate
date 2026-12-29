@@ -1,3 +1,4 @@
+import {ConditionProgress} from '@/features/condition/ConditionProgress';
 import {Bot, Info, LoaderCircle, Swords} from 'lucide-react';
 import {cn} from 'cn';
 import {Badge} from '@/components/ui/badge';
@@ -7,7 +8,7 @@ import {MODES, type ModeKind} from '@/features/auction/mode';
 import type {ProfitCap, Venue, ValueRange} from '@/lib/services/venue';
 import {formatAmount} from '@/lib/utils';
 import {CarryPicker} from './CarryPicker';
-import {EntryCost, RequirementList} from './VenueInfo';
+import {EntryCost} from './VenueInfo';
 
 /**
  * 大厅里的一张地图: 简介、入场代价、货仓价值区间、入场条件, 以及人机和排位两个入口
@@ -76,7 +77,7 @@ export function VenueCard({venue: v, carry, decimals, busy, queued, disabled, on
           </dd>
         </dl>
 
-        {v.requirements.length > 0 && <RequirementList venue={v} />}
+        <ConditionProgress result={v.requirements} />
 
         <div className="mt-auto grid gap-2 sm:grid-cols-2">
           {modes.map(({kind, enabled, range, icon: Icon}) => (

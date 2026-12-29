@@ -28,7 +28,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -74,7 +73,6 @@ func loadVenues(tx *gorm.DB) (*venuesSnapshot, error) {
 // cloneVenue 深拷贝地图中的切片字段, 防止调用方修改缓存快照
 func cloneVenue(v Venue) Venue {
 	v.EntryCost = v.EntryCost.Clone()
-	v.Requirements = condition.Clone(v.Requirements)
 	if v.Lots.Tiers != nil {
 		tiers := make([]Tier, len(v.Lots.Tiers))
 		for i, t := range v.Lots.Tiers {

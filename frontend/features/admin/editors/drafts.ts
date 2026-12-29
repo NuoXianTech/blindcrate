@@ -1,6 +1,6 @@
 import {nanoid} from 'nanoid';
 import {check} from '@/hooks/use-submit';
-import type {Condition, ConditionField, ConditionType, ParamValue} from '@/lib/services/condition';
+import type {ConditionField, ParamValue} from '@/lib/services/condition';
 import type {Bundle} from '@/lib/services/reward';
 import type {Currency} from '@/lib/services/wallet';
 import {amountInput, fromLocalInput, parseAmount, toLocalInput} from '@/lib/utils';
@@ -23,23 +23,13 @@ export interface BundleDraft {
 }
 
 /** 编辑中的一个参数: 文本和数值保留输入框里的原文, 多选为选中的值, 结构化的参数为各自的草稿 */
-export type ParamDraft = string | boolean | string[] | BundleDraft[] | BundleDraft[][] | ConditionDraft[];
+export type ParamDraft = string | boolean | string[] | BundleDraft[] | BundleDraft[][];
 
 /** 编辑中的一组参数 */
 export type ParamsDraft = Record<string, ParamDraft>;
 
-/** 编辑中的一个条件 */
-export interface ConditionDraft {
-  key: string;
-  type: string;
-  params: ParamsDraft;
-}
-
-/** 转换结构化的参数时需要的数据: 货币的小数位, 以及嵌套条件的类型 */
 export interface DraftContext {
   currencies: Currency[];
-  /** 条件类型, 没有 conditions 参数时可以不传 */
-  types?: ConditionType[];
 }
 
 /** 货币的小数位, 找不到时按 0 */
@@ -80,7 +70,7 @@ export function fromBundleDrafts(drafts: BundleDraft[], currencies: Currency[], 
 
 /** 一组奖励最多的行数, 与后端 reward 的校验一致 */
 export const MAX_BUNDLE_LINES = 20;
-/** 结构化参数中几组奖励、嵌套条件最多的个数 */
+/** 结构化参数中几组奖励最多的个数 */
 export const MAX_PARAM_ITEMS = 8;
 
 /** 按字段类型给参数默认值, 条件、物品的使用效果和人机策略共用; 有默认值的用默认值, 下拉框留空等管理员选 */
@@ -88,7 +78,7 @@ export function newParamsDraft(fields: ConditionField[]): ParamsDraft {
   const params: ParamsDraft = {};
   for (const field of fields) {
     if (field.type === 'bool') params[field.key] = false;
-    else if (field.input === 'multiselect' || field.type === 'bundle' || field.type === 'bundle_list' || field.type === 'conditions') params[field.key] = [];
+    else if (field.input === 'multiselect' || field.type === 'bundle' || field.type === 'bundle_list') params[field.key] = [];
     else if (field.default) params[field.key] = field.default;
     else if (field.input === 'select' || field.input === 'suggest' || field.input === 'datetime') params[field.key] = '';
     else params[field.key] = field.type === 'int' ? '1' : '';
@@ -112,8 +102,6 @@ function toParamDraft(field: ConditionField | undefined, value: ParamValue, ctx:
       return toBundleDrafts(value as Bundle, ctx.currencies);
     case 'bundle_list':
       return Array.isArray(value) ? (value as Bundle[]).map((b) => toBundleDrafts(b, ctx.currencies)) : [];
-    case 'conditions':
-      return Array.isArray(value) ? toConditionDrafts(value as Condition[], ctx.types ?? [], ctx.currencies) : [];
   }
   if (typeof value === 'number' && field?.unit === 'bp') return ratioInput(value, PERCENT_DECIMALS);
   if (typeof value === 'string' && value && field?.input === 'datetime') return toLocalInput(value);
@@ -132,8 +120,8 @@ export function toParamsDraft(fields: ConditionField[], params: Record<string, P
 }
 
 /** 按字段转换参数, 校验不通过时中断提交; row 为提示的前缀, 如 "入场条件第 1 条" */
-export function fromParamsDraft(fields: ConditionField[], draft: ParamsDraft, row: string, ctx: DraftContext = {currencies: []}): Condition['params'] {
-  const params: Condition['params'] = {};
+export function fromParamsDraft(fields: ConditionField[], draft: ParamsDraft, row: string, ctx: DraftContext = {currencies: []}): Record<string, ParamValue> {
+  const params: Record<string, ParamValue> = {};
   for (const field of fields) {
     const value = draft[field.key];
     const name = `${row}: ${field.label}`;
@@ -156,10 +144,6 @@ export function fromParamsDraft(fields: ConditionField[], draft: ParamsDraft, ro
       params[field.key] = groups.map((drafts, i) => fromBundleDrafts(drafts, ctx.currencies, `${name}第 ${i + 1} 组`));
       continue;
     }
-    if (field.type === 'conditions') {
-      params[field.key] = fromConditionDrafts(Array.isArray(value) ? (value as ConditionDraft[]) : [], ctx.types ?? [], name, ctx.currencies);
-      continue;
-    }
     const text = typeof value === 'string' ? value.trim() : '';
     if (field.type === 'int') {
       check(field.input === 'select' && !text ? `${row}: 请选择${field.label}` : null);
@@ -178,29 +162,4 @@ export function fromParamsDraft(fields: ConditionField[], draft: ParamsDraft, ro
     }
   }
   return params;
-}
-
-/** 新建一个条件, 参数按字段类型给默认值 */
-export function newConditionDraft(type: ConditionType): ConditionDraft {
-  return {key: nanoid(), type: type.type, params: newParamsDraft(type.fields)};
-}
-
-/** 已保存的条件转为编辑中的条件, 按条件类型的字段转换参数 */
-export function toConditionDrafts(conditions: Condition[], types: ConditionType[], currencies: Currency[]): ConditionDraft[] {
-  return conditions.map((c) => ({
-    key: nanoid(),
-    type: c.type,
-    params: toParamsDraft(types.find((t) => t.type === c.type)?.fields ?? [], c.params, {currencies, types}),
-  }));
-}
-
-/** 转为请求中的条件, 按条件类型的字段转换参数; 未知类型的条件不能保存, 需要先删掉或改成已有的类型 */
-export function fromConditionDrafts(drafts: ConditionDraft[], types: ConditionType[], label: string, currencies: Currency[]): Condition[] {
-  return drafts.map((d, i) => {
-    const type = types.find((t) => t.type === d.type);
-    const row = `${label}第 ${i + 1} 条`;
-    check(!d.type ? `${row}: 请选择条件类型` : null);
-    check(!type ? `${row}: 未知的条件类型 ${d.type}` : null);
-    return {type: d.type, params: fromParamsDraft(type?.fields ?? [], d.params, row, {currencies, types})};
-  });
 }

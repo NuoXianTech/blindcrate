@@ -457,7 +457,7 @@ CREATE TABLE IF NOT EXISTS venues
     ranked_enabled BOOLEAN       NOT NULL DEFAULT FALSE,
     bid_currency   VARCHAR(32)   NOT NULL,                -- 出价和计算货仓价值的货币
     entry_cost     JSONB         NOT NULL DEFAULT '{}',   -- 入场代价 reward.Bundle, 数量为正数
-    requirements   JSONB         NOT NULL DEFAULT '[]',   -- 入场条件 []condition.Condition
+    requirements   JSONB         NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb),   -- 入场条件表达式
     lots           JSONB         NOT NULL DEFAULT '{}',   -- 仓库: 拍品数、档次、拍品间隔和带入覆盖率
     auction        JSONB         NOT NULL DEFAULT '{}',   -- 拍卖参数
     bots           JSONB         NOT NULL DEFAULT '{}',   -- 每个模式出场的人机风格和权重
@@ -659,7 +659,7 @@ CREATE TABLE IF NOT EXISTS shop_items
     goods          JSONB         NOT NULL DEFAULT '{}', -- 一份商品 reward.Bundle, 数量为正数
     price          JSONB         NOT NULL DEFAULT '{}', -- 一份的价格 reward.Bundle, 数量为正数, 为空时免费
     original_price JSONB         NOT NULL DEFAULT '{}', -- 原价, 只用于展示折扣
-    requirements   JSONB         NOT NULL DEFAULT '[]', -- 购买条件 []condition.Condition
+    requirements   JSONB         NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 购买条件表达式
     limits         JSONB         NOT NULL DEFAULT '{}', -- 每人限购的份数: total、daily、season, 0 表示不限
     stock          BIGINT,                              -- 全服剩余库存, 为空时不限
     sold           BIGINT        NOT NULL DEFAULT 0,    -- 已售出的份数, 退款时扣回
@@ -770,7 +770,7 @@ CREATE TABLE IF NOT EXISTS mail_broadcasts
     title             VARCHAR(64)   NOT NULL,
     content           VARCHAR(2000) NOT NULL DEFAULT '',
     attachments       JSONB         NOT NULL DEFAULT '{}', -- 附件 reward.Bundle
-    requirements      JSONB         NOT NULL DEFAULT '[]', -- 收件条件, 需要全部满足
+    requirements      JSONB         NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 收件条件表达式
     archived_expanded BIGINT        NOT NULL DEFAULT 0, -- 已清理的投递记录数
     archived_claimed  BIGINT        NOT NULL DEFAULT 0, -- 已清理的领取记录数
     registered_before TIMESTAMPTZ,                        -- 只发给这个时间之前注册的用户, 为空时不限
@@ -797,7 +797,7 @@ CREATE TABLE IF NOT EXISTS missions
     metric       VARCHAR(64)  NOT NULL,              -- 统计指标, 如 matches、profit:chip
     target       BIGINT       NOT NULL,              -- 指标达到这个值时完成
     reward       JSONB        NOT NULL DEFAULT '{}', -- 奖励 reward.Bundle, 数量为正数
-    requirements JSONB        NOT NULL DEFAULT '[]', -- 领取条件 []condition.Condition
+    requirements JSONB        NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 领取条件表达式
     sort_order   INTEGER      NOT NULL DEFAULT 0,    -- 同一周期内从小到大排列
     is_enabled   BOOLEAN      NOT NULL DEFAULT FALSE,
     created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -913,7 +913,7 @@ CREATE TABLE IF NOT EXISTS redeem_batches
     id              BIGSERIAL PRIMARY KEY,
     name            VARCHAR(64) NOT NULL,              -- 兑换成功后展示给玩家, 也是流水的备注
     reward          JSONB       NOT NULL DEFAULT '{}', -- 兑换一次得到的奖励 reward.Bundle, 数量为正数
-    requirements    JSONB       NOT NULL DEFAULT '[]', -- 使用条件 []condition.Condition, 需要全部满足
+    requirements    JSONB       NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 使用条件表达式
     max_uses        INTEGER     NOT NULL,              -- 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
     user_limit      INTEGER     NOT NULL,              -- 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
     code_count      INTEGER     NOT NULL,              -- 兑换码的个数, 生成后不变

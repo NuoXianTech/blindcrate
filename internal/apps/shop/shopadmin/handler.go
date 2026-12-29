@@ -83,21 +83,21 @@ func ListShopItems(c *gin.Context) {
 //
 // 价格、商品、购买条件和限购不在这里校验, 由 shop.Validate 校验, 提示更具体。
 type ShopItemRequest struct {
-	Code          string                `json:"code" binding:"required,max=32"` // 小写字母、数字和下划线, 创建后不能修改
-	Name          string                `json:"name" binding:"required,max=64"`
-	Description   string                `json:"description" binding:"max=255"`
-	ImageURL      string                `json:"image_url" binding:"omitempty,max=1024,image_url"`
-	Tab           string                `json:"tab" binding:"max=16"`
-	SortOrder     int32                 `json:"sort_order" binding:"min=-1000000,max=1000000"` // 商城中从小到大排列
-	IsEnabled     bool                  `json:"is_enabled"`
-	Goods         reward.Bundle         `json:"goods" binding:"-"`          // 一份商品, 数量为正数, 不能为空
-	Price         reward.Bundle         `json:"price" binding:"-"`          // 一份的价格, 数量为正数, 为空时免费
-	OriginalPrice reward.Bundle         `json:"original_price" binding:"-"` // 原价, 只用于展示折扣
-	Requirements  []condition.Condition `json:"requirements" binding:"-"`
-	Limits        shop.Limits           `json:"limits" binding:"-"`
-	Stock         *int64                `json:"stock"`     // 剩余库存, 为空时不限; 修改时直接覆盖
-	StartsAt      *time.Time            `json:"starts_at"` // RFC3339, 包含, 为空时不限
-	EndsAt        *time.Time            `json:"ends_at"`   // RFC3339, 不包含, 为空时不限
+	Code          string         `json:"code" binding:"required,max=32"` // 小写字母、数字和下划线, 创建后不能修改
+	Name          string         `json:"name" binding:"required,max=64"`
+	Description   string         `json:"description" binding:"max=255"`
+	ImageURL      string         `json:"image_url" binding:"omitempty,max=1024,image_url"`
+	Tab           string         `json:"tab" binding:"max=16"`
+	SortOrder     int32          `json:"sort_order" binding:"min=-1000000,max=1000000"` // 商城中从小到大排列
+	IsEnabled     bool           `json:"is_enabled"`
+	Goods         reward.Bundle  `json:"goods" binding:"-"`          // 一份商品, 数量为正数, 不能为空
+	Price         reward.Bundle  `json:"price" binding:"-"`          // 一份的价格, 数量为正数, 为空时免费
+	OriginalPrice reward.Bundle  `json:"original_price" binding:"-"` // 原价, 只用于展示折扣
+	Requirements  condition.Rule `json:"requirements" binding:"-" swaggertype:"object"`
+	Limits        shop.Limits    `json:"limits" binding:"-"`
+	Stock         *int64         `json:"stock"`     // 剩余库存, 为空时不限; 修改时直接覆盖
+	StartsAt      *time.Time     `json:"starts_at"` // RFC3339, 包含, 为空时不限
+	EndsAt        *time.Time     `json:"ends_at"`   // RFC3339, 不包含, 为空时不限
 }
 
 // CreateShopItem

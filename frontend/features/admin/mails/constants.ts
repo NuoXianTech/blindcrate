@@ -10,7 +10,6 @@ export const MAX_CONTENT = 2000;
 export const MAX_EXPIRE_DAYS = 365;
 export const MAX_RECIPIENTS = 1000;
 export const MAX_ATTACHMENT_LINES = 8;
-export const MAX_REQUIREMENTS = 16;
 
 /** 下拉框里的"全部"选项 */
 export const ALL = 'all';

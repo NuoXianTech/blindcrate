@@ -45,9 +45,6 @@ const periodPrefix = "season:"
 // PeriodName 赛季统计周期的名称, 条件等配置中按它选择"本赛季", 见 stats.PeriodKey
 const PeriodName = "season"
 
-// TypeSeasonActive 条件类型: 赛季进行中, 可以指定赛季
-const TypeSeasonActive = "season_active"
-
 // SourceSeason 可选值来源: 任意赛季和还没结束的赛季, 值为赛季代码或 AnySeason
 const SourceSeason = "season"
 

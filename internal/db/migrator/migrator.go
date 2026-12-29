@@ -26,10 +26,13 @@ package migrator
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"errors"
+	"fmt"
 	"log"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/config"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/golang-migrate/migrate/v4"
@@ -71,9 +74,42 @@ func Migrate() {
 	}
 	defer m.Close()
 
+	// 在 migrate 写入 dirty 标记前检查已有数据。禁止将旧条件静默替换为放行规则。
+	if current, dirty, versionErr := m.Version(); versionErr == nil && current == 1 && !dirty {
+		if err := checkExpressions(ctx, conn); err != nil {
+			log.Fatalf("[PostgreSQL] condition preflight failed: %v", err)
+		}
+	}
 	if err = m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		log.Fatalf("[PostgreSQL] versioned migrate failed: %v\n", err)
 	}
 	version, dirty, _ := m.Version()
 	log.Printf("[PostgreSQL] versioned migrate success, version=%d dirty=%v\n", version, dirty)
+}
+
+func checkExpressions(ctx context.Context, conn interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) error {
+	for _, table := range []string{"venues", "shop_items", "missions", "mail_broadcasts", "redeem_batches"} {
+		rows, err := conn.QueryContext(ctx, "SELECT id, requirements FROM "+table)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id uint64
+			var raw []byte
+			if err := rows.Scan(&id, &raw); err != nil {
+				rows.Close()
+				return err
+			}
+			if _, err := engine.Parse(raw); err != nil {
+				rows.Close()
+				return fmt.Errorf("%s id=%d requirements: %w", table, id, err)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -90,23 +90,23 @@ func ListVenues(c *gin.Context) {
 // 入场代价、入场条件和各项规则不在这里校验, 由 venue.Validate 校验, 提示更具体。
 // 拍卖参数中只有轮次、时长和速胜倍率由管理员配置, 金额和比例在校验时按模拟结果推导, 提交的值会被覆盖。
 type VenueRequest struct {
-	Code          string                `json:"code" binding:"required,max=24"` // 小写字母、数字和下划线, 创建后不能修改
-	Name          string                `json:"name" binding:"required,max=64"`
-	Description   string                `json:"description" binding:"max=255"`
-	ImageURL      string                `json:"image_url" binding:"omitempty,max=1024,image_url"`
-	SortOrder     int32                 `json:"sort_order" binding:"min=-1000000,max=1000000"` // 大厅中从小到大排列
-	IsEnabled     bool                  `json:"is_enabled"`
-	PveEnabled    bool                  `json:"pve_enabled"`
-	RankedEnabled bool                  `json:"ranked_enabled"`
-	BidCurrency   string                `json:"bid_currency" binding:"required,max=32"`
-	EntryCost     reward.Bundle         `json:"entry_cost" binding:"-"` // 数量为正数, 开局时扣除
-	Requirements  []condition.Condition `json:"requirements" binding:"-"`
-	Lots          venue.LotRule         `json:"lots" binding:"-"` // 仓库的拍品数和档次, 最多 1 个拍品时一局一个货仓
-	Auction       venue.AuctionRule     `json:"auction" binding:"-"`
-	Bots          venue.BotRule         `json:"bots" binding:"-"`
-	Pve           venue.PveRule         `json:"pve" binding:"-"`
-	Consumables   venue.ConsumableRule  `json:"consumables" binding:"-"` // 对局中使用道具的规则
-	Host          venue.HostRule        `json:"host" binding:"-"`        // 主持人的提示
+	Code          string               `json:"code" binding:"required,max=24"` // 小写字母、数字和下划线, 创建后不能修改
+	Name          string               `json:"name" binding:"required,max=64"`
+	Description   string               `json:"description" binding:"max=255"`
+	ImageURL      string               `json:"image_url" binding:"omitempty,max=1024,image_url"`
+	SortOrder     int32                `json:"sort_order" binding:"min=-1000000,max=1000000"` // 大厅中从小到大排列
+	IsEnabled     bool                 `json:"is_enabled"`
+	PveEnabled    bool                 `json:"pve_enabled"`
+	RankedEnabled bool                 `json:"ranked_enabled"`
+	BidCurrency   string               `json:"bid_currency" binding:"required,max=32"`
+	EntryCost     reward.Bundle        `json:"entry_cost" binding:"-"` // 数量为正数, 开局时扣除
+	Requirements  condition.Rule       `json:"requirements" binding:"-" swaggertype:"object"`
+	Lots          venue.LotRule        `json:"lots" binding:"-"` // 仓库的拍品数和档次, 最多 1 个拍品时一局一个货仓
+	Auction       venue.AuctionRule    `json:"auction" binding:"-"`
+	Bots          venue.BotRule        `json:"bots" binding:"-"`
+	Pve           venue.PveRule        `json:"pve" binding:"-"`
+	Consumables   venue.ConsumableRule `json:"consumables" binding:"-"` // 对局中使用道具的规则
+	Host          venue.HostRule       `json:"host" binding:"-"`        // 主持人的提示
 }
 
 // SimulateResponseData 试算结果

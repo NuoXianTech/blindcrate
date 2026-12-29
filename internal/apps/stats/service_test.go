@@ -171,16 +171,17 @@ func TestStatRowsForMatch(t *testing.T) {
 	at := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	values := map[uint64]Values{
 		11: {MetricMatches: 1, MetricWins: 0, MetricProfit("chip"): -7},
-		3:  {MetricWins: 1},
+		3:  {MetricMatches: 1, MetricWins: 1},
 		4:  {MetricMatches: 0},
 	}
-	rows, err := statRows(nil, values, []string{"mode:ranked", "all", "all"}, at)
+	scopes := append(MatchScopes("dock", "ranked"), "all")
+	rows, err := statRows(nil, values, scopes, at)
 	if err != nil || calls != 1 {
 		t.Fatalf("build rows: err=%v, period calls=%d", err, calls)
 	}
 	var want []Stat
 	for _, id := range []uint64{3, 11} {
-		for _, scope := range []string{"all", "mode:ranked"} {
+		for _, scope := range []string{"all", "mode:ranked", "venue:dock", "venue:dock:ranked"} {
 			for _, period := range []string{"day:2026-11-23", "season:s1", "total", "week:2026-W48"} {
 				for _, metric := range []string{MetricMatches, MetricProfit("chip"), MetricWins} {
 					if value := values[id][metric]; value != 0 {

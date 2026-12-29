@@ -1484,51 +1484,41 @@ definitions:
     - code
     - name
     type: object
-  condition.Condition:
-    properties:
-      params:
-        description: 参数, 结构由条件类型决定
-        type: object
-      type:
-        description: 条件类型, 见 constants.go
-        type: string
-    type: object
-  condition.Progress:
-    properties:
-      current:
-        description: 当前值, 如已玩局数; 没有进度的条件为 0
-        type: integer
-      met:
-        type: boolean
-      target:
-        description: 目标值; 没有进度的条件为 0
-        type: integer
-      text:
-        description: 展示给玩家的描述, 如 "完成 10 局排位(3/10)"
-        type: string
-      type:
-        type: string
-    type: object
-  condition.TypeView:
-    properties:
-      description:
-        type: string
-      fields:
-        description: 参数的表单描述
-        items:
-          $ref: '#/definitions/params.Field'
-        type: array
-      label:
-        type: string
-      type:
-        type: string
-    type: object
   conditionadmin.ListConditionTypesResponseData:
     properties:
-      types:
+      facts:
         items:
-          $ref: '#/definitions/condition.TypeView'
+          $ref: '#/definitions/engine.Metadata'
         type: array
+      max_bytes:
+        type: integer
+      max_children:
+        type: integer
+      max_depth:
+        type: integer
+      max_nodes:
+        type: integer
+    type: object
+  conditionadmin.SimulationRequest:
+    properties:
+      expression:
+        type: object
+      scene:
+        enum:
+        - venue.entry
+        - shop.purchase
+        - mission.claim
+        - redeem.use
+        - mailbox.receive
+        type: string
+      user_id:
+        maxLength: 19
+        type: string
+      values:
+        type: object
+    required:
+    - expression
+    - scene
     type: object
   effect.Input:
     properties:
@@ -1644,6 +1634,143 @@ definitions:
       summary:
         description: 一句话说明使用后会发生什么
         type: string
+    type: object
+  engine.Kind:
+    enum:
+    - integer
+    - money
+    - boolean
+    - string
+    - enum
+    - timestamp
+    - set
+    type: string
+    x-enum-varnames:
+    - Integer
+    - Money
+    - Boolean
+    - String
+    - Enum
+    - Timestamp
+    - Set
+  engine.Metadata:
+    properties:
+      category:
+        type: string
+      choices:
+        items:
+          type: string
+        type: array
+      description:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/params.Field'
+        type: array
+      key:
+        type: string
+      kind:
+        $ref: '#/definitions/engine.Kind'
+      label:
+        type: string
+      operators:
+        items:
+          $ref: '#/definitions/engine.Operator'
+        type: array
+      scenes:
+        items:
+          type: string
+        type: array
+    type: object
+  engine.Operator:
+    enum:
+    - eq
+    - ne
+    - gt
+    - gte
+    - lt
+    - lte
+    - between
+    - in
+    - not_in
+    - before
+    - after
+    - contains
+    - contains_any
+    - contains_all
+    type: string
+    x-enum-varnames:
+    - Eq
+    - Ne
+    - Gt
+    - Gte
+    - Lt
+    - Lte
+    - Between
+    - In
+    - NotIn
+    - Before
+    - After
+    - Contains
+    - ContainsAny
+    - ContainsAll
+  engine.ReadTrace:
+    properties:
+      cached:
+        type: boolean
+      source:
+        type: string
+    type: object
+  engine.Report:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/engine.TraceEntry'
+        type: array
+      result:
+        $ref: '#/definitions/engine.Result'
+    type: object
+  engine.Result:
+    properties:
+      children:
+        items:
+          $ref: '#/definitions/engine.Result'
+        type: array
+      count:
+        type: integer
+      current: {}
+      fact:
+        type: string
+      matched:
+        type: integer
+      met:
+        type: boolean
+      op:
+        type: string
+      operator:
+        $ref: '#/definitions/engine.Operator'
+      path:
+        type: string
+      text:
+        type: string
+      total:
+        type: integer
+      value: {}
+    type: object
+  engine.TraceEntry:
+    properties:
+      cached:
+        type: boolean
+      elapsed_ns:
+        type: integer
+      failed:
+        type: boolean
+      path:
+        type: string
+      reads:
+        items:
+          $ref: '#/definitions/engine.ReadTrace'
+        type: array
     type: object
   github_com_NuoXianTech_blindcrate_internal_apps_stats.Metric:
     properties:
@@ -2724,10 +2851,8 @@ definitions:
         description: 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
         type: string
       requirements:
-        description: 收件条件, 需要全部满足, 展开时检查
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 收件条件表达式, 展开时检查
+        type: object
       revoked_at:
         type: string
       revoked_by:
@@ -2826,10 +2951,8 @@ definitions:
         description: 发送之后注册的用户也能收到, 默认只发给已注册的用户
         type: boolean
       requirements:
-        description: 收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 收件条件表达式; 玩家打开信箱时检查, 之后满足的也能收到
+        type: object
       sender:
         description: 为空时为 "系统"
         maxLength: 32
@@ -2854,9 +2977,7 @@ definitions:
       registered_before:
         type: string
       requirements:
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        type: object
       revoked_at:
         type: string
       revoked_by:
@@ -3241,10 +3362,8 @@ definitions:
       name:
         type: string
       requirements:
-        description: 领取条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 领取条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3282,7 +3401,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部任务条件
+        description: 满足任务条件
         type: boolean
       name:
         type: string
@@ -3290,10 +3409,9 @@ definitions:
         description: 当前周期的指标值, 净收益可以为负
         type: integer
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个任务条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       reward:
         items:
           $ref: '#/definitions/reward.Line'
@@ -3354,10 +3472,8 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 领取条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 领取条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3735,10 +3851,8 @@ definitions:
         description: 兑换成功后展示给玩家, 也是奖励邮件的标题
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3812,10 +3926,8 @@ definitions:
         description: 批次中全部兑换码已兑换的次数
         type: integer
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3842,10 +3954,8 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3883,10 +3993,8 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -4331,10 +4439,8 @@ definitions:
         - $ref: '#/definitions/reward.Bundle'
         description: 一份的价格, 数量为正数, 为空时免费
       requirements:
-        description: 购买条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 购买条件表达式
+        type: object
       sold:
         description: 已售出的份数, 退款时扣回
         type: integer
@@ -4360,7 +4466,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部购买条件
+        description: 满足购买条件
         type: boolean
       ends_at:
         description: 下架时间, 为空时不限
@@ -4393,10 +4499,9 @@ definitions:
           $ref: '#/definitions/reward.Line'
         type: array
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个购买条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       stock:
         description: 全服剩余库存, 为空时不限
         type: integer
@@ -4561,9 +4666,7 @@ definitions:
         - $ref: '#/definitions/reward.Bundle'
         description: 一份的价格, 数量为正数, 为空时免费
       requirements:
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        type: object
       sort_order:
         description: 商城中从小到大排列
         maximum: 1000000
@@ -5289,10 +5392,8 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
-        description: 入场条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 入场条件表达式
+        type: object
       simulation:
         allOf:
         - $ref: '#/definitions/venue.Simulation'
@@ -5314,7 +5415,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部入场条件
+        description: 满足入场条件
         type: boolean
       entry_cost:
         description: 开局时扣除的全部代价, 出价货币的入场费在前
@@ -5345,10 +5446,9 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个入场条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       value_range:
         allOf:
         - $ref: '#/definitions/venue.ValueRange'
@@ -5365,7 +5465,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部入场条件
+        description: 满足入场条件
         type: boolean
       entry_cost:
         description: 开局时扣除的全部代价, 出价货币的入场费在前
@@ -5391,10 +5491,9 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个入场条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       value_range:
         allOf:
         - $ref: '#/definitions/venue.ValueRange'
@@ -5490,9 +5589,7 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        type: object
       sort_order:
         description: 大厅中从小到大排列
         maximum: 1000000
@@ -6562,9 +6659,60 @@ paths:
       summary: 修改收集组
       tags:
       - admin
+  /api/v1/admin/conditions/simulate:
+    post:
+      description: |-
+        expression 直接传分组或单个条件。手填当前值用 values，指定玩家用字符串 user_id，两者仅选一项。
+        values 以叶子的 JSON Pointer 为键，根叶子用空字符串，第一项用 /children/0。相同事实和参数的值须一致。
+        金额按最小单位，胜率按基点，超出 JavaScript 安全整数范围的整数使用十进制字符串。
+      parameters:
+      - description: 检查参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/conditionadmin.SimulationRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/engine.Report'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 检查条件草稿，传入各叶子的模拟值或指定玩家
+      tags:
+      - admin
   /api/v1/admin/conditions/types:
     get:
       description: 包含每种条件的参数表单描述, 用于条件编辑器; 下拉框和输入建议的可选值(货币、物品、统计范围等)已经填好
+      parameters:
+      - description: 使用场景
+        in: query
+        name: scene
+        type: string
       produces:
       - application/json
       responses:

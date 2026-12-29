@@ -1,4 +1,4 @@
-import type {Condition} from '../condition';
+import type {Condition, ConditionResult} from '../condition';
 import type {PageParams} from '../core';
 import type {Bundle} from '../reward';
 
@@ -11,18 +11,6 @@ export interface CostLine {
   image_url: string;
   /** 货币金额或物品数量 */
   amount: number;
-}
-
-/** 入场条件的达成情况, 对应后端 condition.Progress */
-export interface RequirementProgress {
-  type: string;
-  met: boolean;
-  /** 当前值, 没有进度的条件为 0 */
-  current: number;
-  /** 目标值, 没有进度的条件为 0 */
-  target: number;
-  /** 展示给玩家的描述, 如 "完成 10 局排位(3/10)" */
-  text: string;
 }
 
 /** 货仓价值区间, 保存地图时模拟得到 */
@@ -130,8 +118,8 @@ export interface Venue {
   ranked_enabled: boolean;
   bid_currency: string;
   entry_cost: CostLine[];
-  requirements: RequirementProgress[];
-  /** 满足全部入场条件 */
+  requirements: ConditionResult;
+  /** 满足入场条件 */
   eligible: boolean;
   auction: AuctionRule;
   /** 主持人的提示 */
@@ -463,8 +451,8 @@ export interface AdminVenue {
   bid_currency: string;
   /** 入场代价, 数量为正数, 开局时扣除; 不能有出价货币, 出价货币的入场费由对局验算求出 */
   entry_cost: Bundle;
-  /** 入场条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 入场条件表达式 */
+  requirements: Condition;
   /** 仓库: 一局开拍几个货仓, 从哪些档次中抽 */
   lots: LotRule;
   auction: AuctionRule;

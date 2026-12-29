@@ -1,5 +1,5 @@
-import {Check, Clock, X} from 'lucide-react';
-import {cn} from 'cn';
+import {ConditionProgress} from '@/features/condition/ConditionProgress';
+import {Clock} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {ItemImage} from '@/features/item';
@@ -30,16 +30,7 @@ export function ShopItemCard({item, onBuy}: { item: ShopItem; onBuy: () => void 
       <div className="flex flex-1 flex-col gap-3 px-4 pb-4">
         <RewardList lines={item.goods} />
 
-        {item.requirements.length > 0 && (
-          <ul className="flex flex-col gap-1 text-sm">
-            {item.requirements.map((r, i) => (
-              <li key={i} className={cn('flex items-center gap-1.5', r.met ? 'text-muted-foreground' : 'text-destructive')}>
-                {r.met ? <Check className="size-4 shrink-0" /> : <X className="size-4 shrink-0" />}
-                {r.text}
-              </li>
-            ))}
-          </ul>
-        )}
+        <ConditionProgress result={item.requirements} />
 
         {(item.limits.length > 0 || item.stock !== null || item.ends_at) && (
           <div className="flex flex-wrap gap-1.5">

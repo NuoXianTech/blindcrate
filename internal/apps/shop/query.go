@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
@@ -38,20 +39,20 @@ import (
 
 // ItemView 玩家看到的商品
 type ItemView struct {
-	Code          string               `json:"code"`
-	Name          string               `json:"name"`
-	Description   string               `json:"description"`
-	ImageURL      string               `json:"image_url"`
-	Tab           string               `json:"tab"`
-	Goods         []reward.Line        `json:"goods"`          // 一份商品
-	Price         []reward.Line        `json:"price"`          // 一份的价格, 为空时免费
-	OriginalPrice []reward.Line        `json:"original_price"` // 原价, 为空时不展示
-	Requirements  []condition.Progress `json:"requirements"`   // 每个购买条件的达成情况
-	Eligible      bool                 `json:"eligible"`       // 满足全部购买条件
-	Limits        []LimitView          `json:"limits"`         // 设置了的限购和已购买的份数
-	Stock         *int64               `json:"stock"`          // 全服剩余库存, 为空时不限
-	EndsAt        *time.Time           `json:"ends_at"`        // 下架时间, 为空时不限
-	MaxQuantity   int64                `json:"max_quantity"`   // 当前余额、支付物品、库存、限购及单次变动上限允许购买的最大份数
+	Code          string         `json:"code"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	ImageURL      string         `json:"image_url"`
+	Tab           string         `json:"tab"`
+	Goods         []reward.Line  `json:"goods"`          // 一份商品
+	Price         []reward.Line  `json:"price"`          // 一份的价格, 为空时免费
+	OriginalPrice []reward.Line  `json:"original_price"` // 原价, 为空时不展示
+	Requirements  *engine.Result `json:"requirements"`   // 每个购买条件的达成情况
+	Eligible      bool           `json:"eligible"`       // 满足购买条件
+	Limits        []LimitView    `json:"limits"`         // 设置了的限购和已购买的份数
+	Stock         *int64         `json:"stock"`          // 全服剩余库存, 为空时不限
+	EndsAt        *time.Time     `json:"ends_at"`        // 下架时间, 为空时不限
+	MaxQuantity   int64          `json:"max_quantity"`   // 当前余额、支付物品、库存、限购及单次变动上限允许购买的最大份数
 }
 
 // LimitView 一种限购和用户已购买的份数
@@ -84,7 +85,7 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 	}
 
 	bundles := make([]reward.Bundle, 0, len(items)*3)
-	reqGroups := make([][]condition.Condition, len(items))
+	reqGroups := make([]condition.Rule, len(items))
 	for i, it := range items {
 		bundles = append(bundles, it.Goods, it.Price, it.OriginalPrice)
 		reqGroups[i] = it.Requirements
@@ -105,14 +106,14 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 	if err != nil {
 		return nil, err
 	}
-	evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+	batchRules, err := condition.Prepare(tx, userID, condition.Purchase, now, reqGroups)
 	if err != nil {
 		return nil, err
 	}
 
 	for i := range items {
 		it := &items[i]
-		progress, eligible, err := condition.EvaluateAll(evalTx, userID, it.Requirements)
+		progress, err := batchRules.Explain(i)
 		if err != nil {
 			return nil, err
 		}
@@ -135,7 +136,7 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 			Price:         lines[i*3+1],
 			OriginalPrice: lines[i*3+2],
 			Requirements:  progress,
-			Eligible:      eligible,
+			Eligible:      progress.Met,
 			Limits:        limits,
 			Stock:         it.Stock,
 			EndsAt:        it.EndsAt,
