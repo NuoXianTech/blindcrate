@@ -1,0 +1,193 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 nuoxi4n, NuoXianTech
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package engine
+
+import (
+	"fmt"
+	"maps"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	"gorm.io/gorm"
+)
+
+var factKey = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+
+func validKey(s string) bool { return len(s) <= 96 && factKey.MatchString(s) }
+
+// Dependency 的 Key 须包含该提供方区分数据所需的全部维度，不含用户和当前时间。
+type Dependency struct {
+	Source string
+	Key    string
+}
+
+// Reader 只提供本次执行的时间与数据，事实无需持有数据库连接。
+type Reader interface {
+	Now() time.Time
+	Lookup(Dependency) (any, error)
+}
+
+type Value interface {
+	int64 | bool | string | time.Time | []string
+}
+
+// Fact 的 P 为带表单标签的参数结构体，T 为实际值类型。回调不得修改参数。
+type Fact[P any, T Value] struct {
+	Key         string
+	Label       string
+	Category    string
+	Description string
+	Kind        Kind
+	Choices     []string
+	Scenes      []string
+	Collect     func(P) []Dependency
+	Resolve     func(Reader, P) (T, error)
+	Describe    func(P) string
+}
+
+type Metadata struct {
+	Key         string         `json:"key"`
+	Label       string         `json:"label"`
+	Category    string         `json:"category"`
+	Description string         `json:"description"`
+	Kind        Kind           `json:"kind"`
+	Operators   []Operator     `json:"operators"`
+	Choices     []string       `json:"choices,omitempty"`
+	Scenes      []string       `json:"scenes,omitempty"`
+	Fields      []params.Field `json:"fields"`
+}
+
+type definition struct {
+	meta     Metadata
+	schema   *params.Schema
+	unsigned map[string]bool
+	collect  func(any) []Dependency
+	resolve  func(Reader, any) (any, error)
+	describe func(any) string
+}
+
+// Registry 在启动时注册，开始并发编译后只读。各测试可使用独立的零值实例。
+type Registry struct{ defs map[string]*definition }
+
+func validateNames(names []string) {
+	seen := map[string]bool{}
+	for _, s := range names {
+		if _, ok := text(s); !ok || strings.TrimSpace(s) == "" || seen[s] {
+			panic("engine: invalid or duplicate name " + s)
+		}
+		seen[s] = true
+	}
+}
+
+// Register 在启动时拒绝重复键、参数标签冲突和结果类型不匹配的定义。
+func Register[P any, T Value](r *Registry, f Fact[P, T]) {
+	if !validKey(f.Key) || r.defs[f.Key] != nil || strings.TrimSpace(f.Label) == "" || strings.TrimSpace(f.Category) == "" || f.Resolve == nil {
+		panic("engine: invalid or duplicate fact " + f.Key)
+	}
+	var zero T
+	var valid bool
+	switch any(zero).(type) {
+	case int64:
+		valid = f.Kind == Integer || f.Kind == Money
+	case bool:
+		valid = f.Kind == Boolean
+	case string:
+		valid = f.Kind == String || f.Kind == Enum
+	case time.Time:
+		valid = f.Kind == Timestamp
+	case []string:
+		valid = f.Kind == Set
+	}
+	if !valid || (f.Kind == Enum) != (len(f.Choices) > 0) {
+		panic("engine: invalid result type or choices for " + f.Key)
+	}
+	validateNames(f.Choices)
+	validateNames(f.Scenes)
+	schema := params.New[P](f.Key, params.Vocabulary{IntLists: true}, nil)
+	fields := schema.Fields()
+	unsigned := map[string]bool{}
+	for i, field := range fields {
+		sf := reflect.TypeFor[P]().Field(i)
+		_, duplicate := unsigned[field.Key]
+		if !sf.IsExported() || duplicate || field.Key == "" || field.Key == "-" || field.Label == "" {
+			panic(fmt.Sprintf("engine: invalid field %s.%s", f.Key, sf.Name))
+		}
+		switch field.Type {
+		case "string", "int", "bool", "string_list", "int_list":
+		default:
+			panic("engine: unsupported parameter type " + field.Type)
+		}
+		unsigned[field.Key] = sf.Type.Kind() == reflect.Uint64
+	}
+	d := &definition{
+		meta: Metadata{Key: f.Key, Label: f.Label, Category: f.Category, Description: f.Description, Kind: f.Kind,
+			Operators: slices.Clone(operators[f.Kind]), Choices: slices.Clone(f.Choices), Scenes: slices.Clone(f.Scenes), Fields: fields},
+		schema: schema, unsigned: unsigned,
+		resolve: func(reader Reader, p any) (any, error) { return f.Resolve(reader, *p.(*P)) },
+	}
+	if f.Collect != nil {
+		d.collect = func(p any) []Dependency { return f.Collect(*p.(*P)) }
+	}
+	if f.Describe != nil {
+		d.describe = func(p any) string { return f.Describe(*p.(*P)) }
+	}
+	if r.defs == nil {
+		r.defs = make(map[string]*definition)
+	}
+	r.defs[f.Key] = d
+}
+
+func (d *definition) allows(scene string) bool {
+	return len(d.meta.Scenes) == 0 || slices.Contains(d.meta.Scenes, scene)
+}
+
+// Catalog 为后台生成独立的表单快照，动态选项只在请求目录时查询。
+func (r *Registry) Catalog(tx *gorm.DB, scene string) ([]Metadata, error) {
+	result := make([]Metadata, 0, len(r.defs))
+	for _, key := range slices.Sorted(maps.Keys(r.defs)) {
+		d := r.defs[key]
+		if !d.allows(scene) {
+			continue
+		}
+		meta := d.meta
+		meta.Operators = slices.Clone(meta.Operators)
+		meta.Scenes = slices.Clone(meta.Scenes)
+		meta.Choices = slices.Clone(meta.Choices)
+		fields, err := d.schema.Form(tx)
+		if err != nil {
+			return nil, err
+		}
+		for i := range fields {
+			fields[i].Options = slices.Clone(fields[i].Options)
+		}
+		meta.Fields = fields
+		result = append(result, meta)
+	}
+	return result, nil
+}
