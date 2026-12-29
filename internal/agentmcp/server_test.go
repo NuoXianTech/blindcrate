@@ -39,6 +39,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/gin-gonic/gin"
@@ -210,11 +211,12 @@ func TestDiscovery(t *testing.T) {
 	}
 }
 
-func TestMissingCosts(t *testing.T) {
-	lines := []venue.CostLine{{Currency: "coin", Amount: 10}, {ItemID: 2, Amount: 3}}
-	got := missingCosts(lines, "coin", 100, map[string]int64{"coin": 105}, map[uint64]int64{2: 1})
-	if len(got) != 2 || got[0].Amount != 5 || got[1].Amount != 2 {
-		t.Fatal(got)
+func TestEntryRejection(t *testing.T) {
+	err := &match.RejectedError{Code: "INSUFFICIENT_FUNDS", Reason: auction.EntryCostShort}
+	result := toolError(err)
+	got, ok := result.StructuredContent.(failure)
+	if !result.IsError || !ok || got.Code != err.Code || got.Message != err.Reason || got.Retryable {
+		t.Fatalf("unexpected entry rejection: %+v", result)
 	}
 }
 

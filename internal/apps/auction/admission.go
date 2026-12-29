@@ -40,7 +40,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// CheckJoin 加入队列前检查排位没有因挂机禁赛, 地图和模式已开放、满足入场条件; 入场代价和带入资金在准入时检查
+// CheckJoin 入队前检查禁赛、入场条件和所需资产，不扣费或冻结。
 func (vm *venueMode) CheckJoin(ctx context.Context, userID uint64) error {
 	if vm.kind == venue.ModeRanked {
 		reason, err := ranked.AfkBanReason(ctx, userID)
@@ -51,77 +51,85 @@ func (vm *venueMode) CheckJoin(ctx context.Context, userID uint64) error {
 			return match.Reject(reason)
 		}
 	}
-	return vm.checkEntry(db.DB(ctx), userID)
+	_, err := vm.checkEntry(db.DB(ctx), userID, nil)
+	return err
 }
 
-// checkEntry 地图和模式已开放且满足入场条件, 否则返回 match.Reject 的错误
-func (vm *venueMode) checkEntry(tx *gorm.DB, userID uint64) error {
+// checkEntry 入队和开局各按当前的带入设置、练习资格和可用资产检查一次。
+func (vm *venueMode) checkEntry(tx *gorm.DB, userID uint64, ticket *match.AgentTicket) (*Player, error) {
 	v := vm.venue
 	if v.DeletedAt.Valid || !v.IsEnabled {
-		return match.Reject(venue.VenueDisabled)
+		return nil, match.Reject(venue.VenueDisabled)
 	}
 	if !v.ModeEnabled(vm.kind) {
-		return match.Reject(venue.ModeDisabled)
+		return nil, match.Reject(venue.ModeDisabled)
 	}
 	unmet, err := condition.FirstUnmet(tx, userID, v.Requirements)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if unmet != nil {
-		return match.Reject(fmt.Sprintf(RequirementUnmet, unmet.Text))
+		return nil, match.Reject(fmt.Sprintf(RequirementUnmet, unmet.Text))
 	}
-	return nil
-}
-
-// Admit 检查入场; 带入资金为玩家在这张地图选的金额(见 SetCarry), 没选过时为上限, 限制在 [起拍价, 上限] 内;
-// 正式局扣入场费和入场代价, 再冻结带入资金, 可用余额不够时拒绝; 练习局不冻结
-func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64, ticket *match.AgentTicket) error {
-	if err := vm.checkEntry(tx, userID); err != nil {
-		return err
-	}
-	v := vm.venue
 	carry, err := CarryOf(tx, userID, v)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	player := &Player{MatchID: m.ID, UserID: userID, Carry: carry}
 	practice, err := vm.practice(tx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if ticket != nil && !acceptsPractice(ticket.PracticePolicy, practice) {
+		return nil, match.Reject("本局与指定的练习条件不符")
+	}
+	player := &Player{UserID: userID, Carry: carry, IsPractice: practice}
+	if practice {
+		return player, nil
+	}
+	player.EntryCost = v.Entry()
+	if ticket != nil {
+		left, err := AgentBudget(tx, ticket.Token)
+		if err != nil {
+			return nil, err
+		}
+		if reason := BudgetReason(ticket.Token.Limits, left, v.BidCurrency, carry, player.EntryCost); reason != "" {
+			return nil, match.Reject(reason)
+		}
+	}
+	check, err := CheckEntryCost(tx, userID, v.BidCurrency, carry, venue.EntryLines(player.EntryCost))
+	if err != nil {
+		return nil, err
+	}
+	if !check.Funded {
+		return nil, insufficientFunds(fmt.Sprintf(CarryShort, carry))
+	}
+	if len(check.Missing) > 0 {
+		return nil, insufficientFunds(EntryCostShort)
+	}
+	return player, nil
+}
+
+func insufficientFunds(reason string) error {
+	return &match.RejectedError{Reason: reason, Code: "INSUFFICIENT_FUNDS"}
+}
+
+// Admit 在开局事务内重新检查，正式局扣除入场代价并冻结带入资金。
+func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64, ticket *match.AgentTicket) error {
+	player, err := vm.checkEntry(tx, userID, ticket)
 	if err != nil {
 		return err
 	}
-	if ticket != nil {
-		if !acceptsPractice(ticket.PracticePolicy, practice) {
-			return match.Reject("本局与指定的练习条件不符")
-		}
-		if !practice {
-			left, err := AgentBudget(tx, ticket.Token)
-			if err != nil {
-				return err
-			}
-			if reason := BudgetReason(ticket.Token.Limits, left, v.BidCurrency, carry, v.Entry()); reason != "" {
-				return match.Reject(reason)
-			}
-		}
-	}
-	if practice {
-		player.IsPractice = true
+	player.MatchID = m.ID
+	if player.IsPractice {
 		return tx.Create(player).Error
 	}
-
-	var balance wallet.Balance
-	if err := tx.Where("user_id = ? AND currency = ?", userID, v.BidCurrency).Limit(1).Find(&balance).Error; err != nil {
-		return err
-	}
-	// 先检查带入资金, 不够时不扣入场费
-	if balance.Balance < carry+v.Auction.EntryFee {
-		return &match.RejectedError{Reason: fmt.Sprintf(CarryShort, carry), Code: "INSUFFICIENT_FUNDS"}
-	}
+	v := vm.venue
+	carry := player.Carry
 	bizID := m.PublicID.String()
 	remark := remarkOf(v.Name, vm.kind)
-	entry := v.Entry()
 	result, replayed, err := reward.Apply(tx, &reward.ApplyRequest{
 		UserID:         userID,
-		Bundle:         entry.Negate(),
+		Bundle:         player.EntryCost.Negate(),
 		BizType:        BizEntryFee,
 		BizID:          bizID,
 		IdempotencyKey: matchKey(m.ID, "entry", userID),
@@ -130,7 +138,7 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64, ticket *m
 	if err != nil {
 		switch err.Error() {
 		case wallet.InsufficientBalance, inventory.InsufficientQuantity:
-			return match.Reject(EntryCostShort)
+			return insufficientFunds(EntryCostShort)
 		}
 		return err
 	}
@@ -149,13 +157,13 @@ func (vm *venueMode) Admit(tx *gorm.DB, m *match.Match, userID uint64, ticket *m
 	if err != nil {
 		// 读余额之后被并发的出售等扣走了
 		if err.Error() == wallet.InsufficientBalance {
-			return &match.RejectedError{Reason: fmt.Sprintf(CarryShort, carry), Code: "INSUFFICIENT_FUNDS"}
+			return insufficientFunds(fmt.Sprintf(CarryShort, carry))
 		}
 		return err
 	}
 	pushTransaction(tx, txn, replayed)
 
-	player.EntryCost, player.Frozen = entry, carry
+	player.Frozen = carry
 	return tx.Create(player).Error
 }
 

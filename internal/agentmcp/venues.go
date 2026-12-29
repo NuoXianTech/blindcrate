@@ -29,15 +29,12 @@ import (
 	"slices"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
-	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
-	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
-	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
-	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
-	"github.com/NuoXianTech/blindcrate/internal/db"
-
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 )
 
 type venueInfo struct {
@@ -169,34 +166,16 @@ func (v *venueDetail) preview(ctx context.Context, c caller) error {
 		v.ProfitLeft[cap.Scope] = max(0, cap.Limit-cap.Profit)
 	}
 	var cost reward.Bundle
-	ids := []uint64{}
 	for _, line := range v.Entry {
 		if line.Currency != "" {
 			cost.Currencies = append(cost.Currencies, reward.CurrencyLine{Currency: line.Currency, Amount: line.Amount})
-		} else {
-			ids = append(ids, line.ItemID)
 		}
 	}
-	var balances []wallet.Balance
-	if err := tx.Where("user_id=?", uid).Find(&balances).Error; err != nil {
+	check, err := auction.CheckEntryCost(tx, uid, v.Venue.Currency, v.Carry, v.Entry)
+	if err != nil {
 		return err
 	}
-	funds := map[string]int64{}
-	for _, b := range balances {
-		funds[b.Currency] = b.Balance
-	}
-	v.Funded = funds[v.Venue.Currency] >= v.Required
-	items := map[uint64]int64{}
-	if len(ids) > 0 {
-		var rows []inventory.UserItem
-		if err := tx.Where("user_id=? AND item_id IN ?", uid, ids).Find(&rows).Error; err != nil {
-			return err
-		}
-		for _, row := range rows {
-			items[row.ItemID] = row.Quantity
-		}
-	}
-	missing := missingCosts(v.Entry, v.Venue.Currency, v.Carry, funds, items)
+	v.Funded = check.Funded
 	v.Admission = map[string]admission{}
 	for _, mode := range []string{venue.ModePve, venue.ModeRanked} {
 		a := admission{GamesLeft: left, Practice: mode == venue.ModePve && v.NonRankedPractice}
@@ -221,8 +200,8 @@ func (v *venueDetail) preview(ctx context.Context, c caller) error {
 			a.Reasons = append(a.Reasons, "账号正在排队或对局")
 		}
 		if !a.Practice {
-			a.Missing = missing
-			if len(missing) > 0 {
+			a.Missing = check.Missing
+			if len(a.Missing) > 0 {
 				a.Reasons = append(a.Reasons, "带入资金或入场代价不足")
 			}
 			if reason := auction.BudgetReason(c.token.Limits, v.Budget, v.Venue.Currency, v.Carry, cost); reason != "" {
@@ -233,29 +212,4 @@ func (v *venueDetail) preview(ctx context.Context, c caller) error {
 		v.Admission[mode] = a
 	}
 	return nil
-}
-
-func missingCosts(entry []venue.CostLine, currency string, carry int64, funds map[string]int64, items map[uint64]int64) []venue.CostLine {
-	var missing []venue.CostLine
-	costs := slices.Clone(entry)
-	if i := slices.IndexFunc(costs, func(l venue.CostLine) bool { return l.Currency == currency }); i >= 0 {
-		costs[i].Amount += carry
-	} else {
-		costs = append(costs, venue.CostLine{Currency: currency, Amount: carry})
-	}
-	for _, line := range costs {
-		if line.Currency != "" {
-			n := min(funds[line.Currency], line.Amount)
-			funds[line.Currency] -= n
-			line.Amount -= n
-		} else {
-			n := min(items[line.ItemID], line.Amount)
-			items[line.ItemID] -= n
-			line.Amount -= n
-		}
-		if line.Amount > 0 {
-			missing = append(missing, line)
-		}
-	}
-	return missing
 }
