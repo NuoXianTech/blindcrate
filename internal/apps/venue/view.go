@@ -32,17 +32,30 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"gorm.io/gorm"
 )
 
-// CostLine 入场代价的一行, 附带货币或物品的名称
+// CostLine 入场代价的一行, 展示时补充名称和图片
 type CostLine struct {
 	Currency string `json:"currency,omitempty"` // 与 item_id 二选一
 	ItemID   uint64 `json:"item_id,omitempty"`
 	Name     string `json:"name"`
 	ImageURL string `json:"image_url"`
 	Amount   int64  `json:"amount"` // 货币金额或物品数量
+}
+
+// EntryLines 把入场费和额外代价转成准入检查和地图展示共用的明细。
+func EntryLines(entry reward.Bundle) []CostLine {
+	lines := make([]CostLine, 0, len(entry.Currencies)+len(entry.Items))
+	for _, line := range entry.Currencies {
+		lines = append(lines, CostLine{Currency: line.Currency, Amount: line.Amount})
+	}
+	for _, line := range entry.Items {
+		lines = append(lines, CostLine{ItemID: line.ItemID, Amount: line.Quantity})
+	}
+	return lines
 }
 
 // ValueRange 玩家看到的货仓价值区间
@@ -200,7 +213,6 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 	if err != nil {
 		return nil, err
 	}
-	entry := v.Entry()
 	view := &VenueView{
 		Code:          v.Code,
 		Name:          v.Name,
@@ -209,7 +221,7 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 		PveEnabled:    v.PveEnabled,
 		RankedEnabled: v.RankedEnabled,
 		BidCurrency:   v.BidCurrency,
-		EntryCost:     make([]CostLine, 0, len(entry.Currencies)+len(entry.Items)),
+		EntryCost:     EntryLines(v.Entry()),
 		Requirements:  progress,
 		Eligible:      eligible,
 		Auction:       v.Auction,
@@ -223,16 +235,17 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 		},
 		Lots: newLotsView(v),
 	}
-	for _, line := range entry.Currencies {
-		name := names.currencies[line.Currency]
-		if name == "" {
-			name = line.Currency
+	for i := range view.EntryCost {
+		line := &view.EntryCost[i]
+		if line.Currency != "" {
+			line.Name = names.currencies[line.Currency]
+			if line.Name == "" {
+				line.Name = line.Currency
+			}
+			continue
 		}
-		view.EntryCost = append(view.EntryCost, CostLine{Currency: line.Currency, Name: name, Amount: line.Amount})
-	}
-	for _, line := range entry.Items {
 		target := names.items[line.ItemID]
-		view.EntryCost = append(view.EntryCost, CostLine{ItemID: line.ItemID, Name: target.Name, ImageURL: target.ImageURL, Amount: line.Quantity})
+		line.Name, line.ImageURL = target.Name, target.ImageURL
 	}
 	return view, nil
 }

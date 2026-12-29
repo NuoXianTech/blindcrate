@@ -239,8 +239,6 @@ func toolError(err error) *mcp.CallToolResult {
 
 	case "已有等待中的请求":
 		f.Code = "WAIT_IN_PROGRESS"
-	case auction.EntryCostShort:
-		f.Code = "INSUFFICIENT_FUNDS"
 	}
 	var rejected *match.RejectedError
 	if errors.As(err, &rejected) && rejected.Code != "" && fault.KindOf(err) == fault.KindForbidden {
