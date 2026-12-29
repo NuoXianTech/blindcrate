@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/cache"
+
 	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
@@ -44,7 +46,7 @@ import (
 
 func init() {
 	resource.Register(&resource.Default, SourceMetric, resource.Source[resource.Code]{List: metricOptions, First: true})
-	resource.Register(&resource.Default, SourceScope, resource.Source[resource.Code]{List: scopeOptions, Free: true, Default: ScopeAll})
+	resource.Register(&resource.Default, SourceScope, resource.Source[resource.Code]{Namespace: cache.NamespaceVenues, List: scopeOptions, Free: true, Default: ScopeAll})
 	resource.Register(&resource.Default, SourcePeriod, resource.Source[resource.Code]{List: periodOptions, Default: PeriodTotal})
 }
 

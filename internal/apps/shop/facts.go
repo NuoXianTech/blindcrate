@@ -29,6 +29,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"gorm.io/gorm"
 )
 
@@ -56,7 +57,7 @@ func (p purchaseParams) Validate(tx *gorm.DB) (string, error) {
 }
 
 func init() {
-	resource.Register(&resource.Default, "shop_item", resource.Source[resource.Code]{List: func(tx *gorm.DB) ([]resource.Choice, error) {
+	resource.Register(&resource.Default, "shop_item", resource.Source[resource.Code]{Namespace: cache.NamespaceShopItems, List: func(tx *gorm.DB) ([]resource.Choice, error) {
 		var rows []Item
 		if err := tx.Select("code", "name").Order("name, id").Find(&rows).Error; err != nil {
 			return nil, err

@@ -60,7 +60,7 @@ func init() {
 		}
 		return Period(current.Code), nil
 	})
-	resource.Register(&resource.Default, SourceSeason, resource.Source[resource.Code]{List: seasonOptions, Default: AnySeason})
+	resource.Register(&resource.Default, SourceSeason, resource.Source[resource.Code]{Namespace: cache.NamespaceSeasons, List: seasonOptions, Default: AnySeason})
 }
 
 // checkSeasonRewardCurrency 检查任意赛季奖励档位中是否引用了指定货币

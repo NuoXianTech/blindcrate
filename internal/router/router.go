@@ -28,6 +28,8 @@ import (
 	"context"
 	"log"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/options/optionsapi"
+
 	"github.com/NuoXianTech/blindcrate/docs"
 	"github.com/NuoXianTech/blindcrate/internal/agentmcp"
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
@@ -198,6 +200,7 @@ func publicRoutes(r *gin.RouterGroup) {
 
 // userRoutes 需要登录的接口, 登录校验已在外层加上
 func userRoutes(r *gin.RouterGroup) {
+	r.POST("/options/:source/query", optionsapi.Player)
 	r.GET("/settings/captcha/:scene", captcha.GetStatus)
 	r.GET("/player-settings", playersettings.GetSettings)
 	r.GET("/agent-tokens", agentapi.List)
@@ -340,6 +343,7 @@ func userRoutes(r *gin.RouterGroup) {
 
 // adminRoutes 管理后台的接口, 登录和管理员校验已在外层加上
 func adminRoutes(r *gin.RouterGroup) {
+	r.POST("/options/:source/query", optionsapi.Admin)
 	// User
 	userAdminRouter := r.Group("/users")
 	{

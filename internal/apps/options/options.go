@@ -55,11 +55,18 @@ func (id *ID) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+func (Code) validText(v Code) bool { return v.valid() }
+func (ID) validText(v Code) bool {
+	n, err := strconv.ParseUint(string(v), 10, 64)
+	return err == nil && n > 0 && ID(n).text() == string(v)
+}
+
 type Code string
 
 type Key interface {
 	Code | ID
 	valid() bool
+	validText(Code) bool
 	text() string
 }
 

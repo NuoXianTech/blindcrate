@@ -19,3 +19,7 @@ export interface ResourcePage<K extends string = string> {
 export type ResourceScope<K extends string = string> =
   | {mode: 'all' | 'none'; values?: never}
   | {mode: 'include' | 'exclude'; values: [K, ...K[]]};
+
+export type ResourceQuery<K extends string = string> =
+  | {search?: string; cursor?: string; limit?: number; values?: never}
+  | {values: readonly [K, ...K[]]; search?: never; cursor?: never; limit?: never};

@@ -3510,6 +3510,45 @@ definitions:
       value:
         type: string
     type: object
+  options.Option-options_Code:
+    properties:
+      disabled:
+        type: boolean
+      hint:
+        type: string
+      image:
+        type: string
+      label:
+        type: string
+      quality:
+        type: integer
+      value:
+        type: string
+    type: object
+  options.Page-options_Code:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/options.Option-options_Code'
+        type: array
+      next_cursor:
+        type: string
+    type: object
+  options.Query:
+    properties:
+      cursor:
+        type: string
+      limit:
+        maximum: 100
+        minimum: 1
+        type: integer
+      search:
+        type: string
+      values:
+        items:
+          type: string
+        type: array
+    type: object
   pack.ExportPackRequest:
     properties:
       author:
@@ -8290,6 +8329,57 @@ paths:
       summary: 获取任务可以选择的周期和指标
       tags:
       - admin
+  /api/v1/admin/options/{source}/query:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 资源来源
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 分页检索或按值查询
+        in: body
+        name: query
+        required: true
+        schema:
+          $ref: '#/definitions/options.Query'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/options.Page-options_Code'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 搜索或批量回显资源选项
+      tags:
+      - admin
   /api/v1/admin/packs/export:
     post:
       consumes:
@@ -12826,6 +12916,55 @@ paths:
       summary: 一键领取全部可领任务奖励
       tags:
       - mission
+  /api/v1/options/{source}/query:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 资源来源
+        enum:
+        - venue
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 分页检索或按值查询
+        in: body
+        name: query
+        required: true
+        schema:
+          $ref: '#/definitions/options.Query'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/options.Page-options_Code'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 搜索或批量回显智能体允许的地图
+      tags:
+      - agent
   /api/v1/player-settings:
     get:
       produces:

@@ -79,7 +79,7 @@ func init() {
 	audit.RegisterAction(ActionLootPoolUpdate, "修改掉落池")
 	audit.RegisterAction(ActionLootPoolDelete, "删除掉落池")
 	audit.RegisterAction(ActionLootPoolEntriesUpdate, "修改掉落池条目")
-	resource.Register(&resource.Default, SourcePool, resource.Source[resource.Code]{List: poolOptions})
+	resource.Register(&resource.Default, SourcePool, resource.Source[resource.Code]{Namespace: cache.NamespaceLootPools, List: poolOptions})
 	wallet.RegisterCurrencyColumn("loot_pool_entries", "currency")
 }
 

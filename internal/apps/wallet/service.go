@@ -49,7 +49,7 @@ func init() {
 	audit.RegisterAction(ActionWalletAdjust, "调整余额")
 	audit.RegisterAction(ActionCurrencyCreate, "新建货币")
 	audit.RegisterAction(ActionCurrencyUpdate, "修改货币")
-	resource.Register(&resource.Default, SourceCurrency, resource.Source[resource.Code]{List: currencyOptions, First: true})
+	resource.Register(&resource.Default, SourceCurrency, resource.Source[resource.Code]{Namespace: cache.NamespaceCurrencies, List: currencyOptions, First: true})
 	ledger.RegisterBizType(ledger.KindWallet, BizAdminAdjust, "管理员调整")
 }
 

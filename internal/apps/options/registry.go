@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/NuoXianTech/blindcrate/internal/cache"
+
 	"gorm.io/gorm"
 )
 
@@ -37,10 +39,11 @@ import (
 type Choice = Option[Code]
 
 type Source[K Key] struct {
-	List    func(*gorm.DB) ([]Option[K], error)
-	Default K
-	First   bool
-	Free    bool
+	Namespace string // 非空时，查询快照随业务配置一起失效。
+	List      func(*gorm.DB) ([]Option[K], error)
+	Default   K
+	First     bool
+	Free      bool
 }
 
 type Catalog struct {
@@ -50,16 +53,23 @@ type Catalog struct {
 }
 
 type Registry struct {
-	sources map[string]func(*gorm.DB) (Catalog, error)
+	sources map[string]entry
 }
 
 // Default 只在模块初始化时登记，运行期间只读。
 var Default Registry
 
+type entry struct {
+	load     func(*gorm.DB) (Catalog, error)
+	snapshot *cache.Store[*index]
+	valid    func(Code) bool
+}
+
 var namePattern = regexp.MustCompile("^[a-z][a-z0-9_]*$")
 
 func Register[K Key](r *Registry, name string, source Source[K]) {
-	if !namePattern.MatchString(name) || source.List == nil || r.sources[name] != nil {
+	_, exists := r.sources[name]
+	if !namePattern.MatchString(name) || source.List == nil || exists {
 		panic(fmt.Sprintf("options: invalid or duplicate source %q", name))
 	}
 	var zero K
@@ -67,9 +77,9 @@ func Register[K Key](r *Registry, name string, source Source[K]) {
 		panic(fmt.Sprintf("options: invalid default for %s", name))
 	}
 	if r.sources == nil {
-		r.sources = make(map[string]func(*gorm.DB) (Catalog, error))
+		r.sources = make(map[string]entry)
 	}
-	r.sources[name] = func(tx *gorm.DB) (Catalog, error) {
+	load := func(tx *gorm.DB) (Catalog, error) {
 		rows, err := source.List(tx)
 		if err != nil {
 			return Catalog{}, fmt.Errorf("options: load %s: %w", name, err)
@@ -92,15 +102,20 @@ func Register[K Key](r *Registry, name string, source Source[K]) {
 		}
 		return out, nil
 	}
+	e := entry{load: load, valid: zero.validText}
+	if source.Namespace != "" {
+		e.snapshot = cache.New[*index](source.Namespace, cache.DefaultConfigTTL)
+	}
+	r.sources[name] = e
 }
 
 func (c Code) text() string { return string(c) }
 func (id ID) text() string  { return strconv.FormatUint(uint64(id), 10) }
 
 func (r *Registry) Load(tx *gorm.DB, name string) (Catalog, error) {
-	load, ok := r.sources[name]
+	e, ok := r.sources[name]
 	if !ok {
 		return Catalog{}, fmt.Errorf("options: unknown source %q", name)
 	}
-	return load(tx)
+	return e.load(tx)
 }

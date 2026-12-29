@@ -27,13 +27,14 @@ package codex
 import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"gorm.io/gorm"
 )
 
 // 本文件是按图鉴进度检查的条件: 收集过某件物品、集齐某个收集组、收集了多少种藏品; 收集的算法与图鉴一致, 见包注释
 
 func init() {
-	resource.Register(&resource.Default, SourceSet, resource.Source[resource.Code]{List: setOptions})
+	resource.Register(&resource.Default, SourceSet, resource.Source[resource.Code]{Namespace: cache.NamespaceCodexSets, List: setOptions})
 }
 
 // setOptions 可以选的收集组, 按排序值和 ID; 停用的不能新选

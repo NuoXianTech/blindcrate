@@ -29,6 +29,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"gorm.io/gorm"
 )
 
@@ -72,7 +73,7 @@ func goals(req engine.Request, codes []string) (map[string]bool, error) {
 }
 
 func init() {
-	resource.Register(&resource.Default, "mission", resource.Source[resource.Code]{List: func(tx *gorm.DB) ([]resource.Choice, error) {
+	resource.Register(&resource.Default, "mission", resource.Source[resource.Code]{Namespace: cache.NamespaceMissions, List: func(tx *gorm.DB) ([]resource.Choice, error) {
 		var rows []Mission
 		if err := tx.Select("code", "name", "is_enabled").Order("sort_order, id").Find(&rows).Error; err != nil {
 			return nil, err
