@@ -25,6 +25,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -47,6 +48,14 @@ type step struct {
 	def      *definition
 	params   any
 	match    predicate
+	key      factInstance
+	deps     []Dependency
+}
+
+// 同一事实的阈值和运算符不影响取值，跨计划复用时仍需区分注册表和参数。
+type factInstance struct {
+	def    *definition
+	params string
 }
 
 func (p *Plan) Dependencies() []Dependency { return slices.Clone(p.deps) }
@@ -76,7 +85,8 @@ func (r *Registry) Compile(expr Expression, scene string) (*Plan, error) {
 		if s.def.collect == nil {
 			continue
 		}
-		for _, dep := range s.def.collect(s.params) {
+		s.deps = slices.Clone(s.def.collect(s.params))
+		for _, dep := range s.deps {
 			if dep.Source == "" {
 				return nil, fmt.Errorf("engine: %s returned empty provider name", s.node.Fact)
 			}
@@ -120,6 +130,14 @@ func (r *Registry) compileNode(n *node, path, scene string, p *Plan) (*step, err
 		return nil, err
 	}
 	s.def, s.params, s.match = d, decoded, test
+	s.key.def = d
+	if len(n.Params) > 0 {
+		raw, err := json.Marshal(n.Params)
+		if err != nil {
+			return nil, err
+		}
+		s.key.params = string(raw)
+	}
 	p.leaves = append(p.leaves, s)
 	return s, nil
 }

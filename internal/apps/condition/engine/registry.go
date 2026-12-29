@@ -66,6 +66,8 @@ type Fact[P any, T Value] struct {
 	Kind        Kind
 	Choices     []string
 	Scenes      []string
+	// HideCurrent 隐藏实际值，适用于不应向玩家披露具体数据的事实。
+	HideCurrent bool
 	Collect     func(P) []Dependency
 	Resolve     func(Reader, P) (T, error)
 	Describe    func(P) string
@@ -84,12 +86,13 @@ type Metadata struct {
 }
 
 type definition struct {
-	meta     Metadata
-	schema   *params.Schema
-	unsigned map[string]bool
-	collect  func(any) []Dependency
-	resolve  func(Reader, any) (any, error)
-	describe func(any) string
+	hideCurrent bool
+	meta        Metadata
+	schema      *params.Schema
+	unsigned    map[string]bool
+	collect     func(any) []Dependency
+	resolve     func(Reader, any) (any, error)
+	describe    func(any) string
 }
 
 // Registry 在启动时注册，开始并发编译后只读。各测试可使用独立的零值实例。
@@ -146,6 +149,7 @@ func Register[P any, T Value](r *Registry, f Fact[P, T]) {
 		unsigned[field.Key] = sf.Type.Kind() == reflect.Uint64
 	}
 	d := &definition{
+		hideCurrent: f.HideCurrent,
 		meta: Metadata{Key: f.Key, Label: f.Label, Category: f.Category, Description: f.Description, Kind: f.Kind,
 			Operators: slices.Clone(operators[f.Kind]), Choices: slices.Clone(f.Choices), Scenes: slices.Clone(f.Scenes), Fields: fields},
 		schema: schema, unsigned: unsigned,
