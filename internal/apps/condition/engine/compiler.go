@@ -142,6 +142,11 @@ func (r *Registry) compileNode(n *node, path, scene string, p *Plan) (*step, err
 	return s, nil
 }
 
+// ParamChecker 校验参数之间的约束，不读数据库。引用检查另由 params.Validator 完成。
+type ParamChecker interface {
+	CheckParams() string
+}
+
 // 严格匹配字段名，避免 encoding/json 忽略大小写或将 null 解码成零值。
 func (d *definition) decode(raw map[string]any, path string) (any, error) {
 	values := make(map[string]any, len(raw))
@@ -171,6 +176,11 @@ func (d *definition) decode(raw map[string]any, path string) (any, error) {
 	}
 	if err := params.ValidateStruct(decoded); err != nil {
 		return nil, problem("invalid_params", path, err.Error())
+	}
+	if check, ok := decoded.(ParamChecker); ok {
+		if reason := check.CheckParams(); reason != "" {
+			return nil, problem("invalid_params", path, reason)
+		}
 	}
 	return decoded, nil
 }
