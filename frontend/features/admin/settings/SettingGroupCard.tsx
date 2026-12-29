@@ -69,7 +69,7 @@ export function SettingGroupCard({group, onSaved}: { group: SettingGroup; onSave
           return n as number;
         });
       } else {
-        body.value[f.key] = v as string | boolean;
+        body.value[f.key] = v;
       }
     }
     const updated = await SettingsAdminService.updateSetting(group.key, body);

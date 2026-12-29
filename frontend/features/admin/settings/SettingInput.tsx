@@ -1,9 +1,9 @@
 import {Eraser, Globe, Plus, Trash2, TriangleAlert} from 'lucide-react';
+import {ResourceSelect} from '@/components/form/ResourceSelect';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Switch} from '@/components/ui/switch';
 import {Textarea} from '@/components/ui/textarea';
 import type {SettingField} from '@/lib/services/settings';
@@ -117,24 +117,24 @@ export function SettingInput({
     );
   }
 
-  if (f.input === 'select') {
-    const known = f.options?.some((o) => o.value === value);
+  if (f.input === 'select' || f.input === 'multiselect') {
+    const source = f.source ? {audience: 'admin' as const, source: f.source} : {options: f.options ?? []};
+    const props = {id, disabled, placeholder: `选择${f.label}`, onChange};
     return (
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         {label}
-        <Select value={value as string} onValueChange={onChange} disabled={disabled}>
-          <SelectTrigger id={id} className="w-full">
-            <SelectValue placeholder="请选择" />
-          </SelectTrigger>
-          <SelectContent>
-            {!known && value !== '' && <SelectItem value={value as string}>不可选的值 {value as string}</SelectItem>}
-            {f.options?.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {f.input === 'multiselect' ? (
+          <ResourceSelect {...source} {...props} multiple value={Array.isArray(value) ? value : []} />
+        ) : (
+          <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1">
+              <ResourceSelect {...source} {...props} value={typeof value === 'string' ? value : ''} />
+            </div>
+            {f.source && !f.required && value !== '' && (
+              <Button type="button" variant="ghost" size="xs" disabled={disabled} onClick={() => onChange('')}>清除</Button>
+            )}
+          </div>
+        )}
         {help}
       </div>
     );

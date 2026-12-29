@@ -130,12 +130,8 @@ func QueryGroups(ctx context.Context, category string) ([]GroupView, error) {
 		if category != "" && g.category != category {
 			continue
 		}
-		fields, err := g.formFields(db.DB(ctx))
-		if err != nil {
-			return nil, err
-		}
 		value, broken := g.decode(ctx, rows[g.key])
-		views = append(views, g.view(fields, rows[g.key], value, broken))
+		views = append(views, g.view(rows[g.key], value, broken))
 	}
 	return views, nil
 }
@@ -150,12 +146,8 @@ func QueryGroup(ctx context.Context, key string) (*GroupView, error) {
 	if err := db.DB(ctx).Where("key = ?", key).Limit(1).Find(&row).Error; err != nil {
 		return nil, err
 	}
-	fields, err := g.formFields(db.DB(ctx))
-	if err != nil {
-		return nil, err
-	}
 	value, broken := g.decode(ctx, &row)
-	view := g.view(fields, &row, value, broken)
+	view := g.view(&row, value, broken)
 	return &view, nil
 }
 
@@ -263,13 +255,9 @@ func (g *group) saveTx(ctx context.Context, tx *gorm.DB, operatorID uint64,
 	if err != nil {
 		return nil, nil, err, nil
 	}
-	fields, err := g.formFields(tx)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	changes = g.diff(cur, broken, next)
 	if len(changes) == 0 {
-		unchanged := g.view(fields, &row, cur, broken)
+		unchanged := g.view(&row, cur, broken)
 		return &unchanged, changes, nil, nil
 	}
 	stored, err := g.encode(next)
@@ -297,7 +285,7 @@ func (g *group) saveTx(ctx context.Context, tx *gorm.DB, operatorID uint64,
 			return nil, nil, nil, err
 		}
 	}
-	saved := g.view(fields, &row, next, nil)
+	saved := g.view(&row, next, nil)
 	return &saved, changes, nil, nil
 }
 

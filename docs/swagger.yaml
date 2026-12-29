@@ -4334,15 +4334,15 @@ definitions:
       public:
         description: 可以公开给前端
         type: boolean
-      ref:
-        description: 引用其他模块的数据, 如 currency; 可选值在读取时由 resource.Register 登记的来源生成
-        type: string
       required:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'
         type: boolean
       secret:
         description: 密钥, 加密保存, 后台不回显
         type: boolean
+      source:
+        description: 动态选项来源，管理端按需查询
+        type: string
       type:
         description: string / bool / int / int_list / string_list, 或 RegisterKind
           登记的类型

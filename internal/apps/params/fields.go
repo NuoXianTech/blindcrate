@@ -30,10 +30,10 @@
 //   - label、help: 表单中的名称和说明, 校验失败的提示也使用 label
 //   - binding: 校验规则, 写法与 gin 的请求参数校验一致, 见 ValidateStruct
 //   - options: 可选值("值:名称,值:名称"); 字符串显示为下拉框, 字符串或整数的列表显示为多选
-//   - input: 输入方式, 字符串的 textarea、datetime(RFC 3339 的时间), 或一种可选值来源的名称(如 currency、item), 见 RegisterSource
+//   - input: 输入方式, 字符串的 textarea、datetime(RFC 3339 的时间), 或一种可选值来源的名称(如 currency、item), 见 options.Register
 //   - unit: 整数的单位, 可用的单位见 Vocabulary
 //
-// 其他 tag 由使用方定义, 需要在 Vocabulary.Tags 中声明(如设置组的 ref、secret、public)。
+// 其他 tag 由使用方定义, 需要在 Vocabulary.Tags 中声明(如设置组的 source、secret、public)。
 //
 // 可选值来源由拥有数据的模块登记(货币、物品、品质、掉落池、统计范围等), 表单描述返回给后台前用 Resolve 填入当前的可选值,
 // 后台只需要通用的下拉框: 新增一种来源不用改前端。结构化的参数(如一组奖励、一组条件)由定义它的模块用 RegisterKind 登记。
@@ -79,7 +79,7 @@ type Vocabulary struct {
 var Plain = Vocabulary{Units: []string{UnitBasisPoints}}
 
 // reservedTags 只有部分使用方支持的 tag, 没有在 Vocabulary.Tags 中声明时不能使用, 避免写了却不生效
-var reservedTags = []string{"ref", "secret", "public"}
+var reservedTags = []string{"source", "secret", "public"}
 
 // Describe 根据参数结构体 typ 的 tag 生成表单描述, 每个字段一项, 顺序与结构体相同
 //
@@ -126,7 +126,7 @@ func Describe(typ reflect.Type, name string, v Vocabulary) []Field {
 			}
 		case kind == reflect.Slice && isInt(sf.Type.Elem().Kind()) && len(f.Options) > 0:
 			f.Type, f.Input = "int_list", "multiselect"
-		case kind == reflect.Slice && sf.Type.Elem().Kind() == reflect.String && len(f.Options) > 0:
+		case kind == reflect.Slice && sf.Type.Elem().Kind() == reflect.String && (len(f.Options) > 0 || sf.Tag.Get("source") != ""):
 			f.Type, f.Input = "string_list", "multiselect"
 		case kind == reflect.Slice && isInt(sf.Type.Elem().Kind()) && v.IntLists:
 			f.Type, f.Input = "int_list", "list"

@@ -67,9 +67,9 @@ func TestDescribe(t *testing.T) {
 		Days   []int32 `json:"days" label:"天数" unit:"second"`
 		Wait   int     `json:"wait" label:"等待" unit:"millisecond"`
 		Token  string  `json:"token" label:"密钥" secret:"true"`
-		Target string  `json:"target" label:"货币" ref:"currency" public:"true"`
+		Target string  `json:"target" label:"货币" source:"currency" public:"true"`
 	}
-	vocabulary := Vocabulary{Units: []string{UnitSecond, UnitMillisecond}, IntLists: true, Tags: []string{"ref", "secret", "public"}}
+	vocabulary := Vocabulary{Units: []string{UnitSecond, UnitMillisecond}, IntLists: true, Tags: []string{"source", "secret", "public"}}
 	want = []Field{
 		{Key: "days", Label: "天数", Type: "int_list", Input: "list", Unit: UnitSecond},
 		{Key: "wait", Label: "等待", Type: "int", Input: "number", Unit: UnitMillisecond},
@@ -103,8 +103,8 @@ func TestDescribePanics(t *testing.T) {
 	type list struct {
 		Days []int32 `json:"days"`
 	}
-	type ref struct {
-		Currency string `json:"currency" ref:"currency"`
+	type source struct {
+		Currency string `json:"currency" source:"currency"`
 	}
 	type secret struct {
 		Token string `json:"token" secret:"true"`
@@ -118,7 +118,7 @@ func TestDescribePanics(t *testing.T) {
 		"unknown unit":  func() { describe[unknownUnit](Plain) },
 		"other unit":    func() { describe[otherUnit](Plain) },
 		"int list":      func() { describe[list](Plain) },
-		"ref tag":       func() { describe[ref](Plain) },
+		"source tag":    func() { describe[source](Plain) },
 		"secret tag":    func() { describe[secret](Plain) },
 		"string slices": func() { describe[struct{ Names []string }](Vocabulary{IntLists: true}) },
 	}
@@ -218,6 +218,12 @@ type pair struct {
 }
 
 func TestResolve(t *testing.T) {
+	old := resource.Default
+	resource.Default = resource.Registry{}
+	t.Cleanup(func() {
+		resource.Default = old
+		delete(kinds, reflect.TypeFor[pair]())
+	})
 	RegisterKind[pair]("pair")
 	resource.Register(&resource.Default, "test_color", resource.Source[resource.Code]{First: true, List: func(_ *gorm.DB) ([]resource.Choice, error) {
 		return []resource.Choice{{Value: "red", Label: "红"}, {Value: "blue", Label: "蓝"}}, nil

@@ -1,6 +1,6 @@
 import type {SettingField, SettingGroup} from '@/lib/services/settings';
 
-/** 表单里的值: 开关为布尔, 整数列表为每一项的输入, 其余都按字符串编辑 */
+/** 表单里的值: 开关为布尔, 列表为字符串数组, 其余都按字符串编辑 */
 export type FormValue = string | boolean | string[];
 export type FormValues = Record<string, FormValue>;
 
@@ -33,6 +33,8 @@ export function toFormValues(group: SettingGroup): FormValues {
       values[f.key] = !!v;
     } else if (f.type === 'int') {
       values[f.key] = formatInt(f, Number(v ?? 0));
+    } else if (f.type === 'string_list') {
+      values[f.key] = Array.isArray(v) ? v.map(String) : [];
     } else if (f.type === 'int_list') {
       values[f.key] = ((v as number[] | undefined) ?? []).map((n) => formatInt(f, n));
     } else {
@@ -52,8 +54,10 @@ export function diff(group: SettingGroup, values: FormValues): FormValues {
     if (typeof v === 'boolean') {
       if (v !== old) changes[f.key] = v;
     } else if (Array.isArray(v)) {
-      const items = v.map((s) => s.trim());
-      if (items.join('\n') !== (old as string[]).join('\n')) changes[f.key] = items;
+      const items = f.type === 'string_list' ? v : v.map((s) => s.trim());
+      if (!Array.isArray(old) || items.length !== old.length || items.some((item, i) => item !== old[i])) {
+        changes[f.key] = items;
+      }
     } else if (f.secret) {
       if (v !== '') changes[f.key] = v;
     } else if (v.trim() !== old) {
