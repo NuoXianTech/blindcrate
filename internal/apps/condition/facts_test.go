@@ -98,12 +98,12 @@ func TestStatDimensions(t *testing.T) {
 
 func TestBusinessSimulation(t *testing.T) {
 	now := time.Date(2026, 11, 24, 1, 0, 0, 0, schedule.Location)
-	data := map[engine.Dependency]any{
-		{Source: "season.current"}:                                    "s1",
-		{Source: "ranked.rating"}:                                     int64(1300),
-		{Source: "ranked.banned"}:                                     false,
-		{Source: "match.active"}:                                      false,
-		condition.StatDependency("afk", "venue:dock:ranked", "total"): int64(2),
+	data := engine.Snapshot{
+		{Source: "season.current"}:                                    engine.Sample("s1"),
+		{Source: "ranked.rating"}:                                     engine.Sample(int64(1300)),
+		{Source: "ranked.banned"}:                                     engine.Sample(false),
+		{Source: "match.active"}:                                      engine.Sample(false),
+		condition.StatDependency("afk", "venue:dock:ranked", "total"): engine.Sample(int64(2)),
 	}
 	s := engine.NewSimulation(now, data)
 	for _, raw := range []string{

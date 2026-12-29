@@ -74,13 +74,13 @@ func index(path string, i int) string { return path + "/" + strconv.Itoa(i) }
 type Expression struct{ node *node }
 
 type node struct {
-	Op       string         `json:"op,omitempty"`
-	Count    *int           `json:"count,omitempty"`
-	Children []*node        `json:"children,omitzero"`
-	Fact     string         `json:"fact,omitempty"`
-	Params   map[string]any `json:"params,omitempty"`
-	Operator Operator       `json:"operator,omitempty"`
-	Value    any            `json:"value,omitempty"`
+	Op       string                     `json:"op,omitempty"`
+	Count    *int                       `json:"count,omitempty"`
+	Children []*node                    `json:"children,omitzero"`
+	Fact     string                     `json:"fact,omitempty"`
+	Params   map[string]json.RawMessage `json:"params,omitempty"`
+	Operator Operator                   `json:"operator,omitempty"`
+	Value    json.RawMessage            `json:"value,omitempty"`
 }
 
 // Open 显式创建无条件限制的表达式。
@@ -111,12 +111,11 @@ func Parse(data []byte) (Expression, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	raw, err := readValue(dec, "", 0)
-	if err != nil {
+	if err := checkJSON(dec, "", 0); err != nil {
 		return Expression{}, err
 	}
 	budget := MaxNodes
-	root, err := parseNode(raw, "", 1, &budget)
+	root, err := parseNode(data, "", 1, &budget)
 	if err != nil {
 		return Expression{}, err
 	}
@@ -134,55 +133,59 @@ func Parse(data []byte) (Expression, error) {
 	return expr, nil
 }
 
-// Token 保留原始数字及重复字段信息。额外限制非节点参数的嵌套，避免深层递归。
-func readValue(dec *json.Decoder, path string, depth int) (any, error) {
+// 结构解码前检查所有对象的重复键和容器上限，包括尚未按事实类型解析的参数。
+func checkJSON(dec *json.Decoder, path string, depth int) error {
 	if depth > MaxDepth*2+4 {
-		return nil, problem("limit_exceeded", path, "JSON 嵌套过深")
+		return problem("limit_exceeded", path, "JSON 嵌套过深")
 	}
 	tok, err := dec.Token()
 	if err != nil {
-		return nil, problem("invalid_expression", path, "无法读取 JSON")
+		return err
 	}
 	switch tok {
 	case json.Delim('{'):
-		obj := map[string]any{}
+		seen := make(map[string]bool)
 		for dec.More() {
-			keyToken, err := dec.Token()
+			token, err := dec.Token()
 			if err != nil {
-				return nil, err
+				return err
 			}
-			key := keyToken.(string)
+			key, ok := token.(string)
+			if !ok {
+				return problem("invalid_expression", path, "字段名无效")
+			}
 			at := pointer(path, key)
-			if _, found := obj[key]; found {
-				return nil, problem("duplicate_key", at, "字段重复")
+			if seen[key] {
+				return problem("duplicate_key", at, "字段重复")
 			}
-			obj[key], err = readValue(dec, at, depth+1)
-			if err != nil {
-				return nil, err
+			seen[key] = true
+			if err := checkJSON(dec, at, depth+1); err != nil {
+				return err
 			}
 		}
-		_, err = dec.Token()
-		return obj, err
 	case json.Delim('['):
-		list := []any{}
-		for dec.More() {
-			if len(list) >= max(MaxChildren, MaxValues) {
-				return nil, problem("limit_exceeded", path, "列表过长")
+		for i := 0; dec.More(); i++ {
+			if i >= max(MaxChildren, MaxValues) {
+				return problem("limit_exceeded", path, "列表过长")
 			}
-			v, err := readValue(dec, index(path, len(list)), depth+1)
-			if err != nil {
-				return nil, err
+			if err := checkJSON(dec, index(path, i), depth+1); err != nil {
+				return err
 			}
-			list = append(list, v)
 		}
-		_, err = dec.Token()
-		return list, err
 	default:
-		return tok, nil
+		return nil
 	}
+	_, err = dec.Token()
+	return err
 }
 
-func only(obj map[string]any, path string, keys ...string) error {
+func stringValue(raw json.RawMessage) (string, bool) {
+	var v string
+	ok := len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &v) == nil
+	return v, ok
+}
+
+func only(obj map[string]json.RawMessage, path string, keys ...string) error {
 	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		if !slices.Contains(keys, k) {
 			return problem("unknown_field", pointer(path, k), "不支持该字段")
@@ -191,32 +194,32 @@ func only(obj map[string]any, path string, keys ...string) error {
 	return nil
 }
 
-func parseNode(raw any, path string, depth int, budget *int) (*node, error) {
+func parseNode(raw json.RawMessage, path string, depth int, budget *int) (*node, error) {
 	if depth > MaxDepth || *budget <= 0 {
 		return nil, problem("limit_exceeded", path, "条件嵌套过深或节点数量超限")
 	}
 	*budget--
-	obj, ok := raw.(map[string]any)
-	if !ok {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
 		return nil, problem("invalid_node", path, "条件必须是对象")
 	}
 	if _, group := obj["op"]; !group {
 		if err := only(obj, path, "fact", "params", "operator", "value"); err != nil {
 			return nil, err
 		}
-		fact, _ := obj["fact"].(string)
+		fact, _ := stringValue(obj["fact"])
 		if !validKey(fact) {
 			return nil, problem("unknown_fact", path+"/fact", "事实名称格式错误")
 		}
-		op, _ := obj["operator"].(string)
+		op, _ := stringValue(obj["operator"])
 		if op == "" {
 			return nil, problem("invalid_operator", path+"/operator", "缺少比较运算符")
 		}
-		params, ok := obj["params"].(map[string]any)
-		if _, exists := obj["params"]; exists && !ok {
+		var params map[string]json.RawMessage
+		if raw, exists := obj["params"]; exists && (json.Unmarshal(raw, &params) != nil || params == nil) {
 			return nil, problem("invalid_params", path+"/params", "参数必须是对象")
 		}
-		if obj["value"] == nil {
+		if obj["value"] == nil || string(obj["value"]) == "null" {
 			return nil, problem("invalid_value", path+"/value", "缺少比较目标")
 		}
 		return &node{Fact: fact, Params: params, Operator: Operator(op), Value: obj["value"]}, nil
@@ -224,8 +227,9 @@ func parseNode(raw any, path string, depth int, budget *int) (*node, error) {
 	if err := only(obj, path, "op", "children", "count"); err != nil {
 		return nil, err
 	}
-	op, _ := obj["op"].(string)
-	children, ok := obj["children"].([]any)
+	op, _ := stringValue(obj["op"])
+	var children []json.RawMessage
+	ok := json.Unmarshal(obj["children"], &children) == nil && children != nil
 	n := len(children)
 	if !ok || n > MaxChildren || (n == 0 && (depth != 1 || op != "and")) || (op == "not" && n != 1) {
 		return nil, problem("invalid_group", path+"/children", "条件组的子项数量不正确")
@@ -237,7 +241,7 @@ func parseNode(raw any, path string, depth int, budget *int) (*node, error) {
 			return nil, problem("invalid_group", path+"/count", "该组不能指定数量")
 		}
 	case "at_least", "at_most", "exactly":
-		number, _ := obj["count"].(json.Number)
+		number := obj["count"]
 		count, err := strconv.Atoi(string(number))
 		if err != nil || count < 0 || count > n || (op == "at_least" && count == 0) {
 			return nil, problem("invalid_group", path+"/count", "满足数量超出范围")

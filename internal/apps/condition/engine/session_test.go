@@ -61,10 +61,10 @@ func TestMapUnlock(t *testing.T) {
 	}{
 		{9, 3, true, false}, {10, 2, false, false}, {10, 3, false, true}, {10, 0, true, true},
 	} {
-		data := map[Dependency]any{
-			{"stats", "stats.matches/dock//total"}:   tc.played,
-			{"stats", "stats.wins/dock/ranked/week"}: tc.won,
-			{"flags", "pass"}:                        tc.pass,
+		data := Snapshot{
+			{"stats", "stats.matches/dock//total"}:   Sample(tc.played),
+			{"stats", "stats.wins/dock/ranked/week"}: Sample(tc.won),
+			{"flags", "pass"}:                        Sample(tc.pass),
 		}
 		s := NewSimulation(time.Time{}, data)
 		clear(data)
@@ -73,7 +73,7 @@ func TestMapUnlock(t *testing.T) {
 			t.Fatalf("check %+v: %v %+v", tc, err, d)
 		}
 		result, err := s.Explain(plan)
-		if err != nil || result.Met != tc.want || result.Children[0].Current != tc.played || result.Children[1].Children[0].Current != tc.won {
+		if err != nil || result.Met != tc.want || result.Children[0].Current != IntValue(tc.played) || result.Children[1].Children[0].Current != IntValue(tc.won) {
 			t.Fatalf("explain %+v: %v %+v", tc, err, result)
 		}
 	}
@@ -155,7 +155,7 @@ func TestBatchFailureAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	full, err := s.Explain(p)
-	if err != nil || full.Met || calls != 3 || full.Children[1].Current != false {
+	if err != nil || full.Met || calls != 3 || full.Children[1].Current != BoolValue(false) {
 		t.Fatal(err, full, calls)
 	}
 }
@@ -194,12 +194,12 @@ func TestUndeclaredDependency(t *testing.T) {
 	f := flagFact()
 	f.Collect = nil
 	f.Resolve = func(reader Reader, p flagParams) (bool, error) {
-		_, _ = reader.Lookup(Dependency{"flags", p.Key})
+		_, _ = reader.lookup(Dependency{"flags", p.Key})
 		return true, nil
 	}
 	Register(&r, f)
 	plan := mustPlan(t, &r, flag("a"))
-	sim := NewSimulation(time.Time{}, map[Dependency]any{{"flags", "a"}: true})
+	sim := NewSimulation(time.Time{}, Snapshot{{"flags", "a"}: Sample(true)})
 	if decision, err := sim.Check(plan); err == nil || decision.Met {
 		t.Fatal("undeclared read accepted")
 	}
@@ -240,5 +240,28 @@ func BenchmarkExplainMaps(b *testing.B) {
 		if _, err := providers.NewSession(Request{UserID: 1}).ExplainAll(plans...); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestPlanReusesDescriptionAcrossPlayers(t *testing.T) {
+	var r Registry
+	f := statsFact("stats.wins")
+	descriptions := 0
+	f.Resolve = func(reader Reader, p scope) (int64, error) { return Read[int64](reader, f.Collect(p)[0]) }
+	f.Describe = func(p scope) string {
+		descriptions++
+		return p.Venue + " 胜利次数"
+	}
+	Register(&r, f)
+	plan := mustPlan(t, &r, wins)
+	for _, n := range []int64{2, 3} {
+		session := NewSimulation(time.Time{}, Snapshot{plan.deps[0]: Sample(n)})
+		result, err := session.Explain(plan)
+		if err != nil || result.Text != "dock 胜利次数至少 3" || result.Met != (n >= 3) || result.Current != IntValue(n) {
+			t.Fatal(result, err)
+		}
+	}
+	if descriptions != 1 {
+		t.Fatalf("generated description %d times", descriptions)
 	}
 }

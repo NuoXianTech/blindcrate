@@ -39,7 +39,7 @@ type Batch struct {
 	ID             uint64         `gorm:"primaryKey" json:"id"`
 	Name           string         `gorm:"size:64;not null" json:"name"`                                                                                                     // 兑换成功后展示给玩家, 也是奖励邮件的标题
 	Reward         reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"reward"`                                                                   // 兑换一次得到的奖励, 数量为正数, 不能为空
-	Requirements   condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 使用条件, 需要全部满足
+	Requirements   condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 使用条件表达式
 	MaxUses        int32          `gorm:"not null;check:chk_redeem_batches_max_uses,max_uses >= 0" json:"max_uses"`                                                         // 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
 	UserLimit      int32          `gorm:"not null;check:chk_redeem_batches_user_limit,user_limit >= 0" json:"user_limit"`                                                   // 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
 	CodeCount      int32          `gorm:"not null" json:"code_count"`                                                                                                       // 兑换码的个数, 生成后不变

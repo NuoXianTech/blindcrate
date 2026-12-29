@@ -51,6 +51,9 @@ type SimulationRequest struct {
 // Simulate
 // @Tags admin
 // @Summary 检查条件草稿，传入各叶子的模拟值或指定玩家
+// @Description expression 直接传分组或单个条件。手填当前值用 values，指定玩家用字符串 user_id，两者仅选一项。
+// @Description values 以叶子的 JSON Pointer 为键，根叶子用空字符串，第一项用 /children/0。相同事实和参数的值须一致。
+// @Description 金额按最小单位，胜率按基点，超出 JavaScript 安全整数范围的整数使用十进制字符串。
 // @Param body body SimulationRequest true "检查参数"
 // @Success 200 {object} reply.Response{data=engine.Report}
 // @Failure 400,401,403,404,500 {object} reply.Response

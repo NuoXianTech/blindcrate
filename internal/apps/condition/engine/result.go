@@ -26,8 +26,6 @@ package engine
 
 import (
 	"fmt"
-	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -62,8 +60,8 @@ type GroupResult struct {
 type FactResult struct {
 	Fact     string   `json:"fact"`
 	Operator Operator `json:"operator"`
-	Current  any      `json:"current,omitempty"`
-	Value    any      `json:"value"`
+	Current  Value    `json:"current,omitempty"`
+	Value    Value    `json:"value"`
 }
 
 // Report 只用于管理端调试。耗时包含子节点，读取记录不含用户标识、查询键或原始数据。
@@ -90,30 +88,25 @@ var operatorLabels = map[Operator]string{
 	In: "属于", NotIn: "不属于", Before: "早于", After: "晚于", Contains: "包含", ContainsAny: "包含任意一项", ContainsAll: "包含全部",
 }
 
-func (s *step) description() string {
-	label := s.def.meta.Label
-	if s.def.describe != nil {
-		if custom := s.def.describe(s.params); custom != "" {
-			label = custom
-		}
-	}
-	if b, ok := s.node.Value.(bool); ok {
-		if b == (s.node.Operator == Eq) {
+func (s *step) description(label string) string {
+	if b, ok := s.target.(BoolValue); ok {
+		if bool(b) == (s.node.Operator == Eq) {
 			return label
 		}
 		return "不满足「" + label + "」"
 	}
-	value := fmt.Sprint(s.node.Value)
-	if items, ok := s.node.Value.([]any); ok {
-		parts := make([]string, len(items))
-		for i, v := range items {
-			parts[i] = fmt.Sprint(v)
-		}
-		sep := "、"
-		if s.node.Operator == Between {
-			sep = " 至 "
-		}
-		value = strings.Join(parts, sep)
+	var value string
+	switch v := s.target.(type) {
+	case IntRange:
+		value = fmt.Sprintf("%d 至 %d", v[0], v[1])
+	case TimeValue:
+		value = v.original
+	case TimeRange:
+		value = v[0].original + " 至 " + v[1].original
+	case TextList:
+		value = strings.Join(v, "、")
+	default:
+		value = fmt.Sprint(v)
 	}
 	return label + operatorLabels[s.node.Operator] + " " + value
 }
@@ -121,7 +114,7 @@ func (s *step) description() string {
 // summary 只使用静态描述，短路跳过的分支不会因此触发数据加载。
 func (s *step) summary() string {
 	if s.def != nil {
-		return s.description()
+		return s.text
 	}
 	const maxItems = 3
 	parts := make([]string, 0, maxItems)
@@ -132,7 +125,7 @@ func (s *step) summary() string {
 		}
 		parts = append(parts, child.summary())
 	}
-	msg := groupText(s.node) + "（" + strings.Join(parts, "，") + "）"
+	msg := s.text + "（" + strings.Join(parts, "，") + "）"
 	const maxRunes = 180
 	if runes := []rune(msg); len(runes) > maxRunes {
 		return string(runes[:maxRunes-1]) + "…"
@@ -162,19 +155,4 @@ func groupText(n *node) string {
 	default:
 		panic("engine: invalid group")
 	}
-}
-
-// 不向调用方泄露计划或会话持有的切片，超出安全范围的整数以十进制字符串返回。
-func output(v any) any {
-	switch x := v.(type) {
-	case []any:
-		return slices.Clone(x)
-	case []string:
-		return slices.Clone(x)
-	case int64:
-		if x > safeInteger || x < -safeInteger {
-			return strconv.FormatInt(x, 10)
-		}
-	}
-	return v
 }

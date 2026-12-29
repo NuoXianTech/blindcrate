@@ -28,7 +28,6 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
 	"slices"
 	"time"
 )
@@ -48,7 +47,7 @@ func (p *Plan) Simulate(values map[string]json.RawMessage) (*Report, error) {
 		if !ok {
 			return nil, problem("invalid_current", leaf.path, "模拟值类型或取值错误")
 		}
-		if prior, exists := session.facts[leaf.key]; exists && !reflect.DeepEqual(prior, current) {
+		if prior, exists := session.facts[leaf.key]; exists && !sameValue(prior, current) {
 			return nil, problem("invalid_current", leaf.path, "同一条件及参数的模拟值必须一致")
 		}
 		session.facts[leaf.key] = current
@@ -59,42 +58,40 @@ func (p *Plan) Simulate(values map[string]json.RawMessage) (*Report, error) {
 	return session.Trace(p)
 }
 
-func simulatedValue(meta Metadata, raw json.RawMessage) (any, bool) {
-	if !json.Valid(raw) {
-		return nil, false
+func sameValue(a, b Value) bool {
+	switch v := a.(type) {
+	case TextList:
+		w, ok := b.(TextList)
+		return ok && slices.Equal(v, w)
+	case TimeValue:
+		w, ok := b.(TimeValue)
+		return ok && v.Equal(w.Time)
+	default:
+		return a == b
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if dec.Decode(&v) != nil {
+}
+
+func simulatedValue(meta Metadata, raw json.RawMessage) (Value, bool) {
+	raw = bytes.TrimSpace(raw)
+	if !json.Valid(raw) {
 		return nil, false
 	}
 	switch meta.Kind {
 	case Integer, Money:
-		return integer(v)
+		n, ok := integer(raw)
+		return IntValue(n), ok
 	case Boolean:
-		b, ok := v.(bool)
-		return b, ok
+		return boolean(raw)
 	case Timestamp:
-		return instant(v)
+		v, ok := instant(raw)
+		return TimeValue{Time: v.Time}, ok
 	case String, Enum:
-		s, ok := v.(string)
-		return s, ok && len([]rune(s)) <= 256 && (meta.Kind != Enum || slices.Contains(meta.Choices, s))
+		s, ok := stringValue(raw)
+		return TextValue(s), ok && len([]rune(s)) <= 256 && (meta.Kind != Enum || slices.Contains(meta.Choices, s))
 	case Set:
-		list, ok := v.([]any)
-		if !ok || len(list) > MaxValues {
-			return nil, false
-		}
-		result := make([]string, 0, len(list))
-		for _, item := range list {
-			s, ok := text(item)
-			if !ok || slices.Contains(result, s) {
-				return nil, false
-			}
-			result = append(result, s)
-		}
+		result, ok := texts(raw, true, nil)
 		slices.Sort(result)
-		return result, true
+		return result, ok
 	}
 	return nil, false
 }

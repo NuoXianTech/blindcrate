@@ -46,7 +46,7 @@ type Item struct {
 	Goods         reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"goods"`                                                                    // 一份商品, 数量为正数, 不能为空
 	Price         reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"price"`                                                                    // 一份的价格, 数量为正数, 为空时免费
 	OriginalPrice reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"original_price"`                                                           // 原价, 只用于展示折扣, 为空时不展示
-	Requirements  condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 购买条件, 需要全部满足
+	Requirements  condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 购买条件表达式
 	Limits        Limits         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"limits"`                                                                   // 每人限购的份数
 	Stock         *int64         `gorm:"check:chk_shop_items_stock,stock >= 0" json:"stock"`                                                                               // 全服剩余库存, 为空时不限
 	Sold          int64          `gorm:"not null;default:0" json:"sold"`                                                                                                   // 已售出的份数, 退款时扣回

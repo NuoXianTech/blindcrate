@@ -76,69 +76,77 @@ var operators = map[Kind][]Operator{
 
 const safeInteger = 1<<53 - 1
 
-// 在安全整数范围以外仅接受规范十进制字符串，避免浏览器舍入。
-func integer(raw any) (int64, bool) {
-	s, quoted := raw.(string)
-	if !quoted {
-		num, ok := raw.(json.Number)
-		if !ok {
-			return 0, false
-		}
-		s = string(num)
+// 数字字面量必须规范，且仅在安全整数范围外允许使用字符串。
+func decimal(raw json.RawMessage) (string, bool) {
+	if s, quoted := stringValue(raw); quoted {
+		return s, true
 	}
+	return string(raw), false
+}
+
+func integer(raw json.RawMessage) (int64, bool) {
+	s, quoted := decimal(raw)
 	v, err := strconv.ParseInt(s, 10, 64)
 	return v, err == nil && strconv.FormatInt(v, 10) == s && quoted == (v > safeInteger || v < -safeInteger)
 }
 
-func unsigned(raw any) (uint64, bool) {
-	s, quoted := raw.(string)
-	if !quoted {
-		num, ok := raw.(json.Number)
-		if !ok {
-			return 0, false
-		}
-		s = string(num)
-	}
+func unsigned(raw json.RawMessage) (uint64, bool) {
+	s, quoted := decimal(raw)
 	v, err := strconv.ParseUint(s, 10, 64)
 	return v, err == nil && strconv.FormatUint(v, 10) == s && quoted == (v > safeInteger)
 }
 
-func text(raw any) (string, bool) {
-	s, ok := raw.(string)
-	return s, ok && s != "" && utf8.RuneCountInString(s) <= 256
+func boolean(raw json.RawMessage) (BoolValue, bool) {
+	switch string(raw) {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	}
+	return false, false
 }
 
-func instant(raw any) (time.Time, bool) {
-	s, ok := text(raw)
-	if !ok {
-		return time.Time{}, false
+func validText(s string) bool { return s != "" && utf8.RuneCountInString(s) <= 256 }
+
+func texts(raw json.RawMessage, list bool, choices []string) (TextList, bool) {
+	var items TextList
+	if list {
+		if json.Unmarshal(raw, &items) != nil || items == nil || len(items) > MaxValues {
+			return nil, false
+		}
+	} else {
+		item, ok := stringValue(raw)
+		if !ok {
+			return nil, false
+		}
+		items = TextList{item}
+	}
+	for i, s := range items {
+		if !validText(s) || slices.Contains(items[:i], s) || len(choices) > 0 && !slices.Contains(choices, s) {
+			return nil, false
+		}
+	}
+	return items, true
+}
+
+func instant(raw json.RawMessage) (TimeValue, bool) {
+	s, ok := stringValue(raw)
+	if !ok || !validText(s) {
+		return TimeValue{}, false
 	}
 	t, err := time.Parse(time.RFC3339Nano, s)
-	return t, err == nil
+	return TimeValue{Time: t, original: s}, err == nil
 }
 
-type predicate func(any) bool
+type predicate func(Value) bool
 
-// 编译阶段解析目标，执行时只比较同类型的实际值。
-func ordered[T any](op Operator, raw any, parse func(any) (T, bool), compare func(T, T) int) predicate {
-	var upper T
-	if op == Between {
-		bounds, ok := raw.([]any)
-		if !ok || len(bounds) != 2 {
-			return nil
-		}
-		upper, ok = parse(bounds[1])
+// 实际值由事实定义保证类型，错误类型绝不因 ne 或 not_in 而通过。
+func ordered[T interface{ IntValue | TimeValue }](op Operator, target, upper T, compare func(T, T) int) predicate {
+	return func(current Value) bool {
+		v, ok := current.(T)
 		if !ok {
-			return nil
+			return false
 		}
-		raw = bounds[0]
-	}
-	target, ok := parse(raw)
-	if !ok || op == Between && compare(target, upper) > 0 {
-		return nil
-	}
-	return func(current any) bool {
-		v := current.(T)
 		c := compare(v, target)
 		switch op {
 		case Eq:
@@ -156,43 +164,82 @@ func ordered[T any](op Operator, raw any, parse func(any) (T, bool), compare fun
 		case Between:
 			return c >= 0 && compare(v, upper) <= 0
 		default:
-			panic("engine: unsupported comparison")
+			return false
 		}
 	}
 }
 
-func comparison(kind Kind, op Operator, raw any, choices []string) predicate {
+func comparison(kind Kind, op Operator, raw json.RawMessage, choices []string) (predicate, Value) {
+	if !slices.Contains(operators[kind], op) {
+		return nil, nil
+	}
+	var high json.RawMessage
+	if op == Between {
+		var bounds []json.RawMessage
+		if json.Unmarshal(raw, &bounds) != nil || len(bounds) != 2 {
+			return nil, nil
+		}
+		raw, high = bounds[0], bounds[1]
+	}
 	switch kind {
-	case Money, Integer:
-		return ordered(op, raw, integer, cmp.Compare[int64])
-	case Timestamp:
-		return ordered(op, raw, instant, time.Time.Compare)
-	case Boolean:
-		target, ok := raw.(bool)
+	case Integer, Money:
+		lo, ok := integer(raw)
 		if !ok {
-			return nil
+			return nil, nil
 		}
-		return func(v any) bool { return (v.(bool) == target) == (op == Eq) }
+		var target Value = IntValue(lo)
+		var hi int64
+		if op == Between {
+			hi, ok = integer(high)
+			if !ok || hi < lo {
+				return nil, nil
+			}
+			target = IntRange{IntValue(lo), IntValue(hi)}
+		}
+		return ordered(op, IntValue(lo), IntValue(hi), cmp.Compare[IntValue]), target
+	case Timestamp:
+		lo, ok := instant(raw)
+		if !ok {
+			return nil, nil
+		}
+		var target Value = lo
+		var hi TimeValue
+		if op == Between {
+			hi, ok = instant(high)
+			if !ok || hi.Before(lo.Time) {
+				return nil, nil
+			}
+			target = TimeRange{lo, hi}
+		}
+		return ordered(op, lo, hi, func(a, b TimeValue) int { return a.Compare(b.Time) }), target
+	case Boolean:
+		target, ok := boolean(raw)
+		if !ok {
+			return nil, nil
+		}
+		return func(current Value) bool {
+			v, ok := current.(BoolValue)
+			return ok && (v == target) == (op == Eq)
+		}, target
 	}
-	list := []any{raw}
-	if op == In || op == NotIn || op == ContainsAny || op == ContainsAll {
-		var ok bool
-		list, ok = raw.([]any)
-		if !ok || len(list) == 0 || len(list) > MaxValues {
-			return nil
-		}
+	list := op == In || op == NotIn || op == ContainsAny || op == ContainsAll
+	if kind != Enum {
+		choices = nil
 	}
-	values := make([]string, 0, len(list))
-	for _, v := range list {
-		s, ok := text(v)
-		if !ok || slices.Contains(values, s) || kind == Enum && !slices.Contains(choices, s) {
-			return nil
-		}
-		values = append(values, s)
+	values, ok := texts(raw, list, choices)
+	if !ok || len(values) == 0 {
+		return nil, nil
+	}
+	var target Value = values
+	if !list {
+		target = TextValue(values[0])
 	}
 	if kind == Set {
-		return func(current any) bool {
-			actual := current.([]string)
+		return func(current Value) bool {
+			actual, ok := current.(TextList)
+			if !ok {
+				return false
+			}
 			if op == ContainsAll {
 				for _, s := range values {
 					if !slices.Contains(actual, s) {
@@ -202,10 +249,10 @@ func comparison(kind Kind, op Operator, raw any, choices []string) predicate {
 				return true
 			}
 			return slices.ContainsFunc(values, func(s string) bool { return slices.Contains(actual, s) })
-		}
+		}, target
 	}
-	return func(current any) bool {
-		found := slices.Contains(values, current.(string))
-		return found != (op == Ne || op == NotIn)
-	}
+	return func(current Value) bool {
+		v, ok := current.(TextValue)
+		return ok && slices.Contains(values, string(v)) != (op == Ne || op == NotIn)
+	}, target
 }

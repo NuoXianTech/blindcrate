@@ -119,8 +119,8 @@ func (ev *evaluation) visit(s *step) (result *Result, err error) {
 	}
 	result = &Result{Path: s.path, Met: s.match(actual)}
 	if ev.full {
-		result.Text = s.description()
-		result.FactResult = &FactResult{Fact: s.node.Fact, Operator: s.node.Operator, Value: output(s.node.Value)}
+		result.Text = s.text
+		result.FactResult = &FactResult{Fact: s.node.Fact, Operator: s.node.Operator, Value: output(s.target)}
 		if !s.def.hideCurrent {
 			result.Current = output(actual)
 		}
@@ -188,7 +188,7 @@ func (ev *evaluation) group(s *step) (*Result, error) {
 	result.Met = matched >= low && matched <= high
 	if ev.full {
 		result.Matched = matched
-		result.Text = groupText(n)
+		result.Text = s.text
 	} else if !result.Met {
 		ev.failed = s
 	}

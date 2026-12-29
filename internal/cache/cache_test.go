@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
 )
 
@@ -161,14 +162,20 @@ func TestKeyedStore_SingleKeyAndPubSubInvalidation(t *testing.T) {
 	}
 }
 
-func TestLoaderDB_UsesTxOnBypassOrNilGlobalDB(t *testing.T) {
+func TestLoaderDB_ChoosesConnection(t *testing.T) {
 	tx := &gorm.DB{Statement: &gorm.Statement{Context: Bypass(context.Background())}}
 	if got := LoaderDB(tx, context.Background()); got != tx {
 		t.Fatalf("LoaderDB with Bypass should return caller tx")
 	}
 
 	plainTx := &gorm.DB{Statement: &gorm.Statement{Context: context.Background()}}
-	if got := LoaderDB(plainTx, context.Background()); got != plainTx {
+	ctx := t.Context()
+	got := LoaderDB(plainTx, ctx)
+	if db.Ready() {
+		if got == plainTx || got.Statement.Context != ctx || got.ConnPool != db.DB(ctx).ConnPool {
+			t.Fatal("LoaderDB should use the global connection pool when initialized")
+		}
+	} else if got != plainTx {
 		t.Fatalf("LoaderDB with uninitialized global DB should fallback to caller tx")
 	}
 }

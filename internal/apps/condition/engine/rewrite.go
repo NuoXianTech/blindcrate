@@ -24,7 +24,10 @@
 
 package engine
 
-import "maps"
+import (
+	"encoding/json"
+	"maps"
+)
 
 // Rewrite 仅改写注册字段中声明的字符串引用，保持子项顺序和精确数值。
 // 未知的事实保留原样，保存前由编译器拒绝。
@@ -43,8 +46,8 @@ func (r *Registry) Rewrite(expr Expression, fn func(input, value string) string)
 		} else if d := r.defs[n.Fact]; d != nil {
 			next.Params = maps.Clone(n.Params)
 			for _, field := range d.meta.Fields {
-				if value, ok := n.Params[field.Key].(string); ok {
-					next.Params[field.Key] = fn(field.Input, value)
+				if value, ok := stringValue(n.Params[field.Key]); ok {
+					next.Params[field.Key], _ = json.Marshal(fn(field.Input, value))
 				}
 			}
 		}

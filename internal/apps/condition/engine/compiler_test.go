@@ -141,8 +141,8 @@ func TestTypedParameters(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := plan.root
-	actual, err := s.def.resolve(nil, s.params)
-	if err != nil || !s.match(actual) || s.def.describe(s.params) != "[1 7]" {
+	actual, err := s.resolve(nil)
+	if err != nil || !s.match(actual) || s.text != "不满足「[1 7]」" {
 		t.Fatal(actual, err)
 	}
 	for _, bad := range []string{"[]", "[null]", "[1,1]", "[8]", "false", "[1.2]"} {
@@ -230,13 +230,14 @@ func TestWideIntegers(t *testing.T) {
 		ID uint64 `json:"id" label:"物品" binding:"required"`
 	}
 	var r Registry
-	Register(&r, Fact[item, int64]{Key: "item.count", Kind: Integer, Label: "数量", Category: "背包", Resolve: func(Reader, item) (int64, error) { return 0, nil }})
+	Register(&r, Fact[item, int64]{Key: "item.count", Kind: Integer, Label: "数量", Category: "背包", Resolve: func(_ Reader, p item) (int64, error) { return int64(p.ID), nil }})
 	const raw = `{"fact":"item.count","params":{"id":"18446744073709551615"},"operator":"between","value":["-9223372036854775808","9223372036854775807"]}`
 	p, err := compile(&r, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.root.params.(*item).ID != ^uint64(0) || !p.root.match(int64(-1<<63)) || !p.root.match(int64(1<<63-1)) {
+	id, err := p.root.resolve(nil)
+	if err != nil || id != IntValue(-1) || !p.root.match(IntValue(-1<<63)) || !p.root.match(IntValue(1<<63-1)) {
 		t.Fatal("precision loss")
 	}
 	for _, id := range []string{"-1", "0", "9007199254740992", `"18446744073709551616"`, `"01"`} {
@@ -248,42 +249,47 @@ func TestWideIntegers(t *testing.T) {
 
 func TestOperators(t *testing.T) {
 	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	target := at.Format(time.RFC3339)
-	n := json.Number("3")
+	const target = `"2026-01-02T00:00:00Z"`
 	for _, c := range []struct {
-		kind         Kind
-		op           Operator
-		raw, yes, no any
+		kind    Kind
+		op      Operator
+		raw     string
+		yes, no Value
 	}{
-		{Boolean, Eq, false, false, true}, {Boolean, Ne, true, false, true},
-		{Money, Gte, n, int64(3), int64(2)}, {Integer, Lte, n, int64(3), int64(4)},
-		{Integer, Gt, n, int64(4), int64(3)}, {Integer, Lt, n, int64(2), int64(3)},
-		{Integer, Eq, n, int64(3), int64(4)}, {Integer, Ne, n, int64(4), int64(3)},
-		{Integer, Between, []any{n, json.Number("5")}, int64(5), int64(6)},
-		{Enum, In, []any{"a", "b"}, "a", "c"}, {String, NotIn, []any{"a"}, "c", "a"},
-		{String, Eq, "a", "a", "b"}, {String, Ne, "a", "b", "a"},
-		{Timestamp, After, target, at.Add(time.Second), at}, {Timestamp, Before, target, at.Add(-time.Second), at},
-		{Timestamp, Between, []any{target, "2026-01-02T08:00:00+08:00"}, at, at.Add(time.Second)},
-		{Set, Contains, "a", []string{"a"}, []string{"b"}},
-		{Set, ContainsAny, []any{"a", "b"}, []string{"b"}, []string{}},
-		{Set, ContainsAll, []any{"a", "b"}, []string{"b", "a"}, []string{"b"}},
+		{Boolean, Eq, "false", BoolValue(false), BoolValue(true)}, {Boolean, Ne, "true", BoolValue(false), BoolValue(true)},
+		{Money, Gte, "3", IntValue(3), IntValue(2)}, {Integer, Lte, "3", IntValue(3), IntValue(4)},
+		{Integer, Gt, "3", IntValue(4), IntValue(3)}, {Integer, Lt, "3", IntValue(2), IntValue(3)},
+		{Integer, Eq, "3", IntValue(3), IntValue(4)}, {Integer, Ne, "3", IntValue(4), IntValue(3)},
+		{Integer, Between, "[3,5]", IntValue(5), IntValue(6)},
+		{Enum, In, `["a","b"]`, TextValue("a"), TextValue("c")}, {String, NotIn, `["a"]`, TextValue("c"), TextValue("a")},
+		{String, Eq, `"a"`, TextValue("a"), TextValue("b")}, {String, Ne, `"a"`, TextValue("b"), TextValue("a")},
+		{Timestamp, After, target, TimeValue{Time: at.Add(time.Second)}, TimeValue{Time: at}},
+		{Timestamp, Before, target, TimeValue{Time: at.Add(-time.Second)}, TimeValue{Time: at}},
+		{Timestamp, Between, `["2026-01-02T00:00:00Z","2026-01-02T08:00:00+08:00"]`, TimeValue{Time: at}, TimeValue{Time: at.Add(time.Second)}},
+		{Set, Contains, `"a"`, TextList{"a"}, TextList{"b"}},
+		{Set, ContainsAny, `["a","b"]`, TextList{"b"}, TextList{}},
+		{Set, ContainsAll, `["a","b"]`, TextList{"b", "a"}, TextList{"b"}},
 	} {
 		t.Run(fmt.Sprintf("%s/%s", c.kind, c.op), func(t *testing.T) {
-			pred := comparison(c.kind, c.op, c.raw, []string{"a", "b", "c"})
-			if pred == nil || !pred(c.yes) || pred(c.no) {
+			pred, value := comparison(c.kind, c.op, []byte(c.raw), []string{"a", "b", "c"})
+			if pred == nil || !pred(c.yes) || pred(c.no) || pred(nil) {
 				t.Fatalf("%+v", c)
+			}
+			raw, err := json.Marshal(value)
+			if err != nil || string(raw) != c.raw {
+				t.Fatalf("target: %s, %v", raw, err)
 			}
 		})
 	}
 	for _, c := range []struct {
 		k Kind
 		o Operator
-		v any
+		v string
 	}{
-		{Boolean, Eq, "true"}, {Integer, Between, []any{n}}, {Money, Between, []any{n, json.Number("2")}},
-		{Timestamp, After, "today"}, {Enum, Eq, "z"}, {String, In, []any{}}, {Set, ContainsAny, []any{"a", "a"}},
+		{Boolean, Eq, `"true"`}, {Integer, Between, "[3]"}, {Money, Between, "[3,2]"},
+		{Timestamp, After, `"today"`}, {Enum, Eq, `"z"`}, {String, In, "[]"}, {Set, ContainsAny, `["a","a"]`},
 	} {
-		if comparison(c.k, c.o, c.v, []string{"a"}) != nil {
+		if test, _ := comparison(c.k, c.o, []byte(c.v), []string{"a"}); test != nil {
 			t.Fatal(c)
 		}
 	}

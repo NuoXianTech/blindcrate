@@ -159,7 +159,7 @@ type BroadcastRequest struct {
 	Title           string         `json:"title" binding:"required,max=64"`
 	Content         string         `json:"content" binding:"max=2000"`
 	Attachments     reward.Bundle  `json:"attachments" binding:"-"`
-	Requirements    condition.Rule `json:"requirements" binding:"-" swaggertype:"object"`        // 收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到
+	Requirements    condition.Rule `json:"requirements" binding:"-" swaggertype:"object"`        // 收件条件表达式; 玩家打开信箱时检查, 之后满足的也能收到
 	IncludeNewUsers bool           `json:"include_new_users"`                                    // 发送之后注册的用户也能收到, 默认只发给已注册的用户
 	ExpireDays      int            `json:"expire_days" binding:"min=0,max=365"`                  // 有效期, 0 表示使用默认有效期
 	IdempotencyKey  string         `json:"idempotency_key" binding:"required,max=64,printascii"` // 每次打开发送框生成一个, 重复提交只发送一次

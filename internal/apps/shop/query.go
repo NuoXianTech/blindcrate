@@ -48,7 +48,7 @@ type ItemView struct {
 	Price         []reward.Line  `json:"price"`          // 一份的价格, 为空时免费
 	OriginalPrice []reward.Line  `json:"original_price"` // 原价, 为空时不展示
 	Requirements  *engine.Result `json:"requirements"`   // 每个购买条件的达成情况
-	Eligible      bool           `json:"eligible"`       // 满足全部购买条件
+	Eligible      bool           `json:"eligible"`       // 满足购买条件
 	Limits        []LimitView    `json:"limits"`         // 设置了的限购和已购买的份数
 	Stock         *int64         `json:"stock"`          // 全服剩余库存, 为空时不限
 	EndsAt        *time.Time     `json:"ends_at"`        // 下架时间, 为空时不限

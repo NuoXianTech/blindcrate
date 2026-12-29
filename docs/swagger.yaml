@@ -1499,6 +1499,27 @@ definitions:
       max_nodes:
         type: integer
     type: object
+  conditionadmin.SimulationRequest:
+    properties:
+      expression:
+        type: object
+      scene:
+        enum:
+        - venue.entry
+        - shop.purchase
+        - mission.claim
+        - redeem.use
+        - mailbox.receive
+        type: string
+      user_id:
+        maxLength: 19
+        type: string
+      values:
+        type: object
+    required:
+    - expression
+    - scene
+    type: object
   effect.Input:
     properties:
       label:
@@ -1693,6 +1714,22 @@ definitions:
     - Contains
     - ContainsAny
     - ContainsAll
+  engine.ReadTrace:
+    properties:
+      cached:
+        type: boolean
+      source:
+        type: string
+    type: object
+  engine.Report:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/engine.TraceEntry'
+        type: array
+      result:
+        $ref: '#/definitions/engine.Result'
+    type: object
   engine.Result:
     properties:
       children:
@@ -1719,6 +1756,21 @@ definitions:
       total:
         type: integer
       value: {}
+    type: object
+  engine.TraceEntry:
+    properties:
+      cached:
+        type: boolean
+      elapsed_ns:
+        type: integer
+      failed:
+        type: boolean
+      path:
+        type: string
+      reads:
+        items:
+          $ref: '#/definitions/engine.ReadTrace'
+        type: array
     type: object
   github_com_NuoXianTech_blindcrate_internal_apps_stats.Metric:
     properties:
@@ -2799,7 +2851,7 @@ definitions:
         description: 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
         type: string
       requirements:
-        description: 收件条件, 需要全部满足, 展开时检查
+        description: 收件条件表达式, 展开时检查
         type: object
       revoked_at:
         type: string
@@ -2899,7 +2951,7 @@ definitions:
         description: 发送之后注册的用户也能收到, 默认只发给已注册的用户
         type: boolean
       requirements:
-        description: 收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到
+        description: 收件条件表达式; 玩家打开信箱时检查, 之后满足的也能收到
         type: object
       sender:
         description: 为空时为 "系统"
@@ -3310,7 +3362,7 @@ definitions:
       name:
         type: string
       requirements:
-        description: 领取条件, 需要全部满足
+        description: 领取条件表达式
         type: object
       reward:
         allOf:
@@ -3349,7 +3401,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部任务条件
+        description: 满足任务条件
         type: boolean
       name:
         type: string
@@ -3420,7 +3472,7 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 领取条件, 需要全部满足
+        description: 领取条件表达式
         type: object
       reward:
         allOf:
@@ -3799,7 +3851,7 @@ definitions:
         description: 兑换成功后展示给玩家, 也是奖励邮件的标题
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
+        description: 使用条件表达式
         type: object
       reward:
         allOf:
@@ -3874,7 +3926,7 @@ definitions:
         description: 批次中全部兑换码已兑换的次数
         type: integer
       requirements:
-        description: 使用条件, 需要全部满足
+        description: 使用条件表达式
         type: object
       reward:
         allOf:
@@ -3902,7 +3954,7 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
+        description: 使用条件表达式
         type: object
       reward:
         allOf:
@@ -3941,7 +3993,7 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
+        description: 使用条件表达式
         type: object
       reward:
         allOf:
@@ -4387,7 +4439,7 @@ definitions:
         - $ref: '#/definitions/reward.Bundle'
         description: 一份的价格, 数量为正数, 为空时免费
       requirements:
-        description: 购买条件, 需要全部满足
+        description: 购买条件表达式
         type: object
       sold:
         description: 已售出的份数, 退款时扣回
@@ -4414,7 +4466,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部购买条件
+        description: 满足购买条件
         type: boolean
       ends_at:
         description: 下架时间, 为空时不限
@@ -5340,7 +5392,7 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
-        description: 入场条件, 需要全部满足
+        description: 入场条件表达式
         type: object
       simulation:
         allOf:
@@ -5363,7 +5415,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部入场条件
+        description: 满足入场条件
         type: boolean
       entry_cost:
         description: 开局时扣除的全部代价, 出价货币的入场费在前
@@ -5413,7 +5465,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部入场条件
+        description: 满足入场条件
         type: boolean
       entry_cost:
         description: 开局时扣除的全部代价, 出价货币的入场费在前
@@ -6605,6 +6657,52 @@ paths:
           schema:
             $ref: '#/definitions/reply.Response'
       summary: 修改收集组
+      tags:
+      - admin
+  /api/v1/admin/conditions/simulate:
+    post:
+      description: |-
+        expression 直接传分组或单个条件。手填当前值用 values，指定玩家用字符串 user_id，两者仅选一项。
+        values 以叶子的 JSON Pointer 为键，根叶子用空字符串，第一项用 /children/0。相同事实和参数的值须一致。
+        金额按最小单位，胜率按基点，超出 JavaScript 安全整数范围的整数使用十进制字符串。
+      parameters:
+      - description: 检查参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/conditionadmin.SimulationRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/engine.Report'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 检查条件草稿，传入各叶子的模拟值或指定玩家
       tags:
       - admin
   /api/v1/admin/conditions/types:

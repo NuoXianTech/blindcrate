@@ -45,7 +45,7 @@ type Mission struct {
 	Metric       string         `gorm:"size:64;not null" json:"metric"`                                                                                                   // 统计指标, 如 matches、profit:chip
 	Target       int64          `gorm:"not null;check:chk_missions_target,target > 0" json:"target"`                                                                      // 指标达到这个值时完成
 	Reward       reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"reward"`                                                                   // 数量为正数, 不能为空
-	Requirements condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 领取条件, 需要全部满足
+	Requirements condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 领取条件表达式
 	SortOrder    int32          `gorm:"not null;default:0" json:"sort_order"`                                                                                             // 同一周期内从小到大排列
 	IsEnabled    bool           `gorm:"not null;default:false" json:"is_enabled"`                                                                                         // 停用后玩家看不到, 也不能领取
 	CreatedAt    time.Time      `gorm:"not null;default:now();autoCreateTime" json:"created_at"`

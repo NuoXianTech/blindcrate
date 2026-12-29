@@ -47,7 +47,16 @@ type Providers struct {
 	loaders map[string]loader
 }
 
-type loader func(Request, []string, map[Dependency]any) error
+// Snapshot 同时保存不同来源的业务结构。每项保留提供方声明的 T，
+// 即使值为 nil，Read[T] 也能检查读取类型。快照内的数据在会话中只读。
+type Snapshot map[Dependency]SampleValue
+type SampleValue interface{ snapshotValue() }
+type sample[T any] struct{ value T }
+
+func (sample[T]) snapshotValue()        {}
+func Sample[T any](value T) SampleValue { return sample[T]{value} }
+
+type loader func(Request, []string, Snapshot) error
 
 func RegisterProvider[T any](p *Providers, source string, load func(Request, []string) (map[string]T, error)) {
 	if source == "" || load == nil || p.loaders[source] != nil {
@@ -56,7 +65,7 @@ func RegisterProvider[T any](p *Providers, source string, load func(Request, []s
 	if p.loaders == nil {
 		p.loaders = make(map[string]loader)
 	}
-	p.loaders[source] = func(req Request, keys []string, dest map[Dependency]any) error {
+	p.loaders[source] = func(req Request, keys []string, dest Snapshot) error {
 		data, err := load(req, keys)
 		if err != nil {
 			return err
@@ -66,7 +75,7 @@ func RegisterProvider[T any](p *Providers, source string, load func(Request, []s
 			if !ok {
 				return ErrMissingData
 			}
-			dest[Dependency{Source: source, Key: key}] = v
+			dest[Dependency{Source: source, Key: key}] = Sample(v)
 		}
 		return nil
 	}
@@ -82,36 +91,42 @@ var (
 type Session struct {
 	request   Request
 	providers *Providers
-	data      map[Dependency]any
-	facts     map[factInstance]any
+	data      Snapshot
+	facts     map[factInstance]Value
 }
 
 func (p *Providers) NewSession(req Request) *Session {
 	if req.Now.IsZero() {
 		req.Now = time.Now()
 	}
-	return &Session{request: req, providers: p, data: make(map[Dependency]any), facts: make(map[factInstance]any)}
+	return &Session{request: req, providers: p, data: make(Snapshot), facts: make(map[factInstance]Value)}
 }
 
 // NewSimulation 仅使用指定的快照。缺失数据直接返回错误，不访问真实提供方。
-func NewSimulation(at time.Time, data map[Dependency]any) *Session {
-	return &Session{request: Request{Now: at}, data: maps.Clone(data), facts: make(map[factInstance]any)}
+func NewSimulation(at time.Time, data Snapshot) *Session {
+	return &Session{request: Request{Now: at}, data: maps.Clone(data), facts: make(map[factInstance]Value)}
 }
 
 // Prepare 合并多份计划的依赖，每个来源只读取尚未命中的键。出错时不发布部分结果。
 func (s *Session) Prepare(plans ...*Plan) error {
 	var sources []string
 	groups := make(map[string][]string)
-	seen := make(map[Dependency]bool)
+	// 暂存表兼作去重集合。所有来源成功后再一次性发布，避免首批加载重复复制。
+	var pending Snapshot
 	for _, plan := range plans {
 		if plan == nil || plan.root == nil {
 			return ErrInvalidPlan
 		}
 		for _, dep := range plan.deps {
-			if _, ok := s.data[dep]; ok || seen[dep] {
+			if _, ok := s.data[dep]; ok {
 				continue
 			}
-			seen[dep] = true
+			if pending == nil {
+				pending = make(Snapshot)
+			} else if _, ok := pending[dep]; ok {
+				continue
+			}
+			pending[dep] = nil
 			if _, ok := groups[dep.Source]; !ok {
 				sources = append(sources, dep.Source)
 			}
@@ -121,17 +136,20 @@ func (s *Session) Prepare(plans ...*Plan) error {
 	if len(sources) == 0 {
 		return nil
 	}
-	pending := make(map[Dependency]any, len(seen))
 	for _, source := range sources {
 		if err := s.load(source, groups[source], pending); err != nil {
 			return err
 		}
 	}
-	maps.Copy(s.data, pending)
+	if len(s.data) == 0 {
+		s.data = pending
+	} else {
+		maps.Copy(s.data, pending)
+	}
 	return nil
 }
 
-func (s *Session) load(source string, keys []string, dest map[Dependency]any) error {
+func (s *Session) load(source string, keys []string, dest Snapshot) error {
 	if s.providers == nil || s.providers.loaders[source] == nil {
 		return fmt.Errorf("%w: %s", ErrMissingData, source)
 	}
@@ -144,11 +162,11 @@ func (s *Session) load(source string, keys []string, dest map[Dependency]any) er
 // Read 在数据源和事实之间检查实际类型，避免错误的提供方导致类型断言崩溃。
 func Read[T any](reader Reader, dep Dependency) (T, error) {
 	var zero T
-	raw, err := reader.Lookup(dep)
+	raw, err := reader.lookup(dep)
 	if err != nil {
 		return zero, err
 	}
-	v, ok := raw.(T)
+	v, ok := raw.(sample[T])
 	if !ok {
 		err := fmt.Errorf("engine: %s returned %T, expected %T", dep.Source, raw, zero)
 		if r, ok := reader.(*factReader); ok {
@@ -156,7 +174,7 @@ func Read[T any](reader Reader, dep Dependency) (T, error) {
 		}
 		return zero, err
 	}
-	return v, nil
+	return v.value, nil
 }
 
 // 每个叶子只允许读取 Collect 声明的依赖，保证批量和按需取值使用相同的键。
@@ -169,7 +187,7 @@ type factReader struct {
 
 func (r *factReader) Now() time.Time { return r.session.request.Now }
 
-func (r *factReader) Lookup(dep Dependency) (any, error) {
+func (r *factReader) lookup(dep Dependency) (SampleValue, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -191,7 +209,7 @@ func (r *factReader) Lookup(dep Dependency) (any, error) {
 	return s.data[dep], nil
 }
 
-func (s *Session) resolve(step *step, trace *TraceEntry) (any, error) {
+func (s *Session) resolve(step *step, trace *TraceEntry) (Value, error) {
 	if v, ok := s.facts[step.key]; ok {
 		if trace != nil {
 			trace.Cached = true
@@ -199,14 +217,14 @@ func (s *Session) resolve(step *step, trace *TraceEntry) (any, error) {
 		return v, nil
 	}
 	reader := &factReader{session: s, deps: step.deps, trace: trace}
-	v, err := step.def.resolve(reader, step.params)
+	v, err := step.resolve(reader)
 	if reader.err != nil {
 		return nil, reader.err
 	}
 	if err != nil {
 		return nil, err
 	}
-	if step.def.meta.Kind == Enum && !slices.Contains(step.def.meta.Choices, v.(string)) {
+	if text, ok := v.(TextValue); step.def.meta.Kind == Enum && (!ok || !slices.Contains(step.def.meta.Choices, string(text))) {
 		return nil, fmt.Errorf("engine: invalid enum result for %s", step.node.Fact)
 	}
 	s.facts[step.key] = v

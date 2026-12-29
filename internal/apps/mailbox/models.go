@@ -76,7 +76,7 @@ type Broadcast struct {
 	Title            string         `gorm:"size:64;not null" json:"title"`
 	Content          string         `gorm:"size:2000;not null;default:''" json:"content"`
 	Attachments      reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"attachments"`
-	Requirements     condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 收件条件, 需要全部满足, 展开时检查
+	Requirements     condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 收件条件表达式, 展开时检查
 	RegisteredBefore *time.Time     `json:"registered_before"`                                                                                                                // 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
 	ExpiresAt        time.Time      `gorm:"not null;index" json:"expires_at"`                                                                                                 // 展开的邮件同时过期
 	IdempotencyKey   string         `gorm:"size:64;not null;uniqueIndex:uniq_mail_broadcasts_idempotency_key" json:"-"`                                                       // 重复提交只发送一次

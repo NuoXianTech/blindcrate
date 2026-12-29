@@ -84,7 +84,7 @@ type VenueView struct {
 	BidCurrency   string         `json:"bid_currency"`
 	EntryCost     []CostLine     `json:"entry_cost"`   // 开局时扣除的全部代价, 出价货币的入场费在前
 	Requirements  *engine.Result `json:"requirements"` // 每个入场条件的达成情况
-	Eligible      bool           `json:"eligible"`     // 满足全部入场条件
+	Eligible      bool           `json:"eligible"`     // 满足入场条件
 	Auction       AuctionRule    `json:"auction"`
 	Host          HostRule       `json:"host"`        // 主持人的提示
 	ValueRange    ValueRange     `json:"value_range"` // 排位模式单个拍品的价值区间, 保存地图时模拟

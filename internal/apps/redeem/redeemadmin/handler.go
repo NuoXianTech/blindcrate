@@ -85,7 +85,7 @@ func ListRedeemBatches(c *gin.Context) {
 type BatchRequest struct {
 	Name         string         `json:"name" binding:"required,max=64"`                // 兑换成功后展示给玩家, 也是奖励邮件的标题
 	Reward       reward.Bundle  `json:"reward" binding:"-"`                            // 兑换一次得到的奖励, 数量为正数, 不能为空
-	Requirements condition.Rule `json:"requirements" binding:"-" swaggertype:"object"` // 使用条件, 需要全部满足
+	Requirements condition.Rule `json:"requirements" binding:"-" swaggertype:"object"` // 使用条件表达式
 	MaxUses      int32          `json:"max_uses"`                                      // 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
 	UserLimit    int32          `json:"user_limit"`                                    // 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
 	ExpiresAt    *time.Time     `json:"expires_at"`                                    // RFC3339, 不包含, 精确到分钟, 为空时不过期

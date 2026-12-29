@@ -223,7 +223,7 @@ type MissionView struct {
 	Decimals     int16          `json:"decimals"` // 货币的展示小数位, 计数指标为 0
 	Reward       []reward.Line  `json:"reward"`
 	Requirements *engine.Result `json:"requirements"` // 每个任务条件的达成情况
-	Eligible     bool           `json:"eligible"`     // 满足全部任务条件
+	Eligible     bool           `json:"eligible"`     // 满足任务条件
 	Claimed      bool           `json:"claimed"`      // 当前周期已领取
 	Claimable    bool           `json:"claimable"`    // 已完成、满足条件且未领取
 }

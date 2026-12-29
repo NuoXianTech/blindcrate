@@ -86,9 +86,9 @@ func TestTruthTables(t *testing.T) {
 				}
 				plan := mustPlan(t, &r, raw)
 				for mask := 0; mask < 1<<n; mask++ {
-					data := map[Dependency]any{}
+					data := Snapshot{}
 					for i := range children {
-						data[Dependency{"flags", fmt.Sprint(i)}] = mask&(1<<i) != 0
+						data[Dependency{"flags", fmt.Sprint(i)}] = Sample(mask&(1<<i) != 0)
 					}
 					k := bits.OnesCount(uint(mask))
 					want := map[string]bool{"and": k == n, "or": k > 0, "not": k == 0, "none": k == 0, "at_least": k >= count, "at_most": k <= count, "exactly": k == count}[op]
@@ -115,7 +115,7 @@ func TestShortCircuit(t *testing.T) {
 	var r Registry
 	Register(&r, flagFact())
 	a, b, missing := flag("a"), flag("b"), flag("missing")
-	sim := NewSimulation(time.Time{}, map[Dependency]any{{"flags", "a"}: true, {"flags", "b"}: false})
+	sim := NewSimulation(time.Time{}, Snapshot{{"flags", "a"}: Sample(true), {"flags", "b"}: Sample(false)})
 	for _, tc := range []struct {
 		raw  string
 		met  bool
@@ -145,7 +145,7 @@ func TestReadErrorCannotPass(t *testing.T) {
 	Register(&r, flagFact())
 	for _, op := range []string{"not", "none", "or", "and"} {
 		plan := mustPlan(t, &r, group(op, flag("x")))
-		for _, data := range []map[Dependency]any{nil, {{"flags", "x"}: 123}} {
+		for _, data := range []Snapshot{nil, {{"flags", "x"}: Sample(123)}} {
 			sim := NewSimulation(time.Time{}, data)
 			d, err := sim.Check(plan)
 			var e *EvalError
@@ -166,9 +166,9 @@ func TestReadErrorCannotPass(t *testing.T) {
 func TestFailureDescription(t *testing.T) {
 	var r Registry
 	Register(&r, flagFact())
-	s := NewSimulation(time.Time{}, map[Dependency]any{
-		{"flags", "已验证邮箱"}: false,
-		{"flags", "有通行证"}:  false,
+	s := NewSimulation(time.Time{}, Snapshot{
+		{"flags", "已验证邮箱"}: Sample(false),
+		{"flags", "有通行证"}:  Sample(false),
 	})
 	p := mustPlan(t, &r, group("and", group("or", flag("已验证邮箱"), flag("有通行证"))))
 	d, err := s.Check(p)
@@ -186,7 +186,7 @@ func TestResultIsolation(t *testing.T) {
 	Register(&r, Fact[struct{}, []string]{Key: "test.set", Label: "集合", Category: "测试", Kind: Set, Resolve: func(Reader, struct{}) ([]string, error) { return []string{"a", "b"}, nil }})
 	Register(&r, Fact[struct{}, int64]{Key: "test.money", Label: "余额", Category: "测试", Kind: Money, Resolve: func(Reader, struct{}) (int64, error) { return 1 << 60, nil }})
 	p := mustPlan(t, &r, `{"op":"exactly","count":2,"children":[`+flag("private")+`,{"fact":"test.set","operator":"contains_all","value":["a","b"]},{"fact":"test.money","operator":"gte","value":1}]}`)
-	s := NewSimulation(time.Time{}, map[Dependency]any{{"flags", "private"}: false})
+	s := NewSimulation(time.Time{}, Snapshot{{"flags", "private"}: Sample(false)})
 	a, err := s.Explain(p)
 	if err != nil {
 		t.Fatal(err)
@@ -196,8 +196,8 @@ func TestResultIsolation(t *testing.T) {
 		t.Fatal(string(b), err)
 	}
 	*a.Count = 0
-	a.Children[1].Current.([]string)[0] = "bad"
-	a.Children[1].Value.([]any)[0] = "bad"
+	a.Children[1].Current.(TextList)[0] = "bad"
+	a.Children[1].Value.(TextList)[0] = "bad"
 	again, err := s.Explain(p)
 	if err != nil {
 		t.Fatal(err)

@@ -25,6 +25,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
@@ -50,15 +51,11 @@ type Dependency struct {
 // Reader 只提供本次执行的时间与数据，事实无需持有数据库连接。
 type Reader interface {
 	Now() time.Time
-	Lookup(Dependency) (any, error)
-}
-
-type Value interface {
-	int64 | bool | string | time.Time | []string
+	lookup(Dependency) (SampleValue, error)
 }
 
 // Fact 的 P 为带表单标签的参数结构体，T 为实际值类型。回调不得修改参数。
-type Fact[P any, T Value] struct {
+type Fact[P any, T FactValue] struct {
 	Key         string
 	Label       string
 	Category    string
@@ -70,7 +67,8 @@ type Fact[P any, T Value] struct {
 	HideCurrent bool
 	Collect     func(P) []Dependency
 	Resolve     func(Reader, P) (T, error)
-	Describe    func(P) string
+	// Describe 在编译时生成静态说明，仅依赖参数，不读取玩家数据或当前时间。
+	Describe func(P) string
 }
 
 type Metadata struct {
@@ -90,9 +88,7 @@ type definition struct {
 	meta        Metadata
 	schema      *params.Schema
 	unsigned    map[string]bool
-	collect     func(any) []Dependency
-	resolve     func(Reader, any) (any, error)
-	describe    func(any) string
+	bind        func(*step, json.RawMessage) error
 }
 
 // Registry 在启动时注册，开始并发编译后只读。各测试可使用独立的零值实例。
@@ -101,7 +97,7 @@ type Registry struct{ defs map[string]*definition }
 func validateNames(names []string) {
 	seen := map[string]bool{}
 	for _, s := range names {
-		if _, ok := text(s); !ok || strings.TrimSpace(s) == "" || seen[s] {
+		if !validText(s) || strings.TrimSpace(s) == "" || seen[s] {
 			panic("engine: invalid or duplicate name " + s)
 		}
 		seen[s] = true
@@ -109,22 +105,22 @@ func validateNames(names []string) {
 }
 
 // Register 在启动时拒绝重复键、参数标签冲突和结果类型不匹配的定义。
-func Register[P any, T Value](r *Registry, f Fact[P, T]) {
+func Register[P any, T FactValue](r *Registry, f Fact[P, T]) {
 	if !validKey(f.Key) || r.defs[f.Key] != nil || strings.TrimSpace(f.Label) == "" || strings.TrimSpace(f.Category) == "" || f.Resolve == nil {
 		panic("engine: invalid or duplicate fact " + f.Key)
 	}
 	var zero T
 	var valid bool
-	switch any(zero).(type) {
-	case int64:
+	switch factValue(zero).(type) {
+	case IntValue:
 		valid = f.Kind == Integer || f.Kind == Money
-	case bool:
+	case BoolValue:
 		valid = f.Kind == Boolean
-	case string:
+	case TextValue:
 		valid = f.Kind == String || f.Kind == Enum
-	case time.Time:
+	case TimeValue:
 		valid = f.Kind == Timestamp
-	case []string:
+	case TextList:
 		valid = f.Kind == Set
 	}
 	if !valid || (f.Kind == Enum) != (len(f.Choices) > 0) {
@@ -153,13 +149,41 @@ func Register[P any, T Value](r *Registry, f Fact[P, T]) {
 		meta: Metadata{Key: f.Key, Label: f.Label, Category: f.Category, Description: f.Description, Kind: f.Kind,
 			Operators: slices.Clone(operators[f.Kind]), Choices: slices.Clone(f.Choices), Scenes: slices.Clone(f.Scenes), Fields: fields},
 		schema: schema, unsigned: unsigned,
-		resolve: func(reader Reader, p any) (any, error) { return f.Resolve(reader, *p.(*P)) },
 	}
-	if f.Collect != nil {
-		d.collect = func(p any) []Dependency { return f.Collect(*p.(*P)) }
-	}
-	if f.Describe != nil {
-		d.describe = func(p any) string { return f.Describe(*p.(*P)) }
+	// 编译时绑定参数类型，执行和描述生成无需再次断言 *P。
+	d.bind = func(s *step, raw json.RawMessage) error {
+		path := s.path + "/params"
+		var p P
+		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
+			return problem("invalid_params", path, "参数格式或数值范围错误")
+		}
+		if err := params.ValidateStruct(&p); err != nil {
+			return problem("invalid_params", path, err.Error())
+		}
+		if check, ok := any(&p).(ParamChecker); ok {
+			if reason := check.CheckParams(); reason != "" {
+				return problem("invalid_params", path, reason)
+			}
+		}
+		s.validator, _ = any(&p).(params.Validator)
+		if f.Collect != nil {
+			s.deps = slices.Clone(f.Collect(p))
+		}
+		label := f.Label
+		if f.Describe != nil {
+			if custom := f.Describe(p); custom != "" {
+				label = custom
+			}
+		}
+		s.text = s.description(label)
+		s.resolve = func(reader Reader) (Value, error) {
+			v, err := f.Resolve(reader, p)
+			if err != nil {
+				return nil, err
+			}
+			return factValue(v), nil
+		}
+		return nil
 	}
 	if r.defs == nil {
 		r.defs = make(map[string]*definition)

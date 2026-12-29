@@ -40,7 +40,7 @@ var (
 )
 
 // RegisterLookup 将一个取值直接来自数据源的事实同时接入预取和按需读取。
-func RegisterLookup[P any, T engine.Value](fact engine.Fact[P, T], dependency func(P) engine.Dependency) {
+func RegisterLookup[P any, T engine.FactValue](fact engine.Fact[P, T], dependency func(P) engine.Dependency) {
 	if fact.Collect != nil || fact.Resolve != nil || dependency == nil {
 		panic("condition: invalid lookup " + fact.Key)
 	}
@@ -50,7 +50,7 @@ func RegisterLookup[P any, T engine.Value](fact engine.Fact[P, T], dependency fu
 }
 
 // RegisterScalar 注册不带参数、每位玩家只有一个值的业务事实。
-func RegisterScalar[T engine.Value](key, label, category string, kind engine.Kind, load func(engine.Request) (T, error)) {
+func RegisterScalar[T engine.FactValue](key, label, category string, kind engine.Kind, load func(engine.Request) (T, error)) {
 	engine.RegisterProvider(&Providers, key, func(req engine.Request, _ []string) (map[string]T, error) {
 		v, err := load(req)
 		if err != nil {

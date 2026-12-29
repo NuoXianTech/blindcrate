@@ -1310,6 +1310,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/conditions/simulate": {
+            "post": {
+                "description": "expression 直接传分组或单个条件。手填当前值用 values，指定玩家用字符串 user_id，两者仅选一项。\nvalues 以叶子的 JSON Pointer 为键，根叶子用空字符串，第一项用 /children/0。相同事实和参数的值须一致。\n金额按最小单位，胜率按基点，超出 JavaScript 安全整数范围的整数使用十进制字符串。",
+                "tags": [
+                    "admin"
+                ],
+                "summary": "检查条件草稿，传入各叶子的模拟值或指定玩家",
+                "parameters": [
+                    {
+                        "description": "检查参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/conditionadmin.SimulationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/engine.Report"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/conditions/types": {
             "get": {
                 "description": "包含每种条件的参数表单描述, 用于条件编辑器; 下拉框和输入建议的可选值(货币、物品、统计范围等)已经填好",
@@ -14490,6 +14560,35 @@ const docTemplate = `{
                 }
             }
         },
+        "conditionadmin.SimulationRequest": {
+            "type": "object",
+            "required": [
+                "expression",
+                "scene"
+            ],
+            "properties": {
+                "expression": {
+                    "type": "object"
+                },
+                "scene": {
+                    "type": "string",
+                    "enum": [
+                        "venue.entry",
+                        "shop.purchase",
+                        "mission.claim",
+                        "redeem.use",
+                        "mailbox.receive"
+                    ]
+                },
+                "user_id": {
+                    "type": "string",
+                    "maxLength": 19
+                },
+                "values": {
+                    "type": "object"
+                }
+            }
+        },
         "effect.Input": {
             "type": "object",
             "properties": {
@@ -14756,6 +14855,31 @@ const docTemplate = `{
                 "ContainsAll"
             ]
         },
+        "engine.ReadTrace": {
+            "type": "object",
+            "properties": {
+                "cached": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "engine.Report": {
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.TraceEntry"
+                    }
+                },
+                "result": {
+                    "$ref": "#/definitions/engine.Result"
+                }
+            }
+        },
         "engine.Result": {
             "type": "object",
             "properties": {
@@ -14794,6 +14918,29 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "value": {}
+            }
+        },
+        "engine.TraceEntry": {
+            "type": "object",
+            "properties": {
+                "cached": {
+                    "type": "boolean"
+                },
+                "elapsed_ns": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "reads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.ReadTrace"
+                    }
+                }
             }
         },
         "github_com_NuoXianTech_blindcrate_internal_apps_stats.Metric": {
@@ -16323,7 +16470,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "requirements": {
-                    "description": "收件条件, 需要全部满足, 展开时检查",
+                    "description": "收件条件表达式, 展开时检查",
                     "type": "object"
                 },
                 "revoked_at": {
@@ -16474,7 +16621,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "requirements": {
-                    "description": "收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到",
+                    "description": "收件条件表达式; 玩家打开信箱时检查, 之后满足的也能收到",
                     "type": "object"
                 },
                 "sender": {
@@ -17067,7 +17214,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "requirements": {
-                    "description": "领取条件, 需要全部满足",
+                    "description": "领取条件表达式",
                     "type": "object"
                 },
                 "reward": {
@@ -17124,7 +17271,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部任务条件",
+                    "description": "满足任务条件",
                     "type": "boolean"
                 },
                 "name": {
@@ -17236,7 +17383,7 @@ const docTemplate = `{
                     "maxLength": 64
                 },
                 "requirements": {
-                    "description": "领取条件, 需要全部满足",
+                    "description": "领取条件表达式",
                     "type": "object"
                 },
                 "reward": {
@@ -17775,7 +17922,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
+                    "description": "使用条件表达式",
                     "type": "object"
                 },
                 "reward": {
@@ -17884,7 +18031,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
+                    "description": "使用条件表达式",
                     "type": "object"
                 },
                 "reward": {
@@ -17928,7 +18075,7 @@ const docTemplate = `{
                     "maxLength": 64
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
+                    "description": "使用条件表达式",
                     "type": "object"
                 },
                 "reward": {
@@ -17984,7 +18131,7 @@ const docTemplate = `{
                     "maxLength": 64
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
+                    "description": "使用条件表达式",
                     "type": "object"
                 },
                 "reward": {
@@ -18641,7 +18788,7 @@ const docTemplate = `{
                     ]
                 },
                 "requirements": {
-                    "description": "购买条件, 需要全部满足",
+                    "description": "购买条件表达式",
                     "type": "object"
                 },
                 "sold": {
@@ -18679,7 +18826,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部购买条件",
+                    "description": "满足购买条件",
                     "type": "boolean"
                 },
                 "ends_at": {
@@ -20035,7 +20182,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "requirements": {
-                    "description": "入场条件, 需要全部满足",
+                    "description": "入场条件表达式",
                     "type": "object"
                 },
                 "simulation": {
@@ -20071,7 +20218,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部入场条件",
+                    "description": "满足入场条件",
                     "type": "boolean"
                 },
                 "entry_cost": {
@@ -20153,7 +20300,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部入场条件",
+                    "description": "满足入场条件",
                     "type": "boolean"
                 },
                 "entry_cost": {

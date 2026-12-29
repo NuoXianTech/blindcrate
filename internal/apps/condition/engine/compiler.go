@@ -29,6 +29,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"gorm.io/gorm"
@@ -42,14 +44,17 @@ type Plan struct {
 }
 
 type step struct {
-	path     string
-	node     *node
-	children []*step
-	def      *definition
-	params   any
-	match    predicate
-	key      factInstance
-	deps     []Dependency
+	text      string
+	path      string
+	node      *node
+	children  []*step
+	def       *definition
+	validator params.Validator
+	resolve   func(Reader) (Value, error)
+	target    Value
+	match     predicate
+	key       factInstance
+	deps      []Dependency
 }
 
 // 同一事实的阈值和运算符不影响取值，跨计划复用时仍需区分注册表和参数。
@@ -82,10 +87,6 @@ func (r *Registry) Compile(expr Expression, scene string) (*Plan, error) {
 	p.root = root
 	seen := map[Dependency]bool{}
 	for _, s := range p.leaves {
-		if s.def.collect == nil {
-			continue
-		}
-		s.deps = slices.Clone(s.def.collect(s.params))
 		for _, dep := range s.deps {
 			if dep.Source == "" {
 				return nil, fmt.Errorf("engine: %s returned empty provider name", s.node.Fact)
@@ -102,6 +103,7 @@ func (r *Registry) Compile(expr Expression, scene string) (*Plan, error) {
 func (r *Registry) compileNode(n *node, path, scene string, p *Plan) (*step, error) {
 	s := &step{node: n, path: path}
 	if n.Op != "" {
+		s.text = groupText(n)
 		for i, child := range n.Children {
 			next, err := r.compileNode(child, index(path+"/children", i), scene, p)
 			if err != nil {
@@ -121,22 +123,18 @@ func (r *Registry) compileNode(n *node, path, scene string, p *Plan) (*step, err
 	if !slices.Contains(d.meta.Operators, n.Operator) {
 		return nil, problem("invalid_operator", path+"/operator", "该事实不支持此比较方式")
 	}
-	test := comparison(d.meta.Kind, n.Operator, n.Value, d.meta.Choices)
+	test, target := comparison(d.meta.Kind, n.Operator, n.Value, d.meta.Choices)
 	if test == nil {
 		return nil, problem("invalid_value", path+"/value", "目标类型、取值或区间不正确")
 	}
-	decoded, err := d.decode(n.Params, path+"/params")
+	raw, err := d.decode(n.Params, path+"/params")
 	if err != nil {
 		return nil, err
 	}
-	s.def, s.params, s.match = d, decoded, test
-	s.key.def = d
-	if len(n.Params) > 0 {
-		raw, err := json.Marshal(n.Params)
-		if err != nil {
-			return nil, err
-		}
-		s.key.params = string(raw)
+	s.def, s.target, s.match = d, target, test
+	s.key = factInstance{def: d, params: string(raw)}
+	if err := d.bind(s, raw); err != nil {
+		return nil, err
 	}
 	p.leaves = append(p.leaves, s)
 	return s, nil
@@ -148,8 +146,8 @@ type ParamChecker interface {
 }
 
 // 严格匹配字段名，避免 encoding/json 忽略大小写或将 null 解码成零值。
-func (d *definition) decode(raw map[string]any, path string) (any, error) {
-	values := make(map[string]any, len(raw))
+func (d *definition) decode(raw map[string]json.RawMessage, path string) (json.RawMessage, error) {
+	values := make(map[string]json.RawMessage, len(raw))
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		if _, ok := d.unsigned[key]; !ok {
 			return nil, problem("invalid_params", pointer(path, key), "未知参数")
@@ -170,51 +168,47 @@ func (d *definition) decode(raw map[string]any, path string) (any, error) {
 		}
 		values[field.Key] = value
 	}
-	decoded, err := d.schema.DecodeMap(values, true)
-	if err != nil {
-		return nil, problem("invalid_params", path, "参数格式或数值范围错误")
+	if len(values) == 0 {
+		return nil, nil
 	}
-	if err := params.ValidateStruct(decoded); err != nil {
-		return nil, problem("invalid_params", path, err.Error())
-	}
-	if check, ok := decoded.(ParamChecker); ok {
-		if reason := check.CheckParams(); reason != "" {
-			return nil, problem("invalid_params", path, reason)
-		}
-	}
-	return decoded, nil
+	return json.Marshal(values)
 }
 
-func paramValue(kind string, v any, isUnsigned bool) (any, bool) {
+// 整数在这里从传输格式转为精确的十进制字面量，后续直接解码到注册的参数结构。
+func paramValue(kind string, raw json.RawMessage, isUnsigned bool) (json.RawMessage, bool) {
 	switch kind {
 	case "int":
 		if isUnsigned {
-			return unsigned(v)
+			n, ok := unsigned(raw)
+			return strconv.AppendUint(nil, n, 10), ok
 		}
-		return integer(v)
+		n, ok := integer(raw)
+		return strconv.AppendInt(nil, n, 10), ok
 	case "string":
-		s, ok := v.(string)
-		return s, ok
-	case "bool":
-		b, ok := v.(bool)
-		return b, ok
-	case "int_list", "string_list":
-		list, ok := v.([]any)
+		value, ok := stringValue(raw)
 		if !ok {
 			return nil, false
 		}
-		result := make([]any, len(list))
-		for i, item := range list {
-			if kind == "int_list" {
-				result[i], ok = integer(item)
-			} else {
-				result[i], ok = item.(string)
-			}
+		canonical, err := json.Marshal(value)
+		return canonical, err == nil
+	case "bool":
+		_, ok := boolean(raw)
+		return raw, ok
+	case "int_list", "string_list":
+		var list []json.RawMessage
+		if json.Unmarshal(raw, &list) != nil || list == nil {
+			return nil, false
+		}
+		element := strings.TrimSuffix(kind, "_list")
+		for i, v := range list {
+			item, ok := paramValue(element, v, false)
 			if !ok {
 				return nil, false
 			}
+			list[i] = item
 		}
-		return result, true
+		result, err := json.Marshal(list)
+		return result, err == nil
 	}
 	return nil, false
 }
@@ -222,7 +216,7 @@ func paramValue(kind string, v any, isUnsigned bool) (any, bool) {
 // ValidateReferences 只在配置写入时调用。已保存表达式的编译不必重新查询引用。
 func (p *Plan) ValidateReferences(tx *gorm.DB) error {
 	for _, s := range p.leaves {
-		if validator, ok := s.params.(params.Validator); ok {
+		if validator := s.validator; validator != nil {
 			reason, err := validator.Validate(tx)
 			if err != nil {
 				return err

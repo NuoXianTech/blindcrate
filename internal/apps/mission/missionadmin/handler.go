@@ -115,7 +115,7 @@ type MissionRequest struct {
 	Metric       string         `json:"metric" binding:"required"`                     // 统计指标, 见可以选择的指标
 	Target       int64          `json:"target"`                                        // 1-1000000000000
 	Reward       reward.Bundle  `json:"reward" binding:"-"`                            // 数量为正数, 不能为空
-	Requirements condition.Rule `json:"requirements" binding:"-" swaggertype:"object"` // 领取条件, 需要全部满足
+	Requirements condition.Rule `json:"requirements" binding:"-" swaggertype:"object"` // 领取条件表达式
 	SortOrder    int32          `json:"sort_order" binding:"min=-1000000,max=1000000"`
 	IsEnabled    bool           `json:"is_enabled"`
 }

@@ -49,7 +49,7 @@ type Venue struct {
 	RankedEnabled bool           `gorm:"not null;default:false" json:"ranked_enabled"`
 	BidCurrency   string         `gorm:"size:32;not null" json:"bid_currency"`                                                                                             // 出价和计算货仓价值的货币
 	EntryCost     reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"entry_cost"`                                                               // 入场代价, 数量为正数, 开局时扣除
-	Requirements  condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 入场条件, 需要全部满足
+	Requirements  condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 入场条件表达式
 	Lots          LotRule        `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"lots"`                                                                     // 仓库: 一局开拍几个货仓, 从哪些档次中抽
 	Auction       AuctionRule    `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"auction"`                                                                  // 拍卖参数
 	Bots          BotRule        `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"bots"`                                                                     // 人机风格, 按模式配置出场的风格和权重
