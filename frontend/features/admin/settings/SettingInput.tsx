@@ -61,7 +61,7 @@ export function SettingInput({
     return (
       <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
         {label}
-        <ResourceScopeEditor audience="admin" source={f.source} id={id} label={f.label}
+        <ResourceScopeEditor audience="admin" source={f.source} id={id} label={f.label} noun={f.source === 'venue' ? '地图' : undefined}
           value={value} onChange={onChange} disabled={disabled} />
         {help}
       </div>

@@ -1,3 +1,4 @@
+import type {ResourceScope} from '../options';
 import {BaseService, captchaConfig} from '../core';
 
 export interface AgentLimits {
@@ -5,7 +6,7 @@ export interface AgentLimits {
   daily_games: number;
   max_carry: number;
   daily_spend?: Record<string, number>;
-  venues?: string[];
+  venues: ResourceScope;
   items?: number[];
   history: boolean;
 }
@@ -27,7 +28,7 @@ export interface AgentAccess {
     pve: boolean;
     ranked: boolean;
     daily_limit: number;
-    venues: string;
+    venue_mode: ResourceScope['mode'];
   };
   tokens: AgentToken[];
 }

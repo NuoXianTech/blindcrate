@@ -28,11 +28,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 )
 
 func TestQueuePolicy(t *testing.T) {
-	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: "dock, yard"}
+	allowed, err := options.NewScope(options.Include, []options.Code{"dock", "yard"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: allowed}
 	if !allowedQueue(cfg, "ranked:dock") || !allowedQueue(cfg, "pve:yard") || allowedQueue(cfg, "pve:other") {
 		t.Fatal("venue filter")
 	}

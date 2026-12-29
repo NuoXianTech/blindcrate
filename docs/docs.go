@@ -12513,6 +12513,9 @@ const docTemplate = `{
     "definitions": {
         "agent.Limits": {
             "type": "object",
+            "required": [
+                "venues"
+            ],
             "properties": {
                 "daily_games": {
                     "type": "integer"
@@ -12540,10 +12543,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "venues": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
+                    "$ref": "#/definitions/options.ScopeData-options_Code"
                 }
             }
         },
@@ -12580,7 +12580,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "settings": {
-                    "$ref": "#/definitions/settings.AgentSettings"
+                    "$ref": "#/definitions/agentapi.AccessSettings"
                 },
                 "tokens": {
                     "type": "array",
@@ -12590,6 +12590,26 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string"
+                }
+            }
+        },
+        "agentapi.AccessSettings": {
+            "type": "object",
+            "properties": {
+                "daily_limit": {
+                    "type": "integer"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "pve": {
+                    "type": "boolean"
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "venue_mode": {
+                    "$ref": "#/definitions/options.Mode"
                 }
             }
         },
@@ -17593,6 +17613,21 @@ const docTemplate = `{
                 }
             }
         },
+        "options.Mode": {
+            "type": "string",
+            "enum": [
+                "all",
+                "none",
+                "include",
+                "exclude"
+            ],
+            "x-enum-varnames": [
+                "All",
+                "None",
+                "Include",
+                "Exclude"
+            ]
+        },
         "options.Option-options_Code": {
             "type": "object",
             "properties": {
@@ -17645,6 +17680,24 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "options.ScopeData-options_Code": {
+            "type": "object",
+            "required": [
+                "mode"
+            ],
+            "properties": {
+                "mode": {
+                    "$ref": "#/definitions/options.Mode"
+                },
+                "values": {
+                    "description": "仅 include 和 exclude 模式使用，至少一项",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -18721,34 +18774,6 @@ const docTemplate = `{
                 "starts_at": {
                     "description": "RFC3339, 包含; 赛季开始后不能修改",
                     "type": "string"
-                }
-            }
-        },
-        "settings.AgentSettings": {
-            "type": "object",
-            "properties": {
-                "daily_limit": {
-                    "type": "integer",
-                    "maximum": 10000,
-                    "minimum": 1
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
-                "pve": {
-                    "type": "boolean"
-                },
-                "ranked": {
-                    "type": "boolean"
-                },
-                "round_seconds": {
-                    "type": "integer",
-                    "maximum": 120,
-                    "minimum": 5
-                },
-                "venues": {
-                    "type": "string",
-                    "maxLength": 2048
                 }
             }
         },

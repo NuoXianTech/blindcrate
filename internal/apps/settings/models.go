@@ -24,7 +24,11 @@
 
 package settings
 
-import "time"
+import (
+	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
+)
 
 // 分类, 后台按分类分页展示设置组
 const (
@@ -100,7 +104,9 @@ var (
 		Category:    CategorySystem,
 		Sort:        23,
 		Description: "允许玩家通过 MCP 授权智能体参与对局。关闭后停止接受请求，已开局的玩家可以自行接手。",
-		Defaults:    func() *AgentSettings { return &AgentSettings{PVE: true, DailyLimit: 20, RoundSeconds: 60} },
+		Defaults: func() *AgentSettings {
+			return &AgentSettings{Venues: options.AllowAll[options.Code](), PVE: true, DailyLimit: 20, RoundSeconds: 60}
+		},
 	})
 	Captcha = Register(Group[CaptchaSettings]{
 		Key:         KeyCaptcha,
@@ -364,10 +370,10 @@ type RankedSettings struct {
 
 // AgentSettings 智能体只能进入已开放的地图，排位还需要玩家单独授权。
 type AgentSettings struct {
-	Enabled      bool   `json:"enabled" label:"启用智能体接入"`
-	PVE          bool   `json:"pve" label:"人机模式" help:"和玩家共用地图及全局人机收益上限，达到任一上限后转为练习局"`
-	Ranked       bool   `json:"ranked" label:"排位模式" help:"与真人共用排位队列，正常扣费、发奖、计分和处罚"`
-	Venues       string `json:"venues" label:"允许的地图" help:"填写地图代码，用英文逗号分隔。留空允许所有已开放的地图" binding:"max=2048"`
-	DailyLimit   int    `json:"daily_limit" label:"每个账号每日对局上限" binding:"min=1,max=10000"`
-	RoundSeconds int32  `json:"round_seconds" label:"人机模式每轮最短时间" unit:"second" binding:"min=5,max=120"`
+	Enabled      bool                        `json:"enabled" label:"启用智能体接入"`
+	PVE          bool                        `json:"pve" label:"人机模式" help:"和玩家共用地图及全局人机收益上限，达到任一上限后转为练习局"`
+	Ranked       bool                        `json:"ranked" label:"排位模式" help:"与真人共用排位队列，正常扣费、发奖、计分和处罚"`
+	Venues       options.Scope[options.Code] `json:"venues" label:"允许的地图" source:"venue" help:"仅对已开放的地图生效，玩家可以在此范围内进一步限制每个密钥。"`
+	DailyLimit   int                         `json:"daily_limit" label:"每个账号每日对局上限" binding:"min=1,max=10000"`
+	RoundSeconds int32                       `json:"round_seconds" label:"人机模式每轮最短时间" unit:"second" binding:"min=5,max=120"`
 }

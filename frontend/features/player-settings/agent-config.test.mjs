@@ -6,15 +6,15 @@ test('limits preserve explicit zero budgets and reject unsafe input', () => {
   const data = new FormData();
   data.set('budget', 'coin=100，gem=0');
   data.set('items', '2, 7');
-  data.set('venues', 'dock yard');
-  const limits = readLimits(data, false, true);
+  const venues = {mode: 'include', values: ['dock', 'yard']};
+  const limits = readLimits(data, false, true, venues);
   assert.deepEqual(limits.daily_spend, {coin: 100, gem: 0});
   assert.deepEqual(limits.items, [2, 7]);
-  assert.deepEqual(limits.venues, ['dock', 'yard']);
+  assert.deepEqual(limits.venues, venues);
   assert.ok(limits.disable_pve && limits.history);
   for (const value of ['coin=-1', 'coin=1,coin=2', 'coin=9007199254740992', '，', 'coin=']) {
     data.set('budget', value);
-    assert.throws(() => readLimits(data, true, false));
+    assert.throws(() => readLimits(data, true, false, venues));
   }
 });
 

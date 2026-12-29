@@ -6,7 +6,7 @@ function amount(value: string, label: string, min = 1) {
   return n;
 }
 
-export function readLimits(data: FormData, pve: boolean, history: boolean): AgentLimits {
+export function readLimits(data: FormData, pve: boolean, history: boolean, venues: AgentLimits['venues']): AgentLimits {
   const get = (name: string) => String(data.get(name) ?? '').trim();
   const list = (name: string) => get(name) ? get(name).split(/[,，\s]+/).filter(Boolean) : [];
   const budget = new Map<string, number>();
@@ -15,9 +15,8 @@ export function readLimits(data: FormData, pve: boolean, history: boolean): Agen
     if (pair.length !== 2 || !pair[0] || budget.has(pair[0])) throw new Error('每日预算请按 货币代码=金额 填写，每种货币只填一次');
     budget.set(pair[0], amount(pair[1], '预算', 0));
   }
-  const venues = list('venues');
   const items = list('items').map((s) => amount(s, '道具编号'));
-  if ((get('budget') && !budget.size) || (get('venues') && !venues.length) || (get('items') && !items.length)) {
+  if ((get('budget') && !budget.size) || (get('items') && !items.length)) {
     throw new Error('请填写有效的限制，或将输入框留空');
   }
   return {

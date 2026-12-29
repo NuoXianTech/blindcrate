@@ -32,6 +32,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -92,17 +93,21 @@ func (c caller) historyQuery(ctx context.Context, f historyFilter) (*gorm.DB, er
 		}
 	}
 	q = q.Where("split_part(matches.mode, ':', 1) IN ?", modes)
-	if len(c.token.Limits.Venues) > 0 {
-		q = q.Where("split_part(matches.mode, ':', 2) IN ?", c.token.Limits.Venues)
-	}
-	if strings.TrimSpace(c.cfg.Venues) != "" {
-		venues := strings.Split(c.cfg.Venues, ",")
-		for i := range venues {
-			venues[i] = strings.TrimSpace(venues[i])
-		}
-		q = q.Where("split_part(matches.mode, ':', 2) IN ?", venues)
-	}
+	q = filterVenues(q, c.token.VenueScope(c.cfg))
 	return match.FilterMode(q, f.Mode, f.Venue), nil
+}
+
+func filterVenues(q *gorm.DB, scope options.Scope[options.Code]) *gorm.DB {
+	switch scope.Mode() {
+	case options.All:
+		return q
+	case options.Include:
+		return q.Where("split_part(matches.mode, ':', 2) IN ?", scope.Values())
+	case options.Exclude:
+		return q.Where("split_part(matches.mode, ':', 2) NOT IN ?", scope.Values())
+	default:
+		return q.Where("FALSE")
+	}
 }
 
 type historyRow struct {
@@ -249,7 +254,7 @@ func getStatistics(ctx context.Context, c caller, in statsInput) (statistics, er
 		return statistics{}, err
 	}
 	out := statistics{Groups: aggregate(page.Matches), HasMore: page.HasMore}
-	if in.Source == "all" && in.Practice == nil && in.Venue == "" && in.Mode == "" && len(c.token.Limits.Venues) == 0 && c.cfg.Venues == "" && c.token.Allows(c.cfg, "ranked") && c.token.Allows(c.cfg, "pve") {
+	if in.Source == "all" && in.Practice == nil && in.Venue == "" && in.Mode == "" && c.token.VenueScope(c.cfg).Mode() == options.All && c.token.Allows(c.cfg, "ranked") && c.token.Allows(c.cfg, "pve") {
 		data, err := stats.QueryUserStats(db.DB(ctx), c.token.UserID, stats.ScopeAll, time.Now())
 		if err != nil {
 			return statistics{}, err

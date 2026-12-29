@@ -128,14 +128,21 @@ func (s Scope[K]) Allows(key K) bool {
 	}
 }
 
+// ScopeData 供 JSON 输出和接口描述使用，输入仍由 Scope 严格解析。
+type ScopeData[K Key] struct {
+	Mode   Mode `json:"mode" binding:"required"`
+	Values []K  `json:"values,omitempty"` // 仅 include 和 exclude 模式使用，至少一项
+}
+
+func (s Scope[K]) Data() ScopeData[K] {
+	return ScopeData[K]{Mode: s.mode, Values: s.Values()}
+}
+
 func (s Scope[K]) MarshalJSON() ([]byte, error) {
 	if s.mode == "" {
 		return nil, errors.New("缺少授权范围")
 	}
-	return json.Marshal(struct {
-		Mode   Mode `json:"mode"`
-		Values []K  `json:"values,omitempty"`
-	}{s.mode, s.values})
+	return json.Marshal(s.Data())
 }
 
 // 逐字段读取，防止重复的 mode 覆盖限制，也拒绝旧字符串和数组格式。

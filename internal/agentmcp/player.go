@@ -33,13 +33,20 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 )
 
+// MCP 从导出字段生成响应结构，显式描述密钥的地图范围。
+type playerLimits struct {
+	agent.Limits
+	Venues options.ScopeData[options.Code] `json:"venues"`
+}
+
 type playerInfo struct {
-	Limits    agent.Limits         `json:"limits"`
+	Limits    playerLimits         `json:"limits"`
 	Version   string               `json:"server_version"`
 	UseItems  bool                 `json:"use_items"`
 	Balances  []wallet.BalanceItem `json:"balances"`
@@ -53,7 +60,7 @@ type playerInfo struct {
 func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	uid := c.token.UserID
 	tx := db.DB(ctx)
-	p := playerInfo{Version: Version, Limits: c.token.Limits, UseItems: c.token.UseItems}
+	p := playerInfo{Version: Version, Limits: playerLimits{Limits: c.token.Limits, Venues: c.token.Limits.Venues.Data()}, UseItems: c.token.UseItems}
 	balances, err := wallet.QueryBalances(ctx, uid, false)
 	if err != nil {
 		return p, err

@@ -37,6 +37,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reply"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/captcha"
@@ -55,10 +56,19 @@ func init() {
 	audit.RegisterAction(actionRevoke, "撤销智能体密钥")
 }
 
+// AccessSettings 不返回管理员配置的地图编码，玩家可选范围由资源查询接口过滤。
+type AccessSettings struct {
+	Enabled    bool         `json:"enabled"`
+	PVE        bool         `json:"pve"`
+	Ranked     bool         `json:"ranked"`
+	DailyLimit int          `json:"daily_limit"`
+	VenueMode  options.Mode `json:"venue_mode"`
+}
+
 type Access struct {
-	Version  string                  `json:"version"`
-	Settings *settings.AgentSettings `json:"settings"`
-	Tokens   []agent.Token           `json:"tokens"`
+	Version  string         `json:"version"`
+	Settings AccessSettings `json:"settings"`
+	Tokens   []agent.Token  `json:"tokens"`
 }
 
 type CreateRequest struct {
@@ -91,7 +101,13 @@ func List(c *gin.Context) {
 		reply.Fail(c, err, "[Agent] list")
 		return
 	}
-	reply.OK(c, Access{Version: agentmcp.Version, Settings: cfg, Tokens: tokens})
+	reply.OK(c, Access{
+		Version: agentmcp.Version, Tokens: tokens,
+		Settings: AccessSettings{
+			Enabled: cfg.Enabled, PVE: cfg.PVE, Ranked: cfg.Ranked,
+			DailyLimit: cfg.DailyLimit, VenueMode: cfg.Venues.Mode(),
+		},
+	})
 }
 
 // Create

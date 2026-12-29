@@ -28,26 +28,30 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 )
 
-// 空列表不限制。设置每日预算后只允许消耗明确列出的货币。
+// 地图授权必须显式指定。设置每日预算后只允许消耗明确列出的货币。
 type Limits struct {
-	DisablePVE bool             `json:"disable_pve"`
-	DailyGames int64            `json:"daily_games"`
-	MaxCarry   int64            `json:"max_carry"`
-	DailySpend map[string]int64 `json:"daily_spend,omitempty"`
-	Venues     []string         `json:"venues,omitempty"`
-	Items      []uint64         `json:"items,omitempty"`
-	History    bool             `json:"history"`
+	DisablePVE bool                        `json:"disable_pve"`
+	DailyGames int64                       `json:"daily_games"`
+	MaxCarry   int64                       `json:"max_carry"`
+	DailySpend map[string]int64            `json:"daily_spend,omitempty"`
+	Venues     options.Scope[options.Code] `json:"venues" binding:"required"`
+	Items      []uint64                    `json:"items,omitempty"`
+	History    bool                        `json:"history"`
 }
 
 func (l Limits) valid() bool {
-	if l.DailyGames < 0 || l.DailyGames > 10000 || l.MaxCarry < 0 || len(l.DailySpend) > 64 || len(l.Venues) > 256 || len(l.Items) > 256 || slices.Contains(l.Items, 0) {
+	venues := l.Venues.Values()
+	if l.DailyGames < 0 || l.DailyGames > 10000 || l.MaxCarry < 0 || len(l.DailySpend) > 64 ||
+		l.Venues.Mode() == "" || len(venues) > options.MaxScopeValues || len(l.Items) > 256 || slices.Contains(l.Items, 0) {
 		return false
 	}
-	for _, v := range l.Venues {
-		if v == "" || len(v) > 32 || strings.TrimSpace(v) != v || strings.Contains(v, ":") {
+	for _, key := range venues {
+		v := string(key)
+		if len(v) > 32 || strings.Contains(v, ":") {
 			return false
 		}
 	}
@@ -60,8 +64,14 @@ func (l Limits) valid() bool {
 }
 
 func (t Token) AllowsVenue(cfg *settings.AgentSettings, code string) bool {
-	return AllowsVenue(cfg, code) && (len(t.Limits.Venues) == 0 || slices.Contains(t.Limits.Venues, code))
+	return AllowsVenue(cfg, code) && t.Limits.Venues.Allows(options.Code(code))
 }
+
+// VenueScope 用于批量查询，单次鉴权直接检查两层，避免重复构造交集。
+func (t Token) VenueScope(cfg *settings.AgentSettings) options.Scope[options.Code] {
+	return cfg.Venues.Intersect(t.Limits.Venues)
+}
+
 func (t Token) AllowsItem(id uint64) bool {
 	return t.UseItems && (len(t.Limits.Items) == 0 || slices.Contains(t.Limits.Items, id))
 }

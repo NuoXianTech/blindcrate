@@ -82,7 +82,7 @@ func query(c *gin.Context, player bool) {
 			return
 		}
 		visible = func(item options.Choice) bool {
-			return !item.Disabled && agent.AllowsVenue(cfg, string(item.Value))
+			return cfg.Enabled && !item.Disabled && agent.AllowsVenue(cfg, string(item.Value))
 		}
 	}
 	result, err := options.Default.Query(tx, c.Param("source"), q, visible)

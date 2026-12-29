@@ -27,7 +27,6 @@ package agentmcp
 import (
 	"context"
 	"encoding/json"
-	"github.com/NuoXianTech/blindcrate/skills"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -37,13 +36,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/skills"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 func TestNoItemsByDefault(t *testing.T) {
@@ -104,6 +108,12 @@ func TestMCPTools(t *testing.T) {
 		t.Fatal(err, raw)
 	}
 	for _, tool := range list.Result.Tools {
+		if tool.Name == "get_player" {
+			output, err := json.Marshal(tool.OutputSchema)
+			if err != nil || !strings.Contains(string(output), `"venues"`) || !strings.Contains(string(output), `"mode"`) || !strings.Contains(string(output), `"values"`) {
+				t.Fatalf("missing map policy: %s", output)
+			}
+		}
 		schema, _ := json.Marshal(tool.InputSchema)
 		if tool.OutputSchema == nil || needsTicket(tool.Name) && !strings.Contains(string(schema), "request_id") {
 			t.Fatalf("%s: %s", tool.Name, schema)
@@ -148,7 +158,11 @@ func TestOrigin(t *testing.T) {
 }
 
 func TestModeFilter(t *testing.T) {
-	c := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: "dock, yard"}}
+	allowed, err := options.NewScope(options.Include, []options.Code{"dock", "yard"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := caller{token: &agent.Token{Limits: agent.Limits{Venues: options.AllowAll[options.Code]()}}, cfg: &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: allowed}}
 	row := info(c, venue.VenueView{Code: "yard", PveEnabled: true, RankedEnabled: true})
 	if strings.Join(row.Modes, ",") != "pve" || c.allowed("pve:other") || c.allowed("ranked:dock") {
 		t.Fatal(row)
@@ -257,6 +271,33 @@ func TestNoAccountHistoryByDefault(t *testing.T) {
 	for _, source := range []string{"manual", "all", "agent"} {
 		if _, err := c.historyQuery(t.Context(), historyFilter{Source: source}); err == nil {
 			t.Fatal(source)
+		}
+	}
+}
+
+func TestHistoryVenueSQL(t *testing.T) {
+	tx, err := gorm.Open(postgres.Open("host=localhost"), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mode   options.Mode
+		values []options.Code
+		where  string
+	}{
+		{options.All, nil, ""},
+		{options.None, nil, " WHERE FALSE"},
+		{options.Include, []options.Code{"dock"}, " WHERE split_part(matches.mode, ':', 2) IN ($1)"},
+		{options.Exclude, []options.Code{"dock", "yard"}, " WHERE split_part(matches.mode, ':', 2) NOT IN ($1,$2)"},
+	} {
+		scope, err := options.NewScope(tc.mode, tc.values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []historyRow
+		stmt := filterVenues(tx.Table("matches"), scope).Find(&rows).Statement
+		if stmt.SQL.String() != `SELECT * FROM "matches"`+tc.where || len(stmt.Vars) != len(tc.values) {
+			t.Fatalf("%s: %s %v", tc.mode, stmt.SQL.String(), stmt.Vars)
 		}
 	}
 }
