@@ -2,7 +2,6 @@ export {BundleEditor} from './BundleEditor';
 export {conditionCount, conditionText, emptyCatalog, type ConditionDraft} from './expression';
 export {ConditionEditor, readCondition} from './ConditionEditor';
 export {bundleText, scopeOptions, type ScopeOption} from './format';
-export {OptionCombobox} from './OptionCombobox';
 export {ParamField} from './ParamField';
 export {
   decimalsOf,
