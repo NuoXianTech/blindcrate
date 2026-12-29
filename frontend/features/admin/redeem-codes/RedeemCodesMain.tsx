@@ -7,7 +7,8 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {useAuth} from '@/features/auth';
 import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import {emptyCatalog} from '@/features/admin/editors';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {BatchOptions} from './BatchDialog';
 import {BatchesPanel} from './BatchesPanel';
@@ -20,20 +21,20 @@ export function RedeemCodesMain() {
   const {user: me} = useAuth();
   const isAdmin = !!me?.is_admin;
   const catalog = useAdminCatalog();
-  const [types, setTypes] = useState<ConditionType[] | null>(null);
+  const [types, setTypes] = useState<ConditionCatalog | null>(null);
 
   // 条件类型只在编辑使用条件时用到, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    ConditionAdminService.listConditionTypes()
-        .then((typeData) => setTypes(typeData.types))
+    ConditionAdminService.catalog('redeem.use')
+        .then((typeData) => setTypes(typeData))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);
 
   const options = useMemo<BatchOptions>(() => ({
     items: catalog.items,
     currencies: catalog.currencies,
-    types: types ?? [],
+    types: types ?? emptyCatalog,
     loaded: catalog.loaded && types !== null,
   }), [catalog, types]);
 

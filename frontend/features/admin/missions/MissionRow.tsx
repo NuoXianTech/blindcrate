@@ -1,3 +1,4 @@
+import {conditionCount} from '@/features/admin/editors';
 import {Copy, Pencil, Power, Trash2} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
@@ -58,7 +59,7 @@ export function MissionRow({mission: m, cycleLabel, metricLabel, scopeLabel, ite
         {reward.join(', ')}
       </TableCell>
       <TableCell className="text-right tabular-nums">
-        {m.requirements.length || <span className="text-muted-foreground">-</span>}
+        {conditionCount(m.requirements) || <span className="text-muted-foreground">-</span>}
       </TableCell>
       <TableCell className="text-right font-mono tabular-nums">{m.sort_order}</TableCell>
       <TableCell>

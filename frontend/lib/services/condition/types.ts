@@ -1,13 +1,41 @@
 import type {Bundle} from '../reward';
 
-/** 参数的值: 文本、数字、开关, 多选的列表, 或结构化的一组奖励、一组条件 */
-export type ParamValue = string | number | boolean | number[] | string[] | Bundle | Bundle[] | Condition[];
+export type ParamValue = string | number | boolean | number[] | string[] | Bundle | Bundle[];
 
-/** 一个条件, 对应后端 condition.Condition */
-export interface Condition {
-  type: string;
-  /** 参数, 结构由条件类型决定 */
-  params: Record<string, ParamValue>;
+export type Condition = ConditionGroup | ConditionLeaf;
+export type GroupOp = 'and' | 'or' | 'not' | 'none' | 'at_least' | 'at_most' | 'exactly';
+export type ConditionValue = string | number | boolean | (number | string)[];
+
+export interface ConditionGroup {
+  op: GroupOp;
+  count?: number;
+  children: Condition[];
+}
+
+export interface ConditionLeaf {
+  fact: string;
+  params?: Record<string, ConditionValue>;
+  operator: string;
+  value: ConditionValue;
+}
+
+export interface ConditionFact {
+  key: string;
+  label: string;
+  category: string;
+  description: string;
+  kind: 'integer' | 'money' | 'boolean' | 'string' | 'enum' | 'timestamp' | 'set';
+  operators: string[];
+  choices?: string[];
+  fields: ConditionField[];
+}
+
+export interface ConditionCatalog {
+  facts: ConditionFact[];
+  max_depth: number;
+  max_nodes: number;
+  max_children: number;
+  max_bytes: number;
 }
 
 /**
@@ -18,7 +46,7 @@ export interface ConditionField {
   key: string;
   label: string;
   help: string;
-  /** 值的类型: string / bool / int / int_list / string_list, 或结构化的 bundle(一组奖励) / bundle_list(几组奖励) / conditions(一组条件) */
+  /** 值的类型: string / bool / int / int_list / string_list, 或结构化的 bundle(一组奖励) / bundle_list(几组奖励) */
   type: string;
   /**
    * 输入方式: text / textarea / datetime / number / switch,
@@ -46,12 +74,4 @@ export interface ConditionOption {
   quality?: number;
   /** 不能新选, 已经选了的照常展示, 如已下架的物品 */
   disabled?: boolean;
-}
-
-/** 条件类型, 对应后端 condition.TypeView */
-export interface ConditionType {
-  type: string;
-  label: string;
-  description: string;
-  fields: ConditionField[];
 }

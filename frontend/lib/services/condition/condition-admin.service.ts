@@ -1,10 +1,10 @@
 import {BaseService} from '../core';
-import type {ConditionType} from './types';
+import type {ConditionCatalog} from './types';
 
 export class ConditionAdminService extends BaseService {
   protected static readonly basePath = '/admin';
 
-  static listConditionTypes() {
-    return this.get<{ types: ConditionType[] }>('/conditions/types');
+  static catalog(scene: string) {
+    return this.get<ConditionCatalog>('/conditions/types', {params: {scene}});
   }
 }

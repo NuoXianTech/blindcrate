@@ -7,23 +7,23 @@ import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {Label} from '@/components/ui/label';
 import {Textarea} from '@/components/ui/textarea';
-import {ConditionEditor, fromConditionDrafts, type ConditionDraft} from '@/features/admin/editors';
+import {ConditionEditor, readCondition, type ConditionDraft} from '@/features/admin/editors';
 import {FieldGroup, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
 import type {MailBroadcastRequest} from '@/lib/services/mailbox';
 import {MailPreview} from './MailPreview';
 import {MailboxAdminService} from '@/lib/services/mailbox/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {EMPTY_LETTER, LetterFields, fromLetterDraft, type LetterDraft} from './LetterFields';
-import {MAX_RECIPIENTS, MAX_REQUIREMENTS, parseUserIDs} from './constants';
+import {MAX_RECIPIENTS, parseUserIDs} from './constants';
 
 export interface ComposeOptions {
   items: AdminItem[];
   currencies: Currency[];
-  types: ConditionType[];
+  types: ConditionCatalog;
   conditionsLoaded: boolean;
 }
 
@@ -38,7 +38,7 @@ export function ComposeDialog({options, onClose, onSaved}: {
   const [broadcast, setBroadcast] = useState(false);
   const [userIDs, setUserIDs] = useState('');
   const [letter, setLetter] = useState<LetterDraft>(EMPTY_LETTER);
-  const [requirements, setRequirements] = useState<ConditionDraft[]>([]);
+  const [requirements, setRequirements] = useState<ConditionDraft>({op: 'and', children: []});
   const [includeNewUsers, setIncludeNewUsers] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
 
@@ -55,7 +55,7 @@ export function ComposeDialog({options, onClose, onSaved}: {
     if (broadcast) {
       setPreview({
         ...body,
-        requirements: fromConditionDrafts(requirements, types, '收件条件', currencies),
+        requirements: readCondition(requirements, types, '收件条件'),
         include_new_users: includeNewUsers,
       });
       return;
@@ -118,7 +118,7 @@ export function ComposeDialog({options, onClose, onSaved}: {
             </Label>
           </fieldset>
           {broadcast ? (
-            <FieldGroup title="收件条件" help={`玩家打开信箱时需满足全部条件，最多 ${MAX_REQUIREMENTS} 个`}>
+            <FieldGroup title="收件条件" help="留空表示不限制。可组合多个条件，也可直接编辑 JSON。">
               <SwitchField
                 id="mail-broadcast-new-users"
                 label="包含之后注册的玩家"
@@ -128,12 +128,11 @@ export function ComposeDialog({options, onClose, onSaved}: {
                 disabled={pending}
               />
               <ConditionEditor
-                drafts={requirements}
+                draft={requirements}
                 onChange={change(setRequirements)}
-                types={types}
+                catalog={types}
                 items={items}
                 currencies={currencies}
-                max={MAX_REQUIREMENTS}
                 empty="不限制收件条件"
                 disabled={pending}
               />

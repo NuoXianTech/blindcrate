@@ -12,28 +12,28 @@ import {
   BundleEditor,
   ConditionEditor,
   fromBundleDrafts,
-  fromConditionDrafts,
+  readCondition,
+  type ConditionDraft,
   toBundleDrafts,
-  toConditionDrafts,
 } from '@/features/admin/editors';
 import {FieldGroup, InputField, SwitchField} from '@/features/admin/venues/Fields';
 import {ImageUploadField, SubmitButton} from '@/components/form';
 import {ItemImage} from '@/features/item';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {ShopAdminService} from '@/lib/services/shop/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {AdminShopItem, ShopItemRequest} from '@/lib/services/shop';
 import type {Currency} from '@/lib/services/wallet';
 import {fromLocalInput, parseAmount, toLocalInput} from '@/lib/utils';
 import {checkImageURL} from '@/lib/image-url';
-import {CODE_PATTERN, MAX_BUNDLE_LINES, MAX_LIMIT, MAX_REQUIREMENTS, MAX_TAB_LENGTH} from './constants';
+import {CODE_PATTERN, MAX_BUNDLE_LINES, MAX_LIMIT, MAX_TAB_LENGTH} from './constants';
 
 /** 编辑商品用到的物品、货币、条件类型和已有页签 */
 export interface ShopItemOptions {
   items: AdminItem[];
   currencies: Currency[];
-  types: ConditionType[];
+  types: ConditionCatalog;
   tabs: string[];
   loaded: boolean;
 }
@@ -115,7 +115,7 @@ function ShopItemForm({target, options, onClose, onSaved}: Omit<ShopItemDialogPr
   const [goods, setGoods] = useState(() => toBundleDrafts(source?.goods ?? {}, currencies));
   const [price, setPrice] = useState(() => toBundleDrafts(source?.price ?? {}, currencies));
   const [originalPrice, setOriginalPrice] = useState(() => toBundleDrafts(source?.original_price ?? {}, currencies));
-  const [requirements, setRequirements] = useState(() => toConditionDrafts(source?.requirements ?? [], types, currencies));
+  const [requirements, setRequirements] = useState<ConditionDraft>(() => source?.requirements ?? {op: 'and', children: []});
   const [limitTotal, setLimitTotal] = useState(String(source?.limits.total ?? 0));
   const [limitDaily, setLimitDaily] = useState(String(source?.limits.daily ?? 0));
   const [limitSeason, setLimitSeason] = useState(String(source?.limits.season ?? 0));
@@ -145,7 +145,7 @@ function ShopItemForm({target, options, onClose, onSaved}: Omit<ShopItemDialogPr
       goods: fromBundleDrafts(goods, currencies, '商品'),
       price: fromBundleDrafts(price, currencies, '价格'),
       original_price: fromBundleDrafts(originalPrice, currencies, '原价'),
-      requirements: fromConditionDrafts(requirements, types, '购买条件', currencies),
+      requirements: readCondition(requirements, types, '购买条件'),
       limits: {
         total: parseLimit(limitTotal, '每人限购'),
         daily: parseLimit(limitDaily, '每天限购'),
@@ -288,14 +288,13 @@ function ShopItemForm({target, options, onClose, onSaved}: Omit<ShopItemDialogPr
         />
       </FieldGroup>
 
-      <FieldGroup title="购买条件" help={`需要全部满足才能购买; 最多 ${MAX_REQUIREMENTS} 个`}>
+      <FieldGroup title="购买条件" help="留空表示不限制。可组合多个条件，也可直接编辑 JSON。">
         <ConditionEditor
-          drafts={requirements}
+          draft={requirements}
           onChange={setRequirements}
-          types={types}
+          catalog={types}
           items={items}
           currencies={currencies}
-          max={MAX_REQUIREMENTS}
           empty="没有购买条件, 所有玩家都能购买"
           disabled={pending}
         />

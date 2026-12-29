@@ -115,8 +115,8 @@ export interface AdminShopItem {
   price: Bundle;
   /** 原价, 只用于展示折扣 */
   original_price: Bundle;
-  /** 购买条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 购买条件表达式 */
+  requirements: Condition;
   limits: ShopLimits;
   /** 全服剩余库存, 为空时不限 */
   stock: number | null;

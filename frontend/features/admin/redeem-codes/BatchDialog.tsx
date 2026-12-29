@@ -15,9 +15,8 @@ import {
   BundleEditor,
   ConditionEditor,
   fromBundleDrafts,
-  fromConditionDrafts,
+  readCondition,
   toBundleDrafts,
-  toConditionDrafts,
   type BundleDraft,
   type ConditionDraft,
 } from '@/features/admin/editors';
@@ -25,7 +24,7 @@ import {FieldGroup} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {useSubmit} from '@/hooks/use-submit';
 import {RedeemAdminService} from '@/lib/services/redeem/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {RedeemBatch, RedeemBatchRequest} from '@/lib/services/redeem';
 import type {Currency} from '@/lib/services/wallet';
@@ -35,7 +34,6 @@ import {
   MAX_CODE_INPUT,
   MAX_CODE_USES,
   MAX_NAME,
-  MAX_REQUIREMENTS,
   MAX_REWARD_LINES,
   MAX_USER_LIMIT,
   checkCode,
@@ -45,7 +43,7 @@ import {
 export interface BatchOptions {
   items: AdminItem[];
   currencies: Currency[];
-  types: ConditionType[];
+  types: ConditionCatalog;
   loaded: boolean;
 }
 
@@ -72,7 +70,7 @@ interface BatchValues {
   expiresAt: string;
   isEnabled: boolean;
   reward: BundleDraft[];
-  requirements: ConditionDraft[];
+  requirements: ConditionDraft;
 }
 
 /**
@@ -148,7 +146,7 @@ function BatchForm({target, options, onClose, onSaved}: Omit<BatchDialogProps, '
       expiresAt: source?.expires_at ? toLocalInput(source.expires_at) : '',
       isEnabled: source?.is_enabled ?? true,
       reward: toBundleDrafts(source?.reward ?? {}, currencies),
-      requirements: toConditionDrafts(source?.requirements ?? [], types, currencies),
+      requirements: source?.requirements ?? {op: 'and', children: []},
     },
   });
   const mode = useWatch({control: form.control, name: 'mode'});
@@ -160,7 +158,7 @@ function BatchForm({target, options, onClose, onSaved}: Omit<BatchDialogProps, '
     const settings: RedeemBatchRequest = {
       name: values.name.trim(),
       reward: fromBundleDrafts(values.reward, currencies, '奖励'),
-      requirements: fromConditionDrafts(values.requirements, types, '使用条件', currencies),
+      requirements: readCondition(values.requirements, types, '使用条件'),
       max_uses: parseAmount(values.maxUses.trim()) ?? 0,
       user_limit: parseAmount(values.userLimit.trim()) ?? 0,
       expires_at: unchanged ? editing.expires_at : values.expiresAt ? fromLocalInput(values.expiresAt) : null,
@@ -359,19 +357,18 @@ function BatchForm({target, options, onClose, onSaved}: Omit<BatchDialogProps, '
           />
         </FieldGroup>
 
-        <FieldGroup title="使用条件" help={`需要全部满足才能兑换, 兑换时检查; 最多 ${MAX_REQUIREMENTS} 个`}>
+        <FieldGroup title="使用条件" help="留空表示不限制。可组合多个条件，也可直接编辑 JSON。">
           <FormField
             control={form.control}
             name="requirements"
             render={({field}) => (
               <FormItem>
                 <ConditionEditor
-                  drafts={field.value}
+                  draft={field.value}
                   onChange={field.onChange}
-                  types={types}
+                  catalog={types}
                   items={items}
                   currencies={currencies}
-                  max={MAX_REQUIREMENTS}
                   empty="没有使用条件, 所有玩家都能兑换"
                   disabled={pending}
                 />

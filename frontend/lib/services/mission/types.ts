@@ -82,8 +82,8 @@ export interface AdminMission {
   metric: string;
   target: number;
   reward: Bundle;
-  /** 领取条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 领取条件表达式 */
+  requirements: Condition;
   /** 同一周期内从小到大排列 */
   sort_order: number;
   is_enabled: boolean;

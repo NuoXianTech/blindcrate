@@ -2,16 +2,15 @@ import {nanoid} from 'nanoid';
 import {
   decimalsOf,
   fromBundleDrafts,
-  fromConditionDrafts,
+  readCondition,
   PERCENT_DECIMALS,
   ratioInput,
   toBundleDrafts,
-  toConditionDrafts,
   type BundleDraft,
   type ConditionDraft,
 } from '@/features/admin/editors';
 import {check} from '@/hooks/use-submit';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {BotWeight, VenueRequest, DepotRule} from '@/lib/services/venue';
 import type {Currency} from '@/lib/services/wallet';
 import {amountInput, parseAmount} from '@/lib/utils';
@@ -24,7 +23,6 @@ import {
   MAX_GAP_SECONDS,
   MAX_LIE_RATE,
   MAX_LOTS,
-  MAX_REQUIREMENTS,
   MAX_SLOTS,
   MAX_SWINGS,
   MAX_TIERS,
@@ -92,7 +90,7 @@ export interface VenueForm {
   rankedEnabled: boolean;
   bidCurrency: string;
   entryCost: BundleDraft[];
-  requirements: ConditionDraft[];
+  requirements: ConditionDraft;
   lotMin: string;
   /** 为 1 时一局一个货仓, 带入资金按单个货仓的价值推导 */
   lotMax: string;
@@ -177,7 +175,7 @@ const DEFAULT_REQUEST: VenueRequest = {
   ranked_enabled: true,
   bid_currency: '',
   entry_cost: {},
-  requirements: [],
+  requirements: {op: 'and', children: []},
   lots: {
     min: 1,
     max: 1,
@@ -209,8 +207,6 @@ function toWeightDrafts(weights: BotWeight[]): WeightDraft[] {
 /** 表单换算用到的选项, 由列表页拉取一次 */
 export interface VenueFormOptions {
   currencies: Currency[];
-  /** 条件类型, 提供条件参数的表单描述 */
-  types: ConditionType[];
   baseCurrency: string;
 }
 
@@ -218,7 +214,7 @@ export interface VenueFormOptions {
  * 地图转为表单, venue 为空时新建
  * 新建时出价货币为基础货币, 基础货币不存在时换成第一个货币, 金额按它的小数位换算
  */
-export function toVenueForm(venue: VenueRequest | null, {currencies, types, baseCurrency}: VenueFormOptions): VenueForm {
+export function toVenueForm(venue: VenueRequest | null, {currencies, baseCurrency}: VenueFormOptions): VenueForm {
   const v = venue ?? {
     ...DEFAULT_REQUEST,
     bid_currency: currencies.some((c) => c.code === baseCurrency) ? baseCurrency : currencies[0]?.code ?? '',
@@ -235,7 +231,7 @@ export function toVenueForm(venue: VenueRequest | null, {currencies, types, base
     rankedEnabled: v.ranked_enabled,
     bidCurrency: v.bid_currency,
     entryCost: toBundleDrafts(v.entry_cost, currencies),
-    requirements: toConditionDrafts(v.requirements ?? [], types, currencies),
+    requirements: v.requirements,
     lotMin: String(v.lots.min),
     lotMax: String(v.lots.max),
     tiers: v.lots.tiers.map((t) => ({
@@ -369,7 +365,7 @@ function fromWeightDrafts(drafts: WeightDraft[], mode: string, enabled: boolean)
  * 表单转为新建、修改或模拟接口的请求体, 校验不通过时中断提交
  * 只做格式和范围的校验, 速胜倍率、摆放失败率等和其他配置相关的规则由后端校验
  */
-export function toVenueRequest(form: VenueForm, currencies: Currency[], types: ConditionType[]): VenueRequest {
+export function toVenueRequest(form: VenueForm, currencies: Currency[], types: ConditionCatalog): VenueRequest {
   const code = form.code.trim();
   check(CODE_PATTERN.test(code) ? null : '代码需为 1-24 个小写字母、数字或下划线');
   const name = form.name.trim();
@@ -387,7 +383,6 @@ export function toVenueRequest(form: VenueForm, currencies: Currency[], types: C
       '入场代价中不能有出价货币, 出价货币的入场费由对局验算自动算出' :
       null,
   );
-  check(form.requirements.length > MAX_REQUIREMENTS ? `入场条件最多 ${MAX_REQUIREMENTS} 个` : null);
   check(form.allowedItems.length > MAX_ALLOWED_ITEMS ? `允许的道具最多 ${MAX_ALLOWED_ITEMS} 个` : null);
 
   const rounds = readNumber(form.rounds, {label: '轮数', min: 1, max: 10});
@@ -402,7 +397,7 @@ export function toVenueRequest(form: VenueForm, currencies: Currency[], types: C
     ranked_enabled: form.rankedEnabled,
     bid_currency: form.bidCurrency,
     entry_cost: fromBundleDrafts(form.entryCost, currencies, '入场代价'),
-    requirements: fromConditionDrafts(form.requirements, types, '入场条件', currencies),
+    requirements: readCondition(form.requirements, types, '入场条件'),
     lots: fromLots(form),
     auction: {
       rounds,

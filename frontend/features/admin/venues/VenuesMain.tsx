@@ -22,7 +22,8 @@ import {ItemAdminService} from '@/lib/services/item/admin';
 import {LootAdminService} from '@/lib/services/loot/admin';
 import {VenueAdminService} from '@/lib/services/venue/admin';
 import type {BotPersona} from '@/lib/services/bot';
-import type {ConditionType} from '@/lib/services/condition';
+import {emptyCatalog} from '@/features/admin/editors';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {ItemEffect} from '@/lib/services/item';
 import type {LootPoolListItem} from '@/lib/services/loot';
@@ -63,7 +64,7 @@ export function VenuesMain() {
 
   const catalog = useAdminCatalog();
   const [pools, setPools] = useState<LootPoolListItem[] | null>(null);
-  const [types, setTypes] = useState<ConditionType[] | null>(null);
+  const [types, setTypes] = useState<ConditionCatalog | null>(null);
   const [effects, setEffects] = useState<ItemEffect[] | null>(null);
   const [personas, setPersonas] = useState<BotPersona[] | null>(null);
 
@@ -77,13 +78,13 @@ export function VenuesMain() {
     if (!isAdmin) return;
     Promise.all([
       LootAdminService.listLootPools({current: 1, size: OPTION_LIMIT}),
-      ConditionAdminService.listConditionTypes(),
+      ConditionAdminService.catalog('venue.entry'),
       ItemAdminService.listItemEffects(),
       BotAdminService.listPersonas({current: 1, size: OPTION_LIMIT}),
     ])
         .then(([poolData, typeData, effectData, personaData]) => {
           setPools(poolData.pools);
-          setTypes(typeData.types);
+          setTypes(typeData);
           setEffects(effectData.effects);
           setPersonas(personaData.personas);
         })
@@ -96,7 +97,7 @@ export function VenuesMain() {
       items: catalog.items,
       currencies: catalog.currencies,
       pools: pools ?? [],
-      types: types ?? [],
+      types: types ?? emptyCatalog,
       effects: effects ?? [],
       personas: personas ?? [],
       loaded: catalog.loaded && pools !== null && types !== null && effects !== null && personas !== null,

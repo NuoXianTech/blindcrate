@@ -1,41 +1,12 @@
-import {bundleText} from '@/features/admin/editors';
-import type {Condition, ConditionField, ParamValue} from '@/lib/services/condition';
+import {bundleText, conditionText} from '@/features/admin/editors';
 import type {AdminMail, MailBroadcastRequest} from '@/lib/services/mailbox';
-import type {Bundle} from '@/lib/services/reward';
 import {formatDateTime} from '@/lib/utils';
 import type {ComposeOptions} from './ComposeDialog';
-
-function conditionText(condition: Condition, options: ComposeOptions): string {
-  const type = options.types.find((t) => t.type === condition.type);
-  const fields = Object.entries(condition.params ?? {}).map(([key, value]) => {
-    const field = type?.fields?.find((f) => f.key === key);
-    return `${field?.label ?? key} ${paramText(value, field, options)}`;
-  });
-  const label = type?.label ?? condition.type;
-  return fields.length ? `${label}（${fields.join('，')}）` : label;
-}
-
-function paramText(value: ParamValue, field: ConditionField | undefined, options: ComposeOptions): string {
-  const bundle = (b: Bundle) => bundleText(b, options.items, options.currencies).join('、');
-  if (typeof value === 'boolean') return value ? '是' : '否';
-  if (typeof value === 'number' && field?.unit === 'bp') return `${value / 100}%`;
-  if (typeof value === 'string' && value && field?.input === 'datetime') return formatDateTime(value);
-  if (field?.type === 'bundle') return bundle(value as Bundle);
-  if (Array.isArray(value)) {
-    return value.map((v) => {
-      if (typeof v !== 'object') return paramText(v, field, options);
-      return 'type' in v ? conditionText(v, options) : bundle(v);
-    }).join('、');
-  }
-  if (typeof value === 'object') return JSON.stringify(value);
-  return field?.options?.find((o) => o.value === String(value))?.label ?? String(value);
-}
 
 /** 确认时展示即将提交的内容，查看详情时展示已发送的内容。 */
 export function MailPreview({mail, options}: { mail: AdminMail | MailBroadcastRequest; options: ComposeOptions }) {
   const draft = 'include_new_users' in mail;
   const broadcast = draft ? mail : mail.broadcast;
-  const conditions = broadcast?.requirements ?? [];
   const attachments = bundleText(mail.attachments, options.items, options.currencies);
   const audience = draft ? (mail.include_new_users ? '全服玩家（含之后注册的玩家）' : '发送时已注册的玩家') :
     mail.broadcast ? (mail.broadcast.registered_before ? `${formatDateTime(mail.broadcast.registered_before)} 前注册的玩家` : '全服玩家（含之后注册的玩家）') :
@@ -48,11 +19,7 @@ export function MailPreview({mail, options}: { mail: AdminMail | MailBroadcastRe
       {broadcast && (
         <>
           <dt>收件条件</dt>
-          <dd>{conditions.length ? (
-            <ol className="list-decimal space-y-1 pl-4">
-              {conditions.map((c, i) => <li key={i}>{conditionText(c, options)}</li>)}
-            </ol>
-          ) : '不限'}</dd>
+          <dd>{conditionText(broadcast.requirements, options.types)}</dd>
         </>
       )}
       <dt>附件</dt><dd className="whitespace-pre-wrap">{attachments.join('\n') || '无'}</dd>

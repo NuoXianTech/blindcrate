@@ -12,7 +12,7 @@ import {useSite} from '@/features/site';
 import {useSubmit} from '@/hooks/use-submit';
 import {VenueAdminService} from '@/lib/services/venue/admin';
 import type {BotPersona} from '@/lib/services/bot';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {AdminItem, ItemEffect} from '@/lib/services/item';
 import type {LootPoolListItem} from '@/lib/services/loot';
 import type {AdminVenue, AuctionRule, Simulation} from '@/lib/services/venue';
@@ -33,7 +33,7 @@ export interface VenueOptions {
   items: AdminItem[];
   currencies: Currency[];
   pools: LootPoolListItem[];
-  types: ConditionType[];
+  types: ConditionCatalog;
   /** 物品的使用效果, 用于筛选能在对局中使用的道具 */
   effects: ItemEffect[];
   /** 人机风格, 每个模式从中选择出场的风格 */
@@ -94,7 +94,7 @@ function VenueEditor({venue, options, onClose, onSaved}: Omit<VenueDialogProps, 
   const pending = save.pending || simulate.pending;
   const {economy} = useSite();
   const [form, setForm] = useState<VenueForm>(() =>
-    toVenueForm(venue ? toRequest(venue) : null, {currencies, types, baseCurrency: economy.base_currency}),
+    toVenueForm(venue ? toRequest(venue) : null, {currencies, baseCurrency: economy.base_currency}),
   );
   const [tab, setTab] = useState('basic');
   const [simulation, setSimulation] = useState<Simulation | null>(venue?.simulation ?? null);

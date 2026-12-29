@@ -127,8 +127,8 @@ export interface MailBroadcast {
   title: string;
   content: string;
   attachments: Bundle;
-  /** 收件条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 收件条件表达式 */
+  requirements: Condition;
   /** 只发给这个时间之前注册的用户, 为空时之后注册的也能收到 */
   registered_before: string | null;
   expires_at: string;
@@ -144,7 +144,7 @@ export interface MailBroadcastRequest {
   title: string;
   content: string;
   attachments: Bundle;
-  requirements: Condition[];
+  requirements: Condition;
   /** 发送之后注册的用户也能收到 */
   include_new_users: boolean;
   expire_days: number;

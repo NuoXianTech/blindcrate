@@ -8,7 +8,8 @@ import {useAuth} from '@/features/auth';
 import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {MailboxAdminService} from '@/lib/services/mailbox/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import {emptyCatalog} from '@/features/admin/editors';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import {toErrorMessage, type CodeLabel} from '@/lib/services/core';
 import {ComposeDialog} from './ComposeDialog';
 import {MailList} from './MailList';
@@ -17,7 +18,7 @@ export function MailsMain() {
   const {user: me} = useAuth();
   const isAdmin = !!me?.is_admin;
   const catalog = useAdminCatalog();
-  const [types, setTypes] = useState<ConditionType[] | null>(null);
+  const [types, setTypes] = useState<ConditionCatalog | null>(null);
   const [sources, setSources] = useState<CodeLabel[]>([]);
 
   const [composing, setComposing] = useState(false);
@@ -25,8 +26,8 @@ export function MailsMain() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    ConditionAdminService.listConditionTypes()
-        .then((data) => setTypes(data.types))
+    ConditionAdminService.catalog('mailbox.receive')
+        .then((data) => setTypes(data))
         .catch((err) => toast.error(toErrorMessage(err)));
     MailboxAdminService.listSources()
         .then((data) => setSources(data.sources))
@@ -34,7 +35,7 @@ export function MailsMain() {
   }, [isAdmin]);
 
   if (!isAdmin) return null;
-  const options = {items: catalog.items, currencies: catalog.currencies, types: types ?? [], conditionsLoaded: types !== null};
+  const options = {items: catalog.items, currencies: catalog.currencies, types: types ?? emptyCatalog, conditionsLoaded: types !== null};
 
   return (
     <div className="flex flex-col gap-4">

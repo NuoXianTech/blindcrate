@@ -463,8 +463,8 @@ export interface AdminVenue {
   bid_currency: string;
   /** 入场代价, 数量为正数, 开局时扣除; 不能有出价货币, 出价货币的入场费由对局验算求出 */
   entry_cost: Bundle;
-  /** 入场条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 入场条件表达式 */
+  requirements: Condition;
   /** 仓库: 一局开拍几个货仓, 从哪些档次中抽 */
   lots: LotRule;
   auction: AuctionRule;

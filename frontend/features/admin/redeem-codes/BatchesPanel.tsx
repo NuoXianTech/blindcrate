@@ -1,5 +1,6 @@
 'use client';
 
+import {conditionCount} from '@/features/admin/editors';
 import {useState} from 'react';
 import {CopyPlus, Pencil, Plus, Power, Search, Ticket, Trash2} from 'lucide-react';
 import {toast} from 'sonner';
@@ -143,7 +144,7 @@ export function BatchesPanel({options}: { options: BatchOptions }) {
                       <div className="flex flex-col">
                         <span>{usesText(b.max_uses)}</span>
                         <span>{b.user_limit === 0 ? '每人不限个数' : `每人最多 ${b.user_limit} 个`}</span>
-                        {b.requirements.length > 0 && <span>{b.requirements.length} 个使用条件</span>}
+                        {conditionCount(b.requirements) > 0 && <span>{conditionCount(b.requirements)} 个使用条件</span>}
                       </div>
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
