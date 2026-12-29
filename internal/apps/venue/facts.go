@@ -120,6 +120,27 @@ func RegisterMatchMetric(metric string) {
 	}, func(p matchFilter) engine.Dependency { return p.dep(metric) })
 }
 
+// 指定地图的条件必须显式选择地图，避免遗漏参数时统计全部对局。
+type requiredVenueFilter struct {
+	Venue  string `json:"venue" label:"地图" input:"venue" binding:"required,max=32"`
+	Mode   string `json:"mode" label:"模式" options:"pve:人机,ranked:排位" help:"留空为全部模式" binding:"omitempty,oneof=pve ranked"`
+	Period string `json:"period" label:"周期" input:"period" binding:"max=16"`
+}
+
+func (p requiredVenueFilter) CheckParams() string { return matchFilter(p).CheckParams() }
+
+func (p requiredVenueFilter) Validate(tx *gorm.DB) (string, error) {
+	return matchFilter(p).Validate(tx)
+}
+
+func registerVenueCount(metric, label, description string) {
+	condition.RegisterLookup(engine.Fact[requiredVenueFilter, int64]{
+		Key: "venue." + metric, Label: "指定地图" + label, Category: "地图统计",
+		Kind: engine.Integer, Description: description,
+		Describe: func(p requiredVenueFilter) string { return matchFilter(p).label() + label },
+	}, func(p requiredVenueFilter) engine.Dependency { return matchFilter(p).dep(metric) })
+}
+
 type profitFilter struct {
 	Venue    string `json:"venue" label:"地图" input:"venue" binding:"max=32"`
 	Mode     string `json:"mode" label:"模式" options:"pve:人机,ranked:排位" binding:"omitempty,oneof=pve ranked"`
@@ -178,6 +199,8 @@ func init() {
 	}})
 	RegisterMatchMetric(stats.MetricMatches)
 	RegisterMatchMetric(stats.MetricWins)
+	registerVenueCount(stats.MetricMatches, "游玩次数", "统计在所选地图完成的对局数。")
+	registerVenueCount(stats.MetricWins, "获胜次数", "统计在所选地图获得第 1 名的对局数。")
 	RegisterMatchMetric(effect.MetricItemUsed)
 	condition.RegisterLookup(engine.Fact[profitFilter, int64]{
 		Key: "stats.profit", Label: "净收益", Category: "对局统计", Kind: engine.Money,

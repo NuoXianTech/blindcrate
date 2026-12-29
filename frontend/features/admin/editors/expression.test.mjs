@@ -10,6 +10,17 @@ const leaf = {...newLeaf(fact), params: {venue: 'dock'}, value: 3};
 const group = {op: 'and', children: [leaf]};
 const read = (draft) => validateCondition(draft, catalog);
 
+test('指定地图的游玩次数和获胜次数必须选择地图', () => {
+  for (const key of ['venue.matches', 'venue.wins']) {
+    const metric = {...fact, key, fields: [{...venue, required: true}]};
+    const options = {...catalog, facts: [metric]};
+    const draft = newLeaf(metric);
+    assert.throws(() => validateCondition(draft, options), /地图/);
+    const selected = {...draft, params: {venue: 'dock'}, value: 5};
+    assert.deepEqual(validateCondition(JSON.stringify(selected), options), selected);
+  }
+});
+
 test('地图条件支持单节点及组合，JSON 往返保留顺序和数值', () => {
   const large = {...leaf, value: integerInput('9223372036854775807')};
   assert.deepEqual(read(JSON.stringify(leaf)), leaf);

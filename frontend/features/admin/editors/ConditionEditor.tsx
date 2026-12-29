@@ -43,7 +43,7 @@ function Action({title, click, disabled, children}: {
   );
 }
 
-const shortcuts = [['stats.matches', '地图游玩次数'], ['stats.wins', '地图胜利次数']];
+const shortcuts = ['venue.matches', 'venue.wins'];
 const pretty = (node: Condition) => JSON.stringify(node, null, 2);
 
 export function ConditionEditor(props: EditorProps) {
@@ -172,10 +172,10 @@ export function ConditionEditor(props: EditorProps) {
                 onClick={() => add({op: 'and', children: [newLeaf()]})}><FolderPlus />分组</Button>
               {clip && <Button type="button" size="sm" variant="ghost" disabled={disabled || full || remaining < nodeCount(clip) || level + depth(clip) > catalog.max_depth}
                 onClick={() => add(structuredClone(clip))}><ClipboardPaste />粘贴</Button>}
-              {shortcuts.map(([key, label]) => {
+              {shortcuts.map((key) => {
                 const f = catalog.facts.find((item) => item.key === key);
                 return f && <Button key={key} type="button" size="sm" variant="link" disabled={disabled || full}
-                  onClick={() => add(newLeaf(f))}>{label}</Button>;
+                  onClick={() => add(newLeaf(f))}>{f.label}</Button>;
               })}
             </div>
           </div>

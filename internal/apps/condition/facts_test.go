@@ -77,6 +77,9 @@ func TestStatDimensions(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
+		rule("venue.matches", `{}`, "1"),
+		rule("venue.wins", `{"venue":""}`, "1"),
+		rule("venue.matches", `{"venue":"dock:ranked"}`, "1"),
 		rule("stats.wins", `{"mode":"free"}`, "1"),
 		rule("stats.matches", `{"venue":"dock:ranked"}`, "1"),
 		rule("stats.matches", `{"period":"never"}`, "1"),
@@ -176,6 +179,9 @@ func TestBusinessStatsSQL(t *testing.T) {
 	dock := `{"venue":"dock"}`
 	rules := []string{
 		rule("stats.matches", dock, "12"), rule("stats.wins", dock, "5"), rule("stats.win_rate", dock, "4166"),
+		rule("venue.matches", dock, "12"), rule("venue.wins", dock, "5"),
+		rule("venue.wins", `{"venue":"dock","mode":"ranked","period":"week"}`, "3"),
+		rule("venue.matches", `{"venue":"pier"}`, "0"),
 		rule("stats.wins", `{"venue":"dock","mode":"ranked","period":"week"}`, "3"),
 		rule("stats.profit", `{"venue":"dock","currency":"chip"}`, "-30"),
 		rule("stats.matches", `{"venue":"pier"}`, "0"),
@@ -229,8 +235,11 @@ func TestBusinessCatalogSQL(t *testing.T) {
 	for _, fact := range catalog {
 		byKey[fact.Key] = fact
 	}
-	for _, key := range []string{"stats.matches", "stats.wins", "stats.win_rate", "stats.profit", "stats.bid_won", "stats.item_used"} {
+	for _, key := range []string{"venue.matches", "venue.wins", "stats.matches", "stats.wins", "stats.win_rate", "stats.profit", "stats.bid_won", "stats.item_used"} {
 		fields := byKey[key].Fields
+		if strings.HasPrefix(key, "venue.") && (len(fields) == 0 || !fields[0].Required) {
+			t.Errorf("%s: 地图应为必填项", key)
+		}
 		if len(fields) < 3 || fields[0].Key != "venue" || len(fields[0].Options) != 1 || fields[0].Options[0].Label != "码头仓库" ||
 			fields[1].Key != "mode" || len(fields[1].Options) != 2 || fields[2].Key != "period" || fields[2].Default != "total" {
 			t.Errorf("%s: %+v", key, fields)
