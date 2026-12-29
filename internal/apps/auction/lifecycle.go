@@ -38,7 +38,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// OnTimeout 出价阶段到期时没提交的真人视为不加价, 判定本轮; 开箱阶段到期时仓库已结算则对局结束, 否则开拍下一个拍品
+// OnTimeout 出价阶段到期时没提交的真人视为不加价, 判定本轮; 拍品间的开箱阶段到期时开拍下一件
 func (vm *venueMode) OnTimeout(tx *gorm.DB, m *match.Match, _ []match.Player) (*match.Phase, error) {
 	st, err := loadState(tx, m)
 	if err != nil {
@@ -48,25 +48,19 @@ func (vm *venueMode) OnTimeout(tx *gorm.DB, m *match.Match, _ []match.Player) (*
 	case PhaseBidding:
 		return st.resolveRound(tx, true)
 	case PhaseReveal:
-		if st.auction.Outcome != "" {
-			return &match.Phase{Finish: true}, nil
-		}
 		return st.startLot(tx)
 	}
 	return nil, fmt.Errorf("auction: unknown phase %s of match %d", m.Phase, m.ID)
 }
 
 // OnCancel 仓库还没结算时取消: 已结算的拍品不变; 还没有拍品成交时退还正式局真人的入场代价;
-// 退还还没结算的拍品上用掉的道具, 解冻剩余的带入资金。仓库已结算(最后的开箱阶段)时什么都不做
+// 退还还没结算的拍品上用掉的道具, 解冻剩余的带入资金。
 func (vm *venueMode) OnCancel(tx *gorm.DB, m *match.Match, _ []match.Player) error {
 	st, err := loadState(tx, m)
 	if err != nil {
 		return err
 	}
 	a := &st.auction
-	if a.Outcome != "" {
-		return nil
-	}
 	uses, err := loadUses(tx, m.ID)
 	if err != nil {
 		return err
@@ -110,17 +104,18 @@ func biddingPhase(rule *venue.AuctionRule, round int32) *match.Phase {
 	return &match.Phase{Name: PhaseBidding, Round: round, Duration: time.Duration(rule.RoundSeconds) * time.Second}
 }
 
-// revealPhase 扫描完后只等拍品间隔，最后一个拍品改用结算展示时长并释放玩家。
-func (st *state) revealPhase(round int32, scan time.Duration) *match.Phase {
-	a := &st.auction
-	last := st.lot.LotNo >= a.LotCount
-	wait := a.Venue.GapSeconds
-	if last {
-		wait = a.Venue.Auction.RevealSeconds
+// phaseAfterLot 最后一件拍品直接结束。只有拍品之间需要服务端同步扫描和间隔。
+func (st *state) phaseAfterLot(tx *gorm.DB, round int32) (*match.Phase, error) {
+	if st.lot.LotNo == st.auction.LotCount {
+		return &match.Phase{Round: round, Finish: true}, nil
+	}
+	scan, err := st.lotScanDuration(tx)
+	if err != nil {
+		return nil, err
 	}
 	// 与客户端的 scan_from 使用同一起点，结算写库耗时不延长开箱。
-	endsAt := st.lot.SettledAt.Add(scan + time.Duration(wait)*time.Second)
-	return &match.Phase{Name: PhaseReveal, Round: round, EndsAt: endsAt, Release: last}
+	endsAt := st.lot.SettledAt.Add(scan + time.Duration(st.auction.Venue.GapSeconds)*time.Second)
+	return &match.Phase{Name: PhaseReveal, Round: round, EndsAt: endsAt}, nil
 }
 
 // prepareBots 为所有机器座位预编译一次强类型决策器, 避免逐轮推进时反复 JSON 编解码参数; 编译失败时保留为决策错误由调用方记日志降级
@@ -183,9 +178,9 @@ func (st *state) resolveRound(tx *gorm.DB, waited bool) (*match.Phase, error) {
 	return st.advance(tx, s, waited)
 }
 
-// advance 按 s 结束本轮(人机出价并判定, 见 warehouse.closeRound)并写入结果: 当前拍品成交或流拍时结算并进入开箱, 否则进入下一轮
+// advance 按 s 结束本轮(人机出价并判定, 见 warehouse.closeRound)并写入结果: 当前拍品成交或流拍时结算, 否则进入下一轮
 //
-// 最后一个拍品开箱时结算仓库，玩家可以离开去排下一局。
+// 最后一个拍品和仓库在同一事务中结算并结束对局。
 // 没有真人可以出价的轮次(只有人机并列的加轮、真人的剩余资金都不够起拍价)不等待超时, 直接结束下一轮。
 // waited 为本轮是否等待过真人出价: 是时人机的出价时间见 botBidAt; 否则没有真人可比, 为现在。
 func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, error) {
@@ -222,12 +217,11 @@ func (st *state) advance(tx *gorm.DB, s *warehouse, waited bool) (*match.Phase, 
 			if err := st.settleLot(tx, res.Verdict); err != nil {
 				return nil, err
 			}
-			scan, err := st.lotScanDuration(tx)
+			phase, err := st.phaseAfterLot(tx, res.Round)
 			if err != nil {
 				return nil, err
 			}
-			phase := st.revealPhase(res.Round, scan)
-			if phase.Release {
+			if phase.Finish {
 				if err := st.settleWarehouse(tx); err != nil {
 					return nil, err
 				}

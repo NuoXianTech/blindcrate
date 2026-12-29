@@ -304,7 +304,7 @@ func waitForUpdate(ctx context.Context, c caller, in waitInput) (game, error) {
 		}
 		expired := !time.Now().Before(end)
 		if m != nil {
-			terminal := m.Status != match.StatusPlaying || m.ReleasedAt != nil
+			terminal := m.Status != match.StatusPlaying
 			if expired && in.Compact && !terminal && m.Version == in.AfterVersion && checked && seen == m.Version {
 				return game{RequestID: in.RequestID, Status: m.Status, Version: m.Version, Unchanged: true}, nil
 			}

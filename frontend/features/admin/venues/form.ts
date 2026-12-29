@@ -103,7 +103,6 @@ export interface VenueForm {
   coverage: string;
   rounds: string;
   roundSeconds: string;
-  revealSeconds: string;
   /** 长度保持为轮数减 1 */
   quickWin: string[];
   maxExtraRounds: string;
@@ -189,7 +188,6 @@ const DEFAULT_REQUEST: VenueRequest = {
   auction: {
     rounds: 5,
     round_seconds: 20,
-    reveal_seconds: 10,
     quick_win: RECOMMENDED_QUICK_WIN.slice(0, 4),
     max_extra_rounds: 1,
   },
@@ -251,7 +249,6 @@ export function toVenueForm(venue: VenueRequest | null, {currencies, types, base
     coverage: ratioInput(v.lots.coverage, PERCENT_DECIMALS),
     rounds: String(v.auction.rounds),
     roundSeconds: String(v.auction.round_seconds),
-    revealSeconds: String(v.auction.reveal_seconds),
     quickWin: resizeQuickWin(v.auction.quick_win.map((x) => ratioInput(x, MULTIPLE)), v.auction.rounds),
     maxExtraRounds: String(v.auction.max_extra_rounds),
     botsPve: toWeightDrafts(v.bots.pve ?? []),
@@ -410,7 +407,6 @@ export function toVenueRequest(form: VenueForm, currencies: Currency[], types: C
     auction: {
       rounds,
       round_seconds: readNumber(form.roundSeconds, {label: '每轮时长', min: 5, max: 120, unit: ' 秒'}),
-      reveal_seconds: readNumber(form.revealSeconds, {label: '开箱时长', min: 3, max: 60, unit: ' 秒'}),
       quick_win: form.quickWin.map((x, i) =>
         readNumber(x, {label: `第 ${i + 1} 轮速胜倍率`, min: 10000, max: 100000, decimals: MULTIPLE, unit: ' 倍'}),
       ),

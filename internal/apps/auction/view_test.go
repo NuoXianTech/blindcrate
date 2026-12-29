@@ -172,33 +172,34 @@ func TestStateLotCacheAndScanDuration(t *testing.T) {
 	}
 }
 
-func TestRevealPhase(t *testing.T) {
-	const scan = 1050 * time.Millisecond
+func TestPhaseAfterLot(t *testing.T) {
 	settledAt := time.UnixMilli(123456)
 	for _, tc := range []struct {
-		name       string
-		lot, count int32
-		gap        int32
-		scan, want time.Duration
-		release    bool
+		name                    string
+		lot, count, gap, scanMs int32
+		wait                    time.Duration
+		finish                  bool
 	}{
-		{"between lots", 2, 3, 2, scan, scan + 2*time.Second, false},
-		{"no gap", 1, 2, 0, scan, scan, false},
+		{"between lots", 2, 3, 2, 1050, 3050 * time.Millisecond, false},
+		{"no gap", 1, 2, 0, 1050, 1050 * time.Millisecond, false},
 		{"no scan or gap", 1, 2, 0, 0, 0, false},
-		{"last lot", 3, 3, 2, scan, scan + 10*time.Second, true},
-		{"only lot", 1, 1, 2, scan, scan + 10*time.Second, true},
+		{"last lot", 3, 3, 2, 1050, 0, true},
+		{"only lot", 1, 1, 2, 1050, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := state{
-				auction: Match{Lot: tc.lot, LotCount: tc.count, Venue: Snapshot{
-					GapSeconds: tc.gap,
-					Auction:    venue.AuctionRule{RevealSeconds: 10},
-				}},
-				lot: &Lot{LotNo: tc.lot, SettledAt: &settledAt},
+				auction: Match{Lot: tc.lot, LotCount: tc.count, Venue: Snapshot{GapSeconds: tc.gap}},
+				lot:     &Lot{LotNo: tc.lot, SettledAt: &settledAt},
 			}
-			want := match.Phase{Name: PhaseReveal, Round: 7, EndsAt: settledAt.Add(tc.want), Release: tc.release}
-			if got := st.revealPhase(7, tc.scan); *got != want {
-				t.Fatalf("revealPhase() = %+v, want %+v", *got, want)
+			// 最后一件不能依赖扫描时长查询。
+			want := match.Phase{Round: 7, Finish: tc.finish}
+			if !tc.finish {
+				st.lotItemsNo = tc.lot
+				st.lotItems = []DepotItem{{ScanMs: tc.scanMs}}
+				want.Name, want.EndsAt = PhaseReveal, settledAt.Add(tc.wait)
+			}
+			if got, err := st.phaseAfterLot(nil, 7); err != nil || *got != want {
+				t.Fatalf("phaseAfterLot() = %+v, %v, want %+v", got, err, want)
 			}
 		})
 	}

@@ -113,7 +113,7 @@ func AuthorizeAgent(tx *gorm.DB, code string, tokenID, userID uint64, itemID uin
 	return cfg, t, nil
 }
 
-// AgentMatch 只允许发起该次匹配的密钥查询。已释放的对局仍可读取结算。
+// AgentMatch 只允许发起该次匹配的密钥查询。对局结束后仍可读取结算。
 func AgentMatch(ctx context.Context, t *agent.Token, request string) (*Match, error) {
 	var m Match
 	err := db.DB(ctx).Joins("JOIN match_players mp ON mp.match_id = matches.id").
@@ -290,7 +290,7 @@ func CurrentAgentRequest(ctx context.Context, t *agent.Token) (string, error) {
 		return q.RequestID, nil
 	}
 	var req []string
-	err = db.DB(ctx).Model(&Player{}).Joins("JOIN matches m ON m.id=match_players.match_id").Where("match_players.user_id=? AND match_players.agent_token_id=? AND m.status=? AND m.released_at IS NULL", t.UserID, t.ID, StatusPlaying).Limit(1).Pluck("agent_request", &req).Error
+	err = db.DB(ctx).Model(&Player{}).Joins("JOIN matches m ON m.id=match_players.match_id").Where("match_players.user_id=? AND match_players.agent_token_id=? AND m.status=?", t.UserID, t.ID, StatusPlaying).Limit(1).Pluck("agent_request", &req).Error
 	if len(req) == 0 {
 		return "", err
 	}

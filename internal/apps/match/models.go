@@ -38,11 +38,10 @@ type Match struct {
 	PublicID    PublicID   `gorm:"type:uuid;not null;default:gen_random_uuid();uniqueIndex:uniq_matches_public_id;<-:create" json:"public_id" swaggertype:"string"` // 玩家看到的 22 位对局编号
 	Mode        string     `gorm:"size:32;not null" json:"mode"`                                                                                                    // 玩法代码
 	Status      string     `gorm:"size:16;not null;index:idx_matches_status_phase_ends_at,priority:1" json:"status"`                                                // playing、finished 或 cancelled
-	Phase       string     `gorm:"size:32;not null;default:''" json:"phase"`                                                                                        // 当前阶段, 由玩法定义; 结束后保留最后一个阶段
+	Phase       string     `gorm:"size:32;not null;default:''" json:"phase"`                                                                                        // 当前阶段, 由玩法定义; 正常结束后为空
 	Round       int32      `gorm:"not null;default:0" json:"round"`                                                                                                 // 当前轮次, 由玩法定义
 	PhaseEndsAt *time.Time `gorm:"index:idx_matches_status_phase_ends_at,priority:2" json:"phase_ends_at"`                                                          // 当前阶段的截止时间, 不限时或已结束时为空
 	Version     int64      `gorm:"not null;default:0" json:"version"`                                                                                               // 每次切换阶段加 1, 用于丢弃过期的超时任务和推送
-	ReleasedAt  *time.Time `json:"released_at"`                                                                                                                     // 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放
 	CreatedAt   time.Time  `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
 	UpdatedAt   time.Time  `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
 	FinishedAt  *time.Time `json:"finished_at"` // 结束或取消的时间

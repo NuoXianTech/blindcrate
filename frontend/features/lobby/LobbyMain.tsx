@@ -163,9 +163,8 @@ function LobbyContent() {
   useWsEvent<MatchView>(MATCH_MESSAGES.updated, (view) => {
     const previous = updates.current.get(view.id);
     if (previous && view.version <= previous.version) return;
-    const active = view.status === MATCH_STATUS.playing && !view.released_at;
+    const active = view.status === MATCH_STATUS.playing;
     updates.current.set(view.id, {version: view.version, active});
-    // 已释放的对局只剩开箱展示, 离开后不再拉回去
     if (!active) {
       if (latestStatus.current?.match_id === view.id) applyStatus({queue: null, match_id: null});
       return;

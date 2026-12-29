@@ -17,7 +17,7 @@ import {AUCTION_OUTCOME, type AuctionAdminView, type AuctionPlayer, type LotView
 import {toErrorMessage} from '@/lib/services/core';
 import {MATCH_STATUS, type AdminMatch, type AdminMatchPlayer} from '@/lib/services/match';
 import {formatAmount, formatDateTime} from '@/lib/utils';
-import {phaseLabel, statusOf} from './constants';
+import {STATUS_LABELS, phaseLabel} from './constants';
 
 /**
  * 对局详情: 时间、每个座位, 暗拍还显示每个拍品的档次、价值和成交结果, 每个座位的带入资金、已花、当前出价、估值和盈亏, 道具的使用记录, 以及各拍品的货仓
@@ -64,7 +64,7 @@ function MatchDetail({match: m, venueName, decimalsOf, onCancel}: {
         .finally(() => setLoading(false));
   }, [m.id, isAuction]);
 
-  const status = statusOf(m);
+  const status = STATUS_LABELS[m.status];
   const currency = auction?.venue.bid_currency ?? '';
   const decimals = decimalsOf(currency);
   // 仓库结束后才有名次和盈亏
@@ -73,7 +73,6 @@ function MatchDetail({match: m, venueName, decimalsOf, onCancel}: {
   const lot = auction?.lots[lotNo - 1];
   const times = [
     {label: '开始', value: m.created_at},
-    {label: '释放', value: m.released_at},
     {label: '结束', value: m.finished_at},
   ];
 
@@ -90,7 +89,7 @@ function MatchDetail({match: m, venueName, decimalsOf, onCancel}: {
         </DialogDescription>
       </DialogHeader>
 
-      <dl className="grid grid-cols-3 gap-3 text-sm">
+      <dl className="grid grid-cols-2 gap-3 text-sm">
         {times.map((t) => (
           <div key={t.label} className="flex flex-col gap-0.5">
             <dt className="text-xs text-muted-foreground">{t.label}</dt>
@@ -247,7 +246,7 @@ function MatchDetail({match: m, venueName, decimalsOf, onCancel}: {
  * 详情中一个拍品的货仓, 不播放开箱扫描, 结算后直接显示全部藏品
  */
 function AdminDepot({view, lot, decimals}: { view: AuctionAdminView; lot: LotView; decimals: number }) {
-  const scan = useScan(lot, view.venue.bid_currency, true);
+  const scan = useScan(lot, view.venue.bid_currency);
   return <Depot view={view} lot={lot} decimals={decimals} scan={scan} />;
 }
 

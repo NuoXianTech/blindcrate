@@ -152,7 +152,7 @@ export function MatchHistoryMain() {
 /** 对局的结果, 如 "拍下 2/3"、"流拍" */
 function resultOf(m: MatchView): { label: string; className?: string } {
   const s = m.summary;
-  if (m.status === MATCH_STATUS.playing && !s?.outcome) return {label: '进行中', className: 'text-primary'};
+  if (m.status === MATCH_STATUS.playing) return {label: '进行中', className: 'text-primary'};
   if (!s?.outcome) return {label: m.status === MATCH_STATUS.cancelled ? '已取消' : '-'};
   if (s.outcome === AUCTION_OUTCOME.sold) {
     return s.won_lots > 0 ?

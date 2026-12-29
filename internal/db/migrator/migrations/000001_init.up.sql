@@ -316,11 +316,10 @@ CREATE TABLE IF NOT EXISTS matches
     public_id     UUID NOT NULL DEFAULT gen_random_uuid(), -- 玩家端对局编号, 使用 Base64URL 编码
     mode          VARCHAR(32) NOT NULL,            -- 玩法代码
     status        VARCHAR(16) NOT NULL,            -- playing、finished 或 cancelled
-    phase         VARCHAR(32) NOT NULL DEFAULT '', -- 当前阶段, 结束后保留最后一个阶段
+    phase         VARCHAR(32) NOT NULL DEFAULT '', -- 当前阶段, 正常结束后为空
     round         INTEGER     NOT NULL DEFAULT 0,
     phase_ends_at TIMESTAMPTZ,                     -- 当前阶段的截止时间, 不限时或已结束时为空
     version       BIGINT      NOT NULL DEFAULT 0,  -- 每次切换阶段加 1
-    released_at   TIMESTAMPTZ,                     -- 玩家可以离开的时间, 之后不再算作进行中的对局
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at   TIMESTAMPTZ
@@ -331,7 +330,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_matches_public_id ON matches (public_id);
 -- 巡检到期仍未推进的对局、异常排位时间窗查询及活跃对局点查
 CREATE INDEX IF NOT EXISTS idx_matches_status_phase_ends_at ON matches (status, phase_ends_at);
 CREATE INDEX IF NOT EXISTS idx_matches_status_created_at ON matches (status, created_at DESC) INCLUDE (mode);
-CREATE INDEX IF NOT EXISTS idx_matches_active ON matches (id) WHERE status = 'playing' AND released_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_matches_active ON matches (id) WHERE status = 'playing';
 
 -- 对局中的座位, 坐的是真人或人机
 CREATE TABLE IF NOT EXISTS match_players

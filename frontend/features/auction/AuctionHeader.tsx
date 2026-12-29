@@ -17,22 +17,20 @@ const URGENT_MS = 5000;
 /**
  * 拍卖桌顶部: 返回大厅、地图和模式、当前拍品和它的轮次、阶段倒计时; 对局进行中不能返回大厅
  */
-export function AuctionHeader({view, finished, locked, remaining}: {
+export function AuctionHeader({view, status, remaining}: {
   view: AuctionView;
-  /** 对局已结束 */
-  finished: boolean;
-  /** 对局进行中且还没释放, 不显示返回大厅 */
-  locked: boolean;
+  status: string;
   /** 当前阶段剩余的毫秒, 不限时为 null */
   remaining: number | null;
 }) {
   const {venue} = view;
+  const finished = status !== MATCH_STATUS.playing;
   const extra = view.lot_round - venue.rounds;
   const lot = `拍品 ${view.lot}/${view.lot_count}`;
 
   let stage: string;
   if (finished) {
-    stage = view.status === MATCH_STATUS.cancelled ? '已取消' : '已结束';
+    stage = status === MATCH_STATUS.cancelled ? '已取消' : '已结束';
   } else if (view.phase === AUCTION_PHASE.reveal) {
     stage = `${lot} · 开箱`;
   } else if (extra > 0) {
@@ -46,7 +44,7 @@ export function AuctionHeader({view, finished, locked, remaining}: {
 
   return (
     <header className="flex items-center gap-3 border-b px-4 py-3">
-      {!locked && (
+      {finished && (
         <Button variant="ghost" size="icon-sm" asChild>
           <Link href={ROUTES.gameHome} aria-label="返回大厅">
             <ChevronLeft />

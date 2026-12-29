@@ -64,8 +64,6 @@ export interface LotsView {
 export interface AuctionRule {
   rounds: number;
   round_seconds: number;
-  /** 最后一个拍品扫描完后的停留秒数，其他拍品只等 gap_seconds */
-  reveal_seconds: number;
   /** 前 rounds-1 轮的速胜倍率, 基点; 第一名不低于第二名的这么多倍且不低于速胜下限时直接成交 */
   quick_win: number[];
   max_extra_rounds: number;
@@ -511,7 +509,7 @@ export interface RecalibrateData {
 }
 
 /** 管理员配置的拍卖参数, 金额和比例由后端按模拟结果推导 */
-export type AuctionSettings = Pick<AuctionRule, 'rounds' | 'round_seconds' | 'reveal_seconds' | 'quick_win' | 'max_extra_rounds'>;
+export type AuctionSettings = Pick<AuctionRule, 'rounds' | 'round_seconds' | 'quick_win' | 'max_extra_rounds'>;
 
 /** 新建、修改或模拟地图, 修改时也需提交全部字段; 拍卖的金额和比例不需要提交, 提交了也会被覆盖 */
 export type VenueRequest = Omit<AdminVenue, 'id' | 'lots' | 'auction' | 'simulation' | 'created_at' | 'updated_at'> & {

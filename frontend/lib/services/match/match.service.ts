@@ -24,7 +24,7 @@ export class MatchService extends BaseService {
     return this.get<ListMatchesData>('/matches', {params});
   }
 
-  /** 当前用户进行中且还没释放的对局, 没有时为 null */
+  /** 当前用户进行中的对局, 没有时为 null */
   static getCurrentMatch() {
     return this.get<MatchView | null>('/matches/current');
   }

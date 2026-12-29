@@ -228,7 +228,7 @@ func standardVenue() *venue.Venue {
 		PveEnabled:    true,
 		RankedEnabled: true,
 		Lots:          venue.LotRule{Min: 1, Max: 1, Tiers: []venue.Tier{{Code: "standard", Name: "标准", Weight: 1, Depot: venue.DepotRule{Grid: venue.Grid{Width: 6, Height: 6}}}}},
-		Auction:       venue.AuctionRule{Rounds: 5, RoundSeconds: 20, RevealSeconds: 5, QuickWin: []int32{23000, 18975, 18630, 17825}, MaxExtraRounds: 1},
+		Auction:       venue.AuctionRule{Rounds: 5, RoundSeconds: 20, QuickWin: []int32{23000, 18975, 18630, 17825}, MaxExtraRounds: 1},
 		Pve:           venue.PveRule{ValueFactor: venue.BasisPoints},
 	}
 	v.Simulation.Ranked = standardStats()

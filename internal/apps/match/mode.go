@@ -40,8 +40,7 @@ type Phase struct {
 	Round    int32         // 第几轮, 没有轮次时为 0
 	Duration time.Duration // 从切换阶段开始的时长，与 EndsAt 都为零时不限时
 	EndsAt   time.Time     // 已知的精确截止时间，与 Duration 互斥，已过期时提交后立即推进
-	Release  bool          // 玩家已结算, 从这个阶段起可以离开并加入新的队列, 之后的阶段只用于展示(如开箱动画); 释放后不能撤销
-	Finish   bool          // 对局结束, 为 true 时忽略其他字段
+	Finish   bool          // 正常结束对局，只保留最终轮次
 }
 
 // Mode 一种对战玩法

@@ -9,6 +9,7 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {useAuth} from '@/features/auth';
 import {useCountdown} from '@/hooks/use-countdown';
 import {useBlockLeave} from '@/hooks/use-navigation-lock';
+import {auctionSync} from './sync';
 import {useAuctionAudio} from './hooks/use-auction-audio';
 import {useScan} from '@/features/auction/hooks/use-scan';
 import {useWsConnected, useWsEvent} from '@/hooks/use-ws';
@@ -105,15 +106,16 @@ export function AuctionMain({matchId}: { matchId: string }) {
     if (data.id === matchId) setMatch((prev) => newer(prev, data));
   });
 
-  const finished = !!match && match.status !== MATCH_STATUS.playing;
-  const remaining = useCountdown(finished ? null : view?.phase_ends_at ?? null);
-  const expired = remaining === 0;
+  const {status, outOfSync} = auctionSync(match, view);
+  const remaining = useCountdown(status === MATCH_STATUS.playing ? view?.phase_ends_at ?? null : null);
+  // 结束后没有阶段截止时间，两路推送只收到一路时也要补拉。
+  const stale = outOfSync || remaining === 0;
 
   useEffect(() => {
-    if (!expired) return;
+    if (!stale) return;
     const timer = setInterval(() => void load(), STALE_RELOAD_MS);
     return () => clearInterval(timer);
-  }, [expired, load]);
+  }, [stale, load]);
 
   if (notFound) {
     return (
@@ -136,6 +138,7 @@ export function AuctionMain({matchId}: { matchId: string }) {
     <AuctionTable
       view={view}
       match={match}
+      status={status}
       decimals={decimals}
       remaining={remaining}
       onView={receive}
@@ -157,9 +160,10 @@ function AuctionSkeleton() {
 }
 
 /** 加载完的拍卖桌, 当前拍品的开箱扫描进度在这里算一次, 货仓、座位和结算按同一进度揭晓 */
-function AuctionTable({view, match, decimals, remaining, onView}: {
+function AuctionTable({view, match, status, decimals, remaining, onView}: {
   view: TableView;
   match: MatchView;
+  status: string;
   decimals: number;
   remaining: number | null;
   /** 出价和用道具后返回的最新视角 */
@@ -175,25 +179,25 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
   const uses = useMemo(() => view.self.uses.filter((u) => u.lot_no === lot.lot_no), [view.self.uses, lot.lot_no]);
   // 格子可以属于别的拍品(如提前看到的下一个拍品), 从全部用过的道具里找
   const intel = useMemo(() => intelPieces(view.self.uses, lot.lot_no), [view.self.uses, lot.lot_no]);
-  const finished = match.status !== MATCH_STATUS.playing;
-  const currentScan = useScan(current, view.venue.bid_currency, finished, view.receivedAt);
+  const finished = status !== MATCH_STATUS.playing;
+  const [skippedMatch, setSkippedMatch] = useState<string | null>(null);
+  const skipped = skippedMatch === view.match_id;
+  const currentScan = useScan(current, view.venue.bid_currency, view.receivedAt, skipped);
   // 其他拍品不播放扫描: 之前的早已扫完, 之后的还没开拍
-  const otherScan = useScan(lot, view.venue.bid_currency, true);
+  const otherScan = useScan(lot, view.venue.bid_currency);
   const scan = viewing ? otherScan : currentScan;
   const agent = match.players.some((p) => p.seat === view.self.seat && p.is_agent);
   const shared = agent && sharedMatch === view.match_id;
   const confirmBid = useAuctionAudio({
-    view, finished, viewing, locked: agent && !shared,
+    view, finished: view.status !== MATCH_STATUS.playing, viewing, skipped, locked: agent && !shared,
     seconds: Math.ceil((remaining ?? 0) / 1000), done: currentScan.done, scanning: currentScan.scanning,
   }, !!view.snapshot, match.created_at);
   const settled = lot.outcome !== '';
-  // 对局开始后不能回到主界面, 直到对局结束或释放(只剩最后的开箱展示)
-  const locked = !finished && !match.released_at;
-  useBlockLeave(locked, () => toast.info('对局进行中, 结束后才能返回大厅'));
+  useBlockLeave(!finished, () => toast.info('对局进行中, 结束后才能返回大厅'));
 
   return (
     <>
-      <AuctionHeader view={view} finished={finished} locked={locked} remaining={remaining} />
+      <AuctionHeader view={view} status={status} remaining={remaining} />
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4">
           {view.lot_count > 1 && (
@@ -221,7 +225,7 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
                 </div>
               )}
               <SeatList view={view} lot={lot} players={match.players} decimals={decimals} revealed={scan.complete} />
-              {agent && !finished && !match.released_at && (
+              {agent && !finished && (
                 <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3">
                   <div className="text-sm">
                     <p className="font-medium">{shared ? '与智能体共同操作' : '智能体对局 · 仅观看'}</p>
@@ -239,9 +243,10 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
                   players={match.players}
                   decimals={decimals}
                   scan={scan}
-                  finished={finished}
-                  released={finished || !!match.released_at}
+                  onSkip={() => setSkippedMatch(view.match_id)}
                 />
+              ) : finished ? (
+                <p className="text-sm text-muted-foreground">正在同步结算结果…</p>
               ) : viewing ? (
                 <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
                   这个拍品还没开拍, 起拍价 {formatAmount(lot.start_price, decimals)}; 轮到它时会自动回到出价
@@ -254,7 +259,7 @@ function AuctionTable({view, match, decimals, remaining, onView}: {
               )}
               <BidHistory view={view} lot={lot} players={match.players} decimals={decimals} />
               <HostPanel view={view} lot={lot} />
-              {(!agent || shared) && !settled && !viewing && view.venue.max_uses > 0 && <ItemBar shared={shared} key={`items:${view.match_id}`} view={view} lot={lot} onUse={onView} />}
+              {(!agent || shared) && !finished && !settled && !viewing && view.venue.max_uses > 0 && <ItemBar shared={shared} key={`items:${view.match_id}`} view={view} lot={lot} onUse={onView} />}
               {uses.length > 0 && (
                 <section className="flex flex-col gap-2">
                   <h2 className="flex items-center justify-between text-sm font-medium">
