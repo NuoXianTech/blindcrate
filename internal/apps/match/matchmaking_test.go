@@ -48,6 +48,17 @@ func TestEnterPhaseDeadline(t *testing.T) {
 	defer pool.Close()
 
 	now := time.Now().Truncate(time.Second)
+	t.Run("finish without a deadline", func(t *testing.T) {
+		ctx, hooks := withCommitHooks(t.Context())
+		m := &Match{ID: 42, Status: StatusPlaying, Phase: "bidding", PhaseEndsAt: &now, Round: 2, Version: 3}
+		if err := enterPhase(tx.WithContext(ctx), m, &Phase{Finish: true, Round: 5}); err != nil {
+			t.Fatal(err)
+		}
+		if m.Status != StatusFinished || m.FinishedAt == nil || m.Phase != "" || m.PhaseEndsAt != nil ||
+			m.Round != 5 || m.Version != 4 || hooks.len() != 0 {
+			t.Fatalf("unexpected final state: %+v, timers = %d", m, hooks.len())
+		}
+	})
 	for _, tc := range []struct {
 		name     string
 		endsAt   time.Time

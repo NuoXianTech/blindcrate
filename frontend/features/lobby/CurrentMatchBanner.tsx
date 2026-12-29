@@ -23,7 +23,7 @@ import {MatchService, MATCH_MESSAGES, MATCH_STATUS, type MatchView} from '@/lib/
 import {currentAfterRefresh, isDismissed, rememberDismissal} from './rejoin';
 
 /**
- * 游戏内页面的对局提示: 有进行中且还没释放的对局时(如断线、关掉页面后回来)弹出对话框, 选择是否回到对局;
+ * 游戏内页面的对局提示: 有进行中的对局时(如断线、关掉页面后回来)弹出对话框, 选择是否回到对局;
  * 选择暂不回去后改为顶部的提示条, 随时可以回去
  * 切换页面和重连后重新拉取, match:updated 推送到达时立即更新; 对局结束或释放后消失
  */
@@ -82,7 +82,7 @@ export function CurrentMatchBanner() {
     setMatch((prev) => (prev?.id === view.id && prev.version < view.version ? view : prev));
   });
 
-  const active = !!match && match.status === MATCH_STATUS.playing && !match.released_at;
+  const active = !!match && match.status === MATCH_STATUS.playing;
   if (!active) return null;
 
   const dismiss = () => {

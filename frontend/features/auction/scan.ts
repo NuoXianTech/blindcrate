@@ -13,7 +13,6 @@ export interface ScanProgress {
 
 /**
  * 按开始扫描后过去的毫秒算出进度, durations 为按扫描顺序的每件扫描时长
- * 没有扫描时长的旧对局视为一开始就全部扫完
  */
 export function scanProgress(durations: number[], elapsed: number): ScanProgress {
   let start = 0;

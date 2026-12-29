@@ -25,10 +25,11 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
   const countdown = useRef<AbortController | null>(null);
   const session = useRef<AbortController | null>(null);
   const {view, finished} = frame;
+  const active = !finished || frame.scanning;
   const {match_id: matchId, lot} = view;
 
   useEffect(() => {
-    if (finished) return;
+    if (!active) return;
     // 随机生成的对局编号决定曲目，重连、换轮、换拍品都沿用同一首。
     const track = matchId.charCodeAt(0) % 2 ? 'auction.warehouse' : 'auction.night';
     void audio.playMusic(track);
@@ -37,21 +38,21 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
       audio.stopMusic(450);
       audio.release(clips);
     };
-  }, [audio, matchId, finished]);
+  }, [audio, matchId, active]);
 
   useEffect(() => {
-    if (finished) return;
+    if (!active) return;
     // 只按公开品质预载，不根据尚未揭晓的藏品请求文件。
     const urls = [...new Set(qualities.map((q) => q.reveal_url).filter(Boolean))];
     void audio.preload([], urls.slice(0, 8));
     return () => audio.release([], urls);
-  }, [audio, qualities, finished, matchId]);
+  }, [audio, qualities, active, matchId]);
 
   useEffect(() => {
     const controller = new AbortController();
     reveal.current = controller;
     return () => controller.abort();
-  }, [matchId, lot, frame.viewing]);
+  }, [matchId, lot, frame.viewing, frame.skipped]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,7 +93,7 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
     previous.current = frame;
     const {musicScale, quality, cues: events} = auctionFeedback(prev, frame);
     const signal = session.current?.signal;
-    if (!finished) audio.setMusicScale(musicScale);
+    if (active) audio.setMusicScale(musicScale);
     if (entering.current && !finished && lot === 1 && view.round === 1 && !view.self.submitted &&
         view.phase === 'bidding' && Math.abs(Date.now() - Date.parse(createdAt)) < 2500) {
       void audio.play('auction.lot', signal);
@@ -121,7 +122,7 @@ export function useAuctionAudio(frame: AudioFrame, snapshot: boolean, createdAt:
         void audio.play(id, event === 'scan' ? scanSignal : signal);
       }
     }
-  }, [audio, createdAt, finished, frame, lot, qualityOf, snapshot, view]);
+  }, [audio, createdAt, active, finished, frame, lot, qualityOf, snapshot, view]);
 
   // 只认本次出价请求成功，避免推送和 HTTP 回包各响一次。
   return (amount: number) => {

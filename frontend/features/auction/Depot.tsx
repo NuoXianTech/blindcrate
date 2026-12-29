@@ -235,7 +235,7 @@ export function Depot({view, lot, decimals, scan, intel}: {
   // 开箱扫描完成后, 自动将本仓所有高品质藏品按品质/售价降序排入检视队列
   useEffect(() => {
     if (autoQueue.current || inspectQueue.length > 0) return;
-    if (!result || !scan.complete || pieces.length === 0 || qualities.length === 0) return;
+    if (!result || scan.skipped || !scan.complete || pieces.length === 0 || qualities.length === 0) return;
     try {
       const done = (sessionStorage.getItem(INSPECTED_KEY) ?? '').split(',').filter(Boolean);
       if (done.includes(inspectKey)) return;
@@ -257,7 +257,7 @@ export function Depot({view, lot, decimals, scan, intel}: {
         }));
     if (queue.length === 0) return;
     // 下一件开拍会卸载当前货仓。时间不够时留到回看再播放，重连也只看实际剩余时间。
-    if (view.phase === AUCTION_PHASE.reveal && view.lot < view.lot_count && view.phase_ends_at) {
+    if (view.phase === AUCTION_PHASE.reveal && view.phase_ends_at) {
       const needed = queue.reduce((sum, item) =>
         sum + INSPECT_VIEW_MS + (reduced ? 0 : resolveInspectPreset(item, qualityOf).introMs), 0);
       if (Date.parse(view.phase_ends_at) - Date.now() < needed) return;
@@ -265,8 +265,8 @@ export function Depot({view, lot, decimals, scan, intel}: {
     autoQueue.current = queue;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setInspectQueue(queue);
-  }, [result, scan.complete, pieces, qualities, inspectKey, currency, decimals, inspectQueue.length,
-    view.phase, view.lot, view.lot_count, view.phase_ends_at, reduced, qualityOf]);
+  }, [result, scan.skipped, scan.complete, pieces, qualities, inspectKey, currency, decimals, inspectQueue.length,
+    view.phase, view.phase_ends_at, reduced, qualityOf]);
 
   const closeInspect = () => {
     if (inspectQueue === autoQueue.current) {

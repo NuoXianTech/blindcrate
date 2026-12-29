@@ -5,7 +5,7 @@ import {auctionFeedback, scheduleCue} from './audio.ts';
 
 function frame(seconds = 6) {
   return {
-    seconds, done: 0, scanning: false, finished: false, locked: false, viewing: false,
+    seconds, done: 0, scanning: false, skipped: false, finished: false, locked: false, viewing: false,
     view: {
       match_id: 'match', lot: 1, round: 1, lot_round: 1, phase: 'bidding', venue: {rounds: 2, round_seconds: 20},
       self: {can_bid: true, submitted: false, uses: []},
@@ -68,6 +68,28 @@ test('成交后按实际扫描进度揭晓，回看和刷新不重放', () => {
   assert.equal(auctionFeedback(end, end).quality, undefined);
 });
 
+test('最后一件在服务端结束后继续逐件播放，跳过时不补播', () => {
+  const start = {...frame(0), finished: true, scanning: true};
+  start.view.phase = '';
+  start.view.lots[0] = {outcome: 'sold', pieces: [{quality: 2}, {quality: 7}]};
+  assert.deepEqual(auctionFeedback(frame(), start).cues, ['sold', 'scan']);
+  const mid = {...start, done: 1};
+  assert.equal(auctionFeedback(start, mid).quality, 2);
+  const end = {...mid, done: 2, scanning: false};
+  assert.deepEqual(auctionFeedback(mid, end), {cues: ['complete'], quality: 7, musicScale: 1});
+  assert.deepEqual(auctionFeedback(mid, {...end, skipped: true}), {cues: [], musicScale: 1});
+  assert.deepEqual(auctionFeedback(end, end).cues, []);
+});
+
+test('自动结算跨过最后一件的出价阶段，直接播放开箱', () => {
+  const last = {...frame(0), finished: true, scanning: true};
+  last.view.lot = 2;
+  last.view.phase = '';
+  last.view.lots[1].outcome = 'unsold';
+  assert.deepEqual(auctionFeedback(frame(), last).cues, ['unsold', 'scan']);
+  assert.deepEqual(auctionFeedback(last, last).cues, []);
+});
+
 test('无出价资格、流拍和取消不播放成交音效', () => {
   const blocked = frame(3);
   blocked.view.self.can_bid = false;
@@ -102,9 +124,9 @@ test('短回合只在后半段提醒，长回合最多提醒五秒', () => {
   }
 });
 
-test('扫描中途重连不补播，下一件揭晓时正常播放', () => {
-  const snapshot = frame(0);
-  snapshot.view.phase = 'reveal';
+test('最终扫描中途重连不补播，下一件揭晓时正常播放', () => {
+  const snapshot = {...frame(0), finished: true};
+  snapshot.view.phase = '';
   snapshot.view.lots[0] = {outcome: 'sold', pieces: [{quality: 9}, {quality: 3}]};
   snapshot.scanning = true;
   snapshot.done = scanProgressAt([500, 500], 10000, 0, 10800).done;

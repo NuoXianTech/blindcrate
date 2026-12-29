@@ -8,6 +8,7 @@ export interface AudioFrame {
   seconds: number;
   done: number;
   scanning: boolean;
+  skipped: boolean;
 }
 
 export type AuctionCue = 'lot' | 'round' | 'extra' | 'sold' | 'unsold' | 'cancelled' |
@@ -29,27 +30,22 @@ export function auctionFeedback(prev: AudioFrame | undefined, now: AudioFrame): 
   const urgent = waiting && seconds > 0 && seconds <= warningSeconds;
   const cues: AuctionCue[] = [];
   const result: Feedback = {cues, musicScale: scanning && !viewing ? 0.48 : urgent ? 0.65 : 1};
-  if (!prev || prev.finished || prev.view.match_id !== view.match_id) return result;
+  if (!prev || now.skipped || (prev.finished && !prev.scanning) || prev.view.match_id !== view.match_id) return result;
   const old = prev.view;
-  if (finished && current.outcome === 'cancelled') {
-    if (old.lots[lot - 1]?.outcome !== 'cancelled') cues.push('cancelled');
-    return result;
-  }
-  // 结算推送可能比扫描的最后一次定时刷新更早到达。
-  if (finished && !(prev.scanning && lot === old.lot)) return result;
-  if (lot !== old.lot) {
-    if (phase === 'bidding') cues.push('lot');
-    return result;
-  }
+  // 如果真人都无力出价，下一件拍品可能直接以结算结果首次出现。
   const before = old.lots[lot - 1];
-  if (current.outcome && !before.outcome) {
+  if (current.outcome && !before?.outcome) {
     if (current.outcome === 'sold' || current.outcome === 'unsold' || current.outcome === 'cancelled') {
       cues.push(current.outcome);
     }
     if (scanning && !viewing) cues.push('scan');
     return result;
   }
-  if (phase === 'bidding') {
+  if (lot !== old.lot) {
+    if (!finished && phase === 'bidding') cues.push('lot');
+    return result;
+  }
+  if (!finished && phase === 'bidding') {
     if (round !== old.round) {
       cues.push(view.lot_round > view.venue.rounds ? 'extra' : 'round');
       if (!viewing && current.footprints.length > before.footprints.length) cues.push('rescan');

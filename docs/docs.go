@@ -10552,7 +10552,7 @@ const docTemplate = `{
         },
         "/api/v1/matches/current": {
             "get": {
-                "description": "没有进行中的对局时 data 为 null; 已释放(玩家已结算、可以离开)的对局不算; 断线重连后用它恢复对局",
+                "description": "没有进行中的对局时 data 为 null; 断线重连后用它恢复对局",
                 "produces": [
                     "application/json"
                 ],
@@ -16621,7 +16621,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "phase": {
-                    "description": "当前阶段, 由玩法定义; 结束后保留最后一个阶段",
+                    "description": "当前阶段, 由玩法定义; 正常结束后为空",
                     "type": "string"
                 },
                 "phase_ends_at": {
@@ -16630,10 +16630,6 @@ const docTemplate = `{
                 },
                 "public_id": {
                     "description": "玩家看到的 22 位对局编号",
-                    "type": "string"
-                },
-                "released_at": {
-                    "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
                 },
                 "round": {
@@ -16671,7 +16667,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "phase": {
-                    "description": "当前阶段, 由玩法定义; 结束后保留最后一个阶段",
+                    "description": "当前阶段, 由玩法定义; 正常结束后为空",
                     "type": "string"
                 },
                 "phase_ends_at": {
@@ -16686,10 +16682,6 @@ const docTemplate = `{
                 },
                 "public_id": {
                     "description": "玩家看到的 22 位对局编号",
-                    "type": "string"
-                },
-                "released_at": {
-                    "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
                 },
                 "round": {
@@ -16738,10 +16730,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/match.PlayerView"
                     }
-                },
-                "released_at": {
-                    "description": "玩家可以离开的时间, 为空表示还没释放",
-                    "type": "string"
                 },
                 "round": {
                     "type": "integer"
@@ -19133,12 +19121,6 @@ const docTemplate = `{
                 "rescan_rate": {
                     "description": "再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率公开占的格子",
                     "type": "integer"
-                },
-                "reveal_seconds": {
-                    "description": "最后一个拍品扫描完后的停留秒数，其他拍品只等 gap_seconds",
-                    "type": "integer",
-                    "maximum": 60,
-                    "minimum": 3
                 },
                 "round_seconds": {
                     "type": "integer",

@@ -6,7 +6,7 @@ import type {Grid} from '../venue';
 export const AUCTION_PHASE = {
   /** 出价, round 为仓库内的第几轮, 整场连续编号, 加轮时继续递增 */
   bidding: 'bidding',
-  /** 当前拍品开箱, 已结算; 不是最后一个拍品时之后开拍下一个 */
+  /** 两个拍品之间的开箱阶段，到期后开拍下一件 */
   reveal: 'reveal',
 } as const;
 
