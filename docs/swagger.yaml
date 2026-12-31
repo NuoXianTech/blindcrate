@@ -5948,7 +5948,7 @@ paths:
       - admin
   /api/v1/admin/audit-logs:
     get:
-      description: 包含用户和管理员的操作
+      description: 包含用户、智能体和管理员的操作
       parameters:
       - in: query
         maxLength: 64
@@ -5968,6 +5968,7 @@ paths:
       - enum:
         - user
         - admin
+        - agent
         in: query
         name: scope
         type: string

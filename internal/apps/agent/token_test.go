@@ -120,3 +120,35 @@ func TestVenueGrants(t *testing.T) {
 		t.Fatal("revoked access")
 	}
 }
+
+func TestEffectiveCapabilities(t *testing.T) {
+	allow := options.AllowAll[options.Code]()
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: false, Venues: allow}
+	selected, err := options.NewScope(options.Include, []options.Code{"dock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := Token{Ranked: true, UseItems: true, Limits: Limits{Venues: selected, History: true}}
+	got := token.Capabilities(cfg)
+	if !got.PVE || got.Ranked || !got.UseItems || !got.AccountHistory || got.VenueMode != options.Include {
+		t.Fatal(got)
+	}
+	cfg.Venues, _ = options.NewScope(options.Exclude, []options.Code{"dock"})
+	checkDenied := func() {
+		t.Helper()
+		got := token.Capabilities(cfg)
+		if got.PVE || got.Ranked || got.UseItems || got.AccountHistory || got.VenueMode != options.None {
+			t.Fatal(got)
+		}
+	}
+	checkDenied()
+	cfg.Venues, _ = options.NewScope(options.Exclude, []options.Code{"hidden_venue"})
+	token.Limits.Venues = allow
+	raw, err := json.Marshal(token.Capabilities(cfg))
+	if err != nil || strings.Contains(string(raw), "hidden_venue") {
+		t.Fatal(string(raw), err)
+	}
+	cfg.Venues = allow
+	cfg.Enabled = false
+	checkDenied()
+}

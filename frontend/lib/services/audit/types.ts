@@ -1,6 +1,6 @@
 import type {PageParams} from '../core';
 
-export type AuditScope = 'user' | 'admin';
+export type AuditScope = 'user' | 'admin' | 'agent';
 
 export interface AuditLog {
   id: number;

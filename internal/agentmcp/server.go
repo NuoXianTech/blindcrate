@@ -36,6 +36,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
@@ -51,6 +52,7 @@ type caller struct {
 	token *agent.Token
 	cfg   *settings.AgentSettings
 	ip    string
+	log   func(context.Context, string, map[string]string)
 }
 
 type callerKey struct{}
@@ -101,7 +103,11 @@ func Handler() gin.HandlerFunc {
 		if proxied {
 			handler = proxy
 		}
-		handler.ServeHTTP(c.Writer, r.WithContext(context.WithValue(ctx, callerKey{}, caller{token, cfg, c.ClientIP()})))
+		ip, ua := c.ClientIP(), r.UserAgent()
+		user := caller{token: token, cfg: cfg, ip: ip, log: func(ctx context.Context, action string, fields map[string]string) {
+			audit.RecordAgent(ctx, token.UserID, token.ID, ip, ua, action, fields)
+		}}
+		handler.ServeHTTP(c.Writer, r.WithContext(context.WithValue(ctx, callerKey{}, user)))
 	}
 }
 
@@ -152,39 +158,67 @@ func newServer() *mcp.Server {
 			})
 		}
 	}
-	tool(s, "list_matches", "按地图、模式、练习和操作来源分页列出已结束的对局，默认只查本密钥。", true, listMatches)
-	tool(s, "get_match_review", "用 match_id 复盘已结束的对局，只含公开出价与本人的情报。", true, getReview)
-	tool(s, "get_statistics", "按地图、模式、币种和练习状态汇总最近对局。盈亏已减入场费，不折算其他代价。", true, getStatistics)
-	tool(s, "get_player", "查询余额、段位、今日智能体局数和账号占用状态。", true, getPlayer)
-	tool(s, "get_current_match", "找回当前密钥的排队或对局，空闲时返回 idle。", true, currentMatch)
-	tool(s, "list_items", "列出本局地图允许的背包道具。", true, listItems)
-	tool(s, "use_item", "消耗一件道具。仅在玩家明确授权后使用。", false, useItem)
-	tool(s, "list_venues", "列出可用地图、模式和入场资格。", true, listVenues)
-	tool(s, "get_venue", "查看地图的公开概率、规则和入场代价。", true, getVenue)
-	tool(s, "start_match", "按地图代码匹配。pve 与人机对局（可消耗资金、获得藏品，达到上限后练习），ranked 与真人排位，会扣费并影响段位。", false, startMatch)
-	tool(s, "get_match", "用开局时的 request_id 恢复排队、对局或结算。", true, getMatch)
-	tool(s, "place_bid", "按仓库的 round 出价，金额为最小货币单位的整数，0 表示不加价。非练习局成交会消耗资金。", false, placeBid)
-	tool(s, "wait_for_update", "等待版本变化，最多 15 秒。排队时 after_version 传 0。until_bid 跳过不能出价的阶段，compact 在超时且版本未变时只返回摘要。", true, waitForUpdate)
-	tool(s, "cancel_matchmaking", "取消该请求尚未完成的匹配，不能退出已开始的对局。", false, cancelQueue)
+	for _, register := range tools {
+		register(s)
+	}
 	return s
 }
 
-func tool[I, O any](s *mcp.Server, name, description string, readOnly bool, run func(context.Context, caller, I) (O, error)) {
-	mcp.AddTool(s, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}}, func(ctx context.Context, _ *mcp.CallToolRequest, input I) (*mcp.CallToolResult, O, error) {
-		var zero O
-		user, ok := ctx.Value(callerKey{}).(caller)
-		if !ok {
-			return nil, zero, errors.New(agent.InvalidToken)
-		}
-		output, err := run(ctx, user, input)
-		if err != nil {
-			if fault.KindOf(err) == fault.KindInternal {
-				logger.ErrorF(ctx, "[MCP] %s: %v", name, err)
+func getCapabilities(_ context.Context, c caller, _ struct{}) (agent.Capabilities, error) {
+	return c.token.Capabilities(c.cfg), nil
+}
+
+// 工具和后台操作类型在启动时一起登记，创建多个 MCP 服务不会重复登记。
+var tools = []func(*mcp.Server){
+	tool("get_capabilities", "查询有效授权", "查询当前密钥与管理员授权的交集。实际可用地图以 list_venues 为准，余额和剩余局数见 get_player。", true, getCapabilities, nil),
+	tool("list_matches", "查询战绩", "按地图、模式、练习和操作来源分页列出已结束的对局，默认只查本密钥。", true, listMatches, nil),
+	tool("get_match_review", "查看对局复盘", "用 match_id 复盘已结束的对局，只含公开出价与本人的情报。", true, getReview, reviewAudit),
+	tool("get_statistics", "查询对局统计", "按地图、模式、币种和练习状态汇总最近对局。盈亏已减入场费，不折算其他代价。", true, getStatistics, nil),
+	tool("get_player", "查看玩家信息", "查询余额、段位、今日智能体局数和账号占用状态。", true, getPlayer, nil),
+	tool("get_current_match", "查询当前对局", "找回当前密钥的排队或对局，空闲时返回 idle。", true, currentMatch, nil),
+	tool("list_items", "查询对局道具", "列出本局地图允许的背包道具。", true, listItems, ticketAudit),
+	tool("use_item", "使用对局道具", "消耗一件道具。仅在玩家明确授权后使用。", false, useItem, gameAudit[itemInput]),
+	tool("list_venues", "查询地图列表", "列出可用地图、模式和入场资格。", true, listVenues, nil),
+	tool("get_venue", "查看地图信息", "查看地图的公开概率、规则和入场代价。", true, getVenue, venueAudit),
+	tool("start_match", "发起匹配", "按地图代码匹配。pve 与人机对局（可消耗资金、获得藏品，达到上限后练习），ranked 与真人排位，会扣费并影响段位。", false, startMatch, gameAudit[startInput]),
+	tool("get_match", "查询对局状态", "用开局时的 request_id 恢复排队、对局或结算。", true, getMatch, gameAudit[ticket]),
+	tool("place_bid", "提交出价", "按仓库的 round 出价，金额为最小货币单位的整数，0 表示不加价。非练习局成交会消耗资金。", false, placeBid, gameAudit[bidInput]),
+	tool("wait_for_update", "等待对局更新", "等待版本变化，最多 15 秒。排队时 after_version 传 0。until_bid 跳过不能出价的阶段，compact 在超时且版本未变时只返回摘要。", true, waitForUpdate, gameAudit[waitInput]),
+	tool("cancel_matchmaking", "取消匹配", "取消该请求尚未完成的匹配，不能退出已开始的对局。", false, cancelQueue, gameAudit[ticket]),
+}
+
+func tool[I, O any](name, label, description string, readOnly bool, run func(context.Context, caller, I) (O, error), describe func(I, O) map[string]string) func(*mcp.Server) {
+	action := "mcp." + name
+	audit.RegisterAction(action, label)
+	return func(s *mcp.Server) {
+		mcp.AddTool(s, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}}, func(ctx context.Context, _ *mcp.CallToolRequest, input I) (*mcp.CallToolResult, O, error) {
+			var zero O
+			user, ok := ctx.Value(callerKey{}).(caller)
+			if !ok {
+				return nil, zero, errors.New(agent.InvalidToken)
 			}
-			return toolError(err), zero, nil
-		}
-		return nil, output, nil
-	})
+			output, err := run(ctx, user, input)
+			if user.log != nil {
+				fields := map[string]string{}
+				if describe != nil {
+					fields = describe(input, output)
+				}
+				fields["result"] = "success"
+				if err != nil {
+					fields["result"] = "failed"
+					fields["error_code"] = failureOf(err).Code
+				}
+				user.log(ctx, action, fields)
+			}
+			if err != nil {
+				if fault.KindOf(err) == fault.KindInternal {
+					logger.ErrorF(ctx, "[MCP] %s: %v", name, err)
+				}
+				return toolError(err), zero, nil
+			}
+			return nil, output, nil
+		})
+	}
 }
 
 type failure struct {
@@ -195,7 +229,7 @@ type failure struct {
 	RetryAfterMS int    `json:"retry_after_ms,omitempty"`
 }
 
-func toolError(err error) *mcp.CallToolResult {
+func failureOf(err error) failure {
 	f := failure{Message: fault.Message(err), Next: "stop"}
 	switch fault.KindOf(err) {
 	case fault.KindInvalid:
@@ -244,6 +278,11 @@ func toolError(err error) *mcp.CallToolResult {
 	if errors.As(err, &rejected) && rejected.Code != "" && fault.KindOf(err) == fault.KindForbidden {
 		f.Code = rejected.Code
 	}
+	return f
+}
+
+func toolError(err error) *mcp.CallToolResult {
+	f := failureOf(err)
 	body, _ := json.Marshal(f)
 	return &mcp.CallToolResult{IsError: true, StructuredContent: f, Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}
 }

@@ -26,6 +26,7 @@ package audit
 
 // 操作范围
 const (
+	ScopeAgent = "agent"
 	ScopeUser  = "user"
 	ScopeAdmin = "admin"
 )

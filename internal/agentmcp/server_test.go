@@ -40,6 +40,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
@@ -83,13 +84,19 @@ func TestForwarded(t *testing.T) {
 func TestMCPTools(t *testing.T) {
 	s := newServer()
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	var recorded []string
+	var fields map[string]string
+	log := func(_ context.Context, action string, detail map[string]string) {
+		recorded = append(recorded, action)
+		fields = detail
+	}
 	call := func(body string) string {
 		r := httptest.NewRequest("POST", "https://game.example/mcp", strings.NewReader(body))
 		r.Header.Set("Accept", "application/json, text/event-stream")
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("MCP-Protocol-Version", "2025-11-25")
 		w := httptest.NewRecorder()
-		user := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true}}
+		user := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true}, log: log}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, user)))
 		if w.Code != 200 {
 			t.Fatalf("%d: %s", w.Code, w.Body.String())
@@ -104,10 +111,17 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 14 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 15 {
 		t.Fatal(err, raw)
 	}
+	registered := map[string]bool{}
+	for _, a := range audit.Actions() {
+		registered[a.Code] = true
+	}
 	for _, tool := range list.Result.Tools {
+		if !registered["mcp."+tool.Name] {
+			t.Errorf("missing audit action for %s", tool.Name)
+		}
 		if tool.Name == "get_player" {
 			output, err := json.Marshal(tool.OutputSchema)
 			if err != nil || !strings.Contains(string(output), `"venues"`) || !strings.Contains(string(output), `"mode"`) || !strings.Contains(string(output), `"values"`) {
@@ -119,9 +133,31 @@ func TestMCPTools(t *testing.T) {
 			t.Fatalf("%s: %s", tool.Name, schema)
 		}
 	}
+	if len(recorded) != 0 {
+		t.Fatal("protocol discovery recorded as a tool")
+	}
+	capabilities := call(`{"id":4,"jsonrpc":"2.0","method":"tools/call","params":{"name":"get_capabilities","arguments":{}}}`)
+	if !strings.Contains(capabilities, `"ranked":false`) || len(recorded) != 1 || recorded[0] != "mcp.get_capabilities" || fields["result"] != "success" {
+		t.Fatal(capabilities, recorded, fields)
+	}
 	reply := call(`{"id":2,"jsonrpc":"2.0","method":"tools/call","params":{"name":"start_match","arguments":{"request_id":"abc","venue":"dock","mode":"ranked"}}}`)
 	if !strings.Contains(reply, "未授权") || !strings.Contains(reply, `"isError":true`) || !strings.Contains(reply, `"code":"FORBIDDEN"`) {
 		t.Fatal(reply)
+	}
+	if len(recorded) != 2 || recorded[1] != "mcp.start_match" || fields["result"] != "failed" || fields["error_code"] != "FORBIDDEN" || fields["request_id"] != "abc" || fields["venue"] != "dock" {
+		t.Fatal(recorded, fields)
+	}
+}
+
+func TestAuditFieldAllowlist(t *testing.T) {
+	secret := "bc_" + strings.Repeat("A", 43)
+	fields := gameAudit(bidInput{ticket: ticket{RequestID: secret}, Round: 3, Amount: 5600}, game{MatchID: "public_id", Status: "playing", Reason: secret})
+	if len(fields) != 4 || fields["match_id"] != "public_id" || fields["amount"] != "5600" || fields["round"] != "3" || fields["match_status"] != "playing" {
+		t.Fatal(fields)
+	}
+	fields = gameAudit(itemInput{ticket: ticket{RequestID: "game-1"}, ItemID: 9007199254740993, Round: 1}, game{})
+	if fields["item_id"] != "9007199254740993" || fields["request_id"] != "game-1" {
+		t.Fatal(fields)
 	}
 }
 
@@ -197,7 +233,7 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 14 {
+	if err != nil || len(tools.Tools) != 15 {
 		t.Fatal(tools, err)
 	}
 	files, err := session.ListResources(t.Context(), nil)

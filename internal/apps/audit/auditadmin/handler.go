@@ -37,7 +37,7 @@ type ListAuditLogsRequest struct {
 	Current    int        `json:"current" form:"current" binding:"min=1"`
 	Size       int        `json:"size" form:"size" binding:"min=1,max=100"`
 	ActorID    *uint64    `json:"actor_id" form:"actor_id"`
-	Scope      string     `json:"scope" form:"scope" binding:"omitempty,oneof=user admin"`
+	Scope      string     `json:"scope" form:"scope" binding:"omitempty,oneof=user admin agent"`
 	Action     string     `json:"action" form:"action" binding:"max=64"`
 	TargetType string     `json:"target_type" form:"target_type" binding:"max=32"`
 	TargetID   *uint64    `json:"target_id" form:"target_id"`
@@ -54,7 +54,7 @@ type ListAuditLogsResponseData struct {
 // ListAuditLogs
 // @Tags admin
 // @Summary 获取操作日志列表
-// @Description 包含用户和管理员的操作
+// @Description 包含用户、智能体和管理员的操作
 // @Produce json
 // @Param request query ListAuditLogsRequest true "request query"
 // @Success 200 {object} reply.Response{data=ListAuditLogsResponseData}

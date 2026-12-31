@@ -88,7 +88,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/audit-logs": {
             "get": {
-                "description": "包含用户和管理员的操作",
+                "description": "包含用户、智能体和管理员的操作",
                 "produces": [
                     "application/json"
                 ],
@@ -123,7 +123,8 @@ const docTemplate = `{
                     {
                         "enum": [
                             "user",
-                            "admin"
+                            "admin",
+                            "agent"
                         ],
                         "type": "string",
                         "name": "scope",
