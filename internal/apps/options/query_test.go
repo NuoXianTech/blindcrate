@@ -25,6 +25,7 @@
 package options
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -99,5 +100,44 @@ func TestInvalidQueryBeforeLoad(t *testing.T) {
 	}
 	if _, err := r.Query(nil, "missing", Query{}, all); fault.KindOf(err) != fault.KindNotFound {
 		t.Fatal(err)
+	}
+}
+
+// BenchmarkVenueQuery 衡量缓存命中后的分页、中文搜索和批量名称回显。
+func BenchmarkVenueQuery(b *testing.B) {
+	var r Registry
+	rows := make([]Choice, 10000)
+	for i := range rows {
+		suffix := strconv.Itoa(i)
+		rows[i] = Choice{Value: Code("v" + suffix), Label: "货场" + suffix}
+	}
+	Register(&r, "venue", Source[Code]{Namespace: "benchmark_venues", List: func(*gorm.DB) ([]Choice, error) { return rows, nil }})
+	tx := &gorm.DB{}
+	visible := func(c Choice) bool { return !c.Disabled }
+	if _, err := r.Query(tx, "venue", Query{}, visible); err != nil {
+		b.Fatal(err)
+	}
+	values := make([]Code, MaxScopeValues)
+	for i := range values {
+		values[i] = rows[i*37].Value
+	}
+	for _, tc := range []struct {
+		name string
+		q    Query
+		want int
+	}{
+		{"page", Query{Cursor: "v999", Limit: 30}, 30},
+		{"search", Query{Search: "货场9999"}, 1},
+		{"resolve", Query{Values: values}, len(values)},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				page, err := r.Query(tx, "venue", tc.q, visible)
+				if err != nil || len(page.Items) != tc.want {
+					b.Fatal(len(page.Items), err)
+				}
+			}
+		})
 	}
 }

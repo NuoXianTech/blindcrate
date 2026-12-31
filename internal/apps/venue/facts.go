@@ -189,7 +189,7 @@ func winRate(r engine.Reader, p matchFilter) (int64, error) {
 }
 
 func init() {
-	resource.Register(&resource.Default, "venue", resource.Source[resource.Code]{Namespace: cache.NamespaceVenues, List: func(tx *gorm.DB) ([]resource.Choice, error) {
+	resource.Register(&resource.Default, "venue", resource.Source[resource.Code]{KeyColumn: "code", Namespace: cache.NamespaceVenues, List: func(tx *gorm.DB) ([]resource.Choice, error) {
 		var rows []Venue
 		if err := tx.Select("code", "name", "is_enabled").Order("sort_order, id").Find(&rows).Error; err != nil {
 			return nil, err

@@ -54,7 +54,7 @@ func init() {
 	audit.RegisterAction(ActionQualityCreate, "新建品质")
 	audit.RegisterAction(ActionQualityUpdate, "修改品质")
 	audit.RegisterAction(ActionQualityDelete, "删除品质")
-	resource.Register(&resource.Default, SourceItem, resource.Source[resource.ID]{Namespace: cache.NamespaceItems, List: ItemOptions})
+	resource.Register(&resource.Default, SourceItem, resource.Source[resource.ID]{KeyColumn: "id", Namespace: cache.NamespaceItems, List: ItemOptions})
 	resource.Register(&resource.Default, SourceQuality, resource.Source[resource.Code]{Namespace: cache.NamespaceQualities, List: qualityOptions})
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("items", "image_url")

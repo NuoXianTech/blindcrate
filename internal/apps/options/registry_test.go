@@ -26,8 +26,10 @@ package options
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -71,6 +73,7 @@ func TestRegistryRejectsInvalidSources(t *testing.T) {
 		{"venue", Source[Code]{List: list}},
 		{"bad name", Source[Code]{List: list}},
 		{"empty", Source[Code]{}},
+		{"column", Source[Code]{List: list, KeyColumn: "code OR true"}},
 		{"conflict", Source[Code]{List: list, First: true, Default: "dock"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,5 +140,27 @@ func TestValidateScopeSource(t *testing.T) {
 	}
 	if err := large.Validate(&r, nil, "item"); err == nil {
 		t.Fatal("accepted oversized scope")
+	}
+}
+
+func TestScopeValidationRestrictsQuery(t *testing.T) {
+	tx, err := gorm.Open(postgres.Open("host=localhost"), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Registry
+	Register(&r, "venue", Source[Code]{KeyColumn: "code", List: func(q *gorm.DB) ([]Choice, error) {
+		stmt := q.Table("venues").Find(&[]struct{ Code string }{}).Statement
+		if !strings.Contains(stmt.SQL.String(), "code IN ($1,$2)") || len(stmt.Vars) != 2 || stmt.Vars[0] != Code("dock") || stmt.Vars[1] != Code("yard") {
+			t.Fatalf("expected only selected codes, got %s %v", stmt.SQL.String(), stmt.Vars)
+		}
+		return []Choice{{Value: "dock", Label: "码头"}}, nil
+	}})
+	s, err := NewScope(Exclude, []Code{"dock", "yard"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(&r, tx, "venue"); err == nil {
+		t.Fatal("missing venue accepted")
 	}
 }

@@ -101,8 +101,8 @@ func (r *Registry) Query(tx *gorm.DB, name string, q Query, visible func(Choice)
 	if err != nil {
 		return page, err
 	}
-	page.Items = []Choice{}
 	if q.Values != nil {
+		page.Items = make([]Choice, 0, min(len(q.Values), len(idx.items)))
 		for _, v := range q.Values {
 			if i, found := idx.position[v]; found && visible(idx.items[i]) {
 				page.Items = append(page.Items, idx.items[i])
@@ -122,6 +122,11 @@ func (r *Registry) Query(tx *gorm.DB, name string, q Query, visible func(Choice)
 			return page, fault.Invalid("资源游标已失效，请重新查询")
 		}
 		start = i + 1
+	}
+	// 关键词检索可能只命中一项，不为稀疏结果预留整页空间。
+	page.Items = []Choice{}
+	if needle == "" {
+		page.Items = make([]Choice, 0, min(q.Limit, len(idx.items)-start))
 	}
 	for i := start; i < len(idx.items); i++ {
 		if !matches(i) {

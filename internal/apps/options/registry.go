@@ -41,6 +41,7 @@ import (
 type Choice = Option[Code]
 
 type Source[K Key] struct {
+	KeyColumn string // 授权校验时按该列筛选，非数据库来源可留空。
 	Namespace string // 非空时，查询快照随业务配置一起失效。
 	List      func(*gorm.DB) ([]Option[K], error)
 	Default   K
@@ -62,10 +63,11 @@ type Registry struct {
 var Default Registry
 
 type entry struct {
-	keyType  reflect.Type
-	load     func(*gorm.DB) (Catalog, error)
-	snapshot *cache.Store[*index]
-	valid    func(Code) bool
+	keyColumn string
+	keyType   reflect.Type
+	load      func(*gorm.DB) (Catalog, error)
+	snapshot  *cache.Store[*index]
+	valid     func(Code) bool
 }
 
 var namePattern = regexp.MustCompile("^[a-z][a-z0-9_]*$")
@@ -74,6 +76,9 @@ func Register[K Key](r *Registry, name string, source Source[K]) {
 	_, exists := r.sources[name]
 	if !namePattern.MatchString(name) || source.List == nil || exists {
 		panic(fmt.Sprintf("options: invalid or duplicate source %q", name))
+	}
+	if source.KeyColumn != "" && !namePattern.MatchString(source.KeyColumn) {
+		panic(fmt.Sprintf("options: invalid key column for %s", name))
 	}
 	var zero K
 	if source.Default != zero && (source.First || !source.Default.valid()) {
@@ -105,7 +110,7 @@ func Register[K Key](r *Registry, name string, source Source[K]) {
 		}
 		return out, nil
 	}
-	e := entry{load: load, valid: zero.validText, keyType: reflect.TypeFor[K]()}
+	e := entry{keyColumn: source.KeyColumn, load: load, valid: zero.validText, keyType: reflect.TypeFor[K]()}
 	if source.Namespace != "" {
 		e.snapshot = cache.New[*index](source.Namespace, cache.DefaultConfigTTL)
 	}
@@ -140,6 +145,9 @@ func (s Scope[K]) Validate(r *Registry, tx *gorm.DB, source string) error {
 	}
 	if len(s.values) == 0 {
 		return nil
+	}
+	if e.keyColumn != "" {
+		tx = tx.Where(e.keyColumn+" IN ?", s.values)
 	}
 	catalog, err := e.load(tx)
 	if err != nil {

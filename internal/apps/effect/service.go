@@ -55,7 +55,7 @@ func matchItemOptions(tx *gorm.DB) ([]options.Option[options.ID], error) {
 }
 
 func init() {
-	options.Register(&options.Default, "match_item", options.Source[options.ID]{Namespace: cache.NamespaceItems, List: matchItemOptions})
+	options.Register(&options.Default, "match_item", options.Source[options.ID]{KeyColumn: "id", Namespace: cache.NamespaceItems, List: matchItemOptions})
 	item.RegisterCategory(CategoryConsumable, "道具")
 	stats.RegisterMetric(MetricItemUsed, "使用道具次数")
 	ledger.RegisterBizType(ledger.KindInventory, BizUse, "使用道具")
