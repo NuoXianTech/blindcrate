@@ -110,8 +110,9 @@ func (r *Registry) Query(tx *gorm.DB, name string, q Query, visible func(Choice)
 		}
 		return page, nil
 	}
+	const defaultPageSize = 30
 	if q.Limit == 0 {
-		q.Limit = 30
+		q.Limit = defaultPageSize
 	}
 	needle := strings.ToLower(strings.TrimSpace(q.Search))
 	matches := func(i int) bool { return strings.Contains(idx.search[i], needle) && visible(idx.items[i]) }
@@ -123,10 +124,10 @@ func (r *Registry) Query(tx *gorm.DB, name string, q Query, visible func(Choice)
 		}
 		start = i + 1
 	}
-	// 关键词检索可能只命中一项，不为稀疏结果预留整页空间。
+	// 仅在无关键词且剩余候选充足时预留一页，容量固定，不由请求指定。
 	page.Items = []Choice{}
-	if needle == "" {
-		page.Items = make([]Choice, 0, min(q.Limit, len(idx.items)-start))
+	if needle == "" && q.Limit >= defaultPageSize && len(idx.items)-start >= defaultPageSize {
+		page.Items = make([]Choice, 0, defaultPageSize)
 	}
 	for i := start; i < len(idx.items); i++ {
 		if !matches(i) {
