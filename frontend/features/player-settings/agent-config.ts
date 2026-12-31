@@ -6,19 +6,20 @@ function amount(value: string, label: string, min = 1) {
   return n;
 }
 
-export function readLimits(data: FormData, pve: boolean, history: boolean, venues: AgentLimits['venues']): AgentLimits {
+export type BudgetRow = {currency: string; amount: string};
+
+export function readLimits(data: FormData, pve: boolean, history: boolean, venues: AgentLimits['venues'],
+    rows: BudgetRow[], selected: string[]): AgentLimits {
   const get = (name: string) => String(data.get(name) ?? '').trim();
-  const list = (name: string) => get(name) ? get(name).split(/[,，\s]+/).filter(Boolean) : [];
   const budget = new Map<string, number>();
-  for (const entry of list('budget')) {
-    const pair = entry.split('=');
-    if (pair.length !== 2 || !pair[0] || budget.has(pair[0])) throw new Error('每日预算请按 货币代码=金额 填写，每种货币只填一次');
-    budget.set(pair[0], amount(pair[1], '预算', 0));
+  if (rows.length > 64 || selected.length > 256) throw new Error('最多设置 64 种货币和 256 种道具');
+  for (const row of rows) {
+    if (!row.currency) throw new Error('请选择预算货币');
+    if (budget.has(row.currency)) throw new Error('每种货币只能设置一次预算');
+    budget.set(row.currency, amount(row.amount, '预算', 0));
   }
-  const items = list('items').map((s) => amount(s, '道具编号'));
-  if ((get('budget') && !budget.size) || (get('items') && !items.length)) {
-    throw new Error('请填写有效的限制，或将输入框留空');
-  }
+  const items = selected.map((id) => amount(id, '道具编号'));
+  if (new Set(items).size !== items.length) throw new Error('请勿重复选择道具');
   return {
     disable_pve: !pve,
     daily_games: get('games') ? amount(get('games'), '每日局数') : 0,

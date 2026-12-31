@@ -11204,13 +11204,16 @@
                     "application/json"
                 ],
                 "tags": [
-                    "agent"
+                    "venue"
                 ],
-                "summary": "搜索或批量回显智能体允许的地图",
+                "summary": "查询智能体授权资源或个人战绩地图",
                 "parameters": [
                     {
                         "enum": [
-                            "venue"
+                            "venue",
+                            "history_venue",
+                            "currency",
+                            "match_item"
                         ],
                         "type": "string",
                         "description": "资源来源",

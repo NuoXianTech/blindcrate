@@ -11,8 +11,6 @@ export const MAX_TARGET = 1_000_000_000_000;
 export const MAX_SORT_ORDER = 1_000_000;
 export const MAX_BUNDLE_LINES = 8;
 
-/** 条件编辑器中统计范围用到的地图数上限 */
-export const VENUE_LIMIT = 100;
 
 /** 新建任务时的默认周期 */
 export const DEFAULT_CYCLE: MissionCycle = 'daily';

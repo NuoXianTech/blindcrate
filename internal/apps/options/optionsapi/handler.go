@@ -46,46 +46,63 @@ import (
 // @Failure 400,401,403,404,500 {object} reply.Response
 // @Router /api/v1/admin/options/{source}/query [post]
 func Admin(c *gin.Context) {
-	query(c, false)
+	query(c, c.Param("source"), func(options.Choice) bool { return true })
 }
 
 // Player
-// @Tags agent
-// @Summary 搜索或批量回显智能体允许的地图
+// @Tags venue
+// @Summary 查询智能体授权资源或个人战绩地图
 // @Accept json
 // @Produce json
-// @Param source path string true "资源来源" Enums(venue)
+// @Param source path string true "资源来源" Enums(venue,history_venue,currency,match_item)
 // @Param query body options.Query true "分页检索或按值查询"
 // @Success 200 {object} reply.Response{data=options.Page[options.Code]}
 // @Failure 400,401,404,500 {object} reply.Response
 // @Router /api/v1/options/{source}/query [post]
 func Player(c *gin.Context) {
-	if c.Param("source") != "venue" {
+	switch c.Param("source") {
+	case "history_venue":
+		query(c, "venue", historyVenue)
+	case "venue", "currency", "match_item":
+		cfg, err := settings.Agent.Load(db.DB(c.Request.Context()))
+		if err != nil {
+			reply.Fail(c, err, "[Options] load permissions")
+			return
+		}
+		source := c.Param("source")
+		query(c, source, agentFilter(cfg, source))
+	default:
 		reply.Error(c, http.StatusNotFound, "资源来源不存在")
-		return
 	}
-	query(c, true)
 }
 
-func query(c *gin.Context, player bool) {
+func agentFilter(cfg *settings.AgentSettings, source string) func(options.Choice) bool {
+	return func(item options.Choice) bool {
+		if !cfg.Enabled || item.Disabled {
+			return false
+		}
+		switch source {
+		case "venue":
+			return agent.AllowsVenue(cfg, string(item.Value))
+		case "currency", "match_item":
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+// 个人战绩沿用大厅已启用的地图，不受智能体开关和授权范围影响。
+func historyVenue(item options.Choice) bool { return !item.Disabled }
+
+func query(c *gin.Context, source string, visible func(options.Choice) bool) {
 	var q options.Query
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 	if !reply.JSON(c, &q) {
 		return
 	}
 	tx := db.DB(c.Request.Context())
-	visible := func(options.Choice) bool { return true }
-	if player {
-		cfg, err := settings.Agent.Load(tx)
-		if err != nil {
-			reply.Fail(c, err, "[Options] load permissions")
-			return
-		}
-		visible = func(item options.Choice) bool {
-			return cfg.Enabled && !item.Disabled && agent.AllowsVenue(cfg, string(item.Value))
-		}
-	}
-	result, err := options.Default.Query(tx, c.Param("source"), q, visible)
+	result, err := options.Default.Query(tx, source, q, visible)
 	if err != nil {
 		reply.Fail(c, err, "[Options] query")
 		return

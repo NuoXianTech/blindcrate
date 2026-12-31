@@ -1,5 +1,7 @@
 'use client';
 
+import {ResourceSelect} from '@/components/form/ResourceSelect';
+
 import {useCallback, useEffect, useState} from 'react';
 import Link from 'next/link';
 import {toast} from 'sonner';
@@ -17,7 +19,6 @@ import {OUTCOMES} from '@/features/auction/constants';
 import {AUCTION_OUTCOME} from '@/lib/services/auction';
 import {toErrorMessage} from '@/lib/services/core';
 import {MatchService, MATCH_STATUS, type ListMatchesData, type MatchView} from '@/lib/services/match';
-import {VenueService, type Venue} from '@/lib/services/venue';
 import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {formatAmount, formatDateTime} from '@/lib/utils';
 
@@ -33,20 +34,14 @@ const ALL = 'all';
 export function MatchHistoryMain() {
   const {user} = useAuth();
   const [kind, setKind] = useState(ALL);
-  const [venue, setVenue] = useState(ALL);
+  const [venue, setVenue] = useState('');
   const [current, setCurrent] = useState(1);
   const [data, setData] = useState<ListMatchesData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [venues, setVenues] = useState<Venue[]>([]);
   const [currencies, setCurrencies] = useState<BalanceItem[]>([]);
 
   useEffect(() => {
     if (!user) return;
-    VenueService.listVenues()
-        .then((res) => setVenues(res.venues))
-        .catch(() => {
-          // 只影响地图筛选的选项
-        });
     WalletService.listBalances()
         .then((res) => setCurrencies(res.balances))
         .catch(() => {
@@ -62,7 +57,7 @@ export function MatchHistoryMain() {
         current,
         size: PAGE_SIZE,
         prefix: kind === ALL ? undefined : kind,
-        suffix: venue === ALL ? undefined : venue,
+        suffix: venue || undefined,
       }));
     } catch (err) {
       toast.error(toErrorMessage(err));
@@ -104,19 +99,10 @@ export function MatchHistoryMain() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={venue} onValueChange={changeVenue}>
-          <SelectTrigger className="sm:w-48" aria-label="地图">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>全部地图</SelectItem>
-            {venues.map((v) => (
-              <SelectItem key={v.code} value={v.code}>
-                {v.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="min-w-0 w-full sm:w-44">
+          <ResourceSelect audience="player" source="history_venue" value={venue}
+            onChange={changeVenue} placeholder="全部地图" clearLabel="全部地图" />
+        </div>
       </div>
 
       <div className="rounded-xl border bg-card">
@@ -138,7 +124,7 @@ export function MatchHistoryMain() {
             ) : data?.matches.length ? (
               data.matches.map((m) => <MatchRow key={m.id} match={m} decimalsOf={decimalsOf} />)
             ) : (
-              <TableEmpty colSpan={7}>{kind === ALL && venue === ALL ? '还没有打过对局' : '没有符合条件的对局'}</TableEmpty>
+              <TableEmpty colSpan={7}>{kind === ALL && !venue ? '还没有打过对局' : '没有符合条件的对局'}</TableEmpty>
             )}
           </TableBody>
         </Table>

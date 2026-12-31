@@ -35,13 +35,27 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ledger"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"gorm.io/gorm"
 )
 
+// matchItemOptions 只提供已启用、可在对局场景使用的道具。
+func matchItemOptions(tx *gorm.DB) ([]options.Option[options.ID], error) {
+	var codes []string
+	for code, def := range definitions {
+		if def.scene == SceneMatch {
+			codes = append(codes, code)
+		}
+	}
+	return item.ItemOptions(tx.Where("is_enabled AND category = ? AND effect IN ?", CategoryConsumable, codes))
+}
+
 func init() {
+	options.Register(&options.Default, "match_item", options.Source[options.ID]{Namespace: cache.NamespaceItems, List: matchItemOptions})
 	item.RegisterCategory(CategoryConsumable, "道具")
 	stats.RegisterMetric(MetricItemUsed, "使用道具次数")
 	ledger.RegisterBizType(ledger.KindInventory, BizUse, "使用道具")

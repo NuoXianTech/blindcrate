@@ -3,7 +3,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {toast} from 'sonner';
 import {cn} from 'cn';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
+import {CurrencySelect} from '@/features/admin/editors/CurrencySelect';
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from '@/components/ui/table';
 import {useAuth} from '@/features/auth';
 import {Pagination, TableEmpty, TableSkeleton} from '@/components/common';
@@ -24,7 +24,7 @@ export function WalletTransactions({initialUserID}: { initialUserID?: number }) 
   const bizLabels = useLabels(loadWalletBiz);
   const isAdmin = !!useAuth().user?.is_admin;
   const [ids, setIDs] = useState<IDFilters>({user_id: initialUserID});
-  const [currency, setCurrency] = useState(ALL);
+  const [currency, setCurrency] = useState('');
   const [bizType, setBizType] = useState(ALL);
   const [current, setCurrent] = useState(1);
   const [data, setData] = useState<{ total: number; transactions: AdminWalletTransaction[] } | null>(null);
@@ -50,7 +50,7 @@ export function WalletTransactions({initialUserID}: { initialUserID?: number }) 
             current,
             size: PAGE_SIZE,
             ...ids,
-            currency: currency === ALL ? undefined : currency,
+            currency: currency || undefined,
             biz_type: bizType === ALL ? undefined : bizType,
           }),
       );
@@ -80,26 +80,12 @@ export function WalletTransactions({initialUserID}: { initialUserID?: number }) 
             setIDs(next);
           }}
         />
-        <Select
-          value={currency}
-          onValueChange={(value) => {
+        <div className="w-full sm:w-40">
+          <CurrencySelect value={currency} currencies={currencies} allowDisabled clearLabel="全部货币" onChange={(value) => {
             setCurrent(1);
             setCurrency(value);
-          }}
-        >
-          <SelectTrigger className="sm:w-32">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>全部货币</SelectItem>
-            {currencies.map((c) => (
-              <SelectItem key={c.code} value={c.code}>
-                <CurrencyIcon currency={c.code} />
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          }} />
+        </div>
         <BizTypeSelect
           value={bizType}
           labels={bizLabels}

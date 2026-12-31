@@ -9,11 +9,10 @@ import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
+import {CurrencySelect} from '@/features/admin/editors/CurrencySelect';
 import {Skeleton} from '@/components/ui/skeleton';
 import {SubmitButton} from '@/components/form';
 import {ItemCombobox} from '@/features/item';
-import {CurrencyIcon} from '@/features/wallet';
 import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {LootAdminService} from '@/lib/services/loot/admin';
@@ -110,7 +109,7 @@ function EntriesEditor({pool, onClose, onSaved}: { pool: LootPoolListItem; onClo
   const add = (kind: 'item' | 'currency') =>
     setDrafts((prev) => [
       ...prev,
-      {key: nanoid(), itemID: null, currency: kind === 'currency' ? currencies[0]?.code ?? '' : '', weight: '1', min: '1', max: '1'},
+      {key: nanoid(), itemID: null, currency: kind === 'currency' ? currencies.find((c) => c.is_enabled)?.code ?? '' : '', weight: '1', min: '1', max: '1'},
     ]);
 
   const handleSubmit = submit(async () => {
@@ -186,7 +185,7 @@ function EntriesEditor({pool, onClose, onSaved}: { pool: LootPoolListItem; onClo
           <Package />
           添加物品
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => add('currency')} disabled={pending || !currencies.length}>
+        <Button type="button" variant="outline" size="sm" onClick={() => add('currency')} disabled={pending || !currencies.some((c) => c.is_enabled)}>
           <Coins />
           添加货币
         </Button>
@@ -239,19 +238,7 @@ function EntryRow({draft, item, currencies, options, available, probability, dis
             disabled={disabled}
           />
         ) : (
-          <Select value={draft.currency} onValueChange={(currency) => onChange({currency})} disabled={disabled}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {currencies.map((c) => (
-                <SelectItem key={c.code} value={c.code}>
-                  <CurrencyIcon currency={c.code} />
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <CurrencySelect currencies={currencies} value={draft.currency} onChange={(currency) => onChange({currency})} disabled={disabled} />
         )}
         {!available && (draft.itemID !== null || !isItem) && (
           <Badge variant="outline" className="shrink-0" title="不参与抽取">

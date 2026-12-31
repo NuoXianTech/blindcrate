@@ -54,7 +54,7 @@ func init() {
 	audit.RegisterAction(ActionQualityCreate, "新建品质")
 	audit.RegisterAction(ActionQualityUpdate, "修改品质")
 	audit.RegisterAction(ActionQualityDelete, "删除品质")
-	resource.Register(&resource.Default, SourceItem, resource.Source[resource.ID]{Namespace: cache.NamespaceItems, List: itemOptions})
+	resource.Register(&resource.Default, SourceItem, resource.Source[resource.ID]{Namespace: cache.NamespaceItems, List: ItemOptions})
 	resource.Register(&resource.Default, SourceQuality, resource.Source[resource.Code]{Namespace: cache.NamespaceQualities, List: qualityOptions})
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("items", "image_url")
@@ -62,8 +62,8 @@ func init() {
 	wallet.RegisterCurrencyColumn("items", "sell_currency")
 }
 
-// itemOptions 可以选的物品: 全部没有删除的物品, 按品质从高到低; 已下架的不能新选
-func itemOptions(tx *gorm.DB) ([]resource.Option[resource.ID], error) {
+// ItemOptions 将调用方限定范围内的物品转换为统一选项。
+func ItemOptions(tx *gorm.DB) ([]resource.Option[resource.ID], error) {
 	var items []Item
 	if err := tx.Select("id", "name", "quality", "is_enabled").Order("quality DESC, id").Find(&items).Error; err != nil {
 		return nil, err

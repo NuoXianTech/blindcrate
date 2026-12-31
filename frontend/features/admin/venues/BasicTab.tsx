@@ -1,11 +1,10 @@
 'use client';
 
 import {Label} from '@/components/ui/label';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
+import {CurrencySelect} from '@/features/admin/editors/CurrencySelect';
 import {Textarea} from '@/components/ui/textarea';
 import {ImageUploadField} from '@/components/form';
 import {ItemImage} from '@/features/item';
-import {CurrencyIcon} from '@/features/wallet';
 import type {Currency} from '@/lib/services/wallet';
 import {InputField, SwitchField} from './Fields';
 import type {FormTabProps} from './form';
@@ -81,20 +80,7 @@ export function BasicTab({form, onChange, disabled, editing, currencies}: FormTa
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="venue-currency">出价货币</Label>
-        <Select value={form.bidCurrency} onValueChange={(bidCurrency) => onChange({bidCurrency})} disabled={disabled}>
-          <SelectTrigger id="venue-currency" className="w-full sm:w-60">
-            <SelectValue placeholder="选择货币" />
-          </SelectTrigger>
-          <SelectContent>
-            {currencies.map((c) => (
-              <SelectItem key={c.code} value={c.code}>
-                <CurrencyIcon currency={c.code} />
-                {c.name}
-                {!c.is_enabled && ' (已停用)'}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CurrencySelect id="venue-currency" currencies={currencies} value={form.bidCurrency} onChange={(bidCurrency) => onChange({bidCurrency})} disabled={disabled} />
         <span className="text-xs text-muted-foreground">出价、带入资金和货仓价值都按这个货币计算, 其他货币的藏品不计入货仓价值</span>
       </div>
 

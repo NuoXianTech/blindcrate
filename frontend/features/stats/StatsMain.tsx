@@ -1,16 +1,17 @@
 'use client';
 
+import {ResourceSelect} from '@/components/form/ResourceSelect';
+
 import {useEffect, useState} from 'react';
 import {toast} from 'sonner';
 import {cn} from 'cn';
-import {Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue} from '@/components/ui/select';
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Skeleton} from '@/components/ui/skeleton';
 import {useAuth} from '@/features/auth';
 import {CurrencyIcon} from '@/features/wallet';
 import {MODES, type ModeKind} from '@/features/auction/mode';
 import {toErrorMessage} from '@/lib/services/core';
 import {StatsService, PROFIT_METRIC_PREFIX, STATS_METRIC, STATS_SCOPE_ALL, type UserStats} from '@/lib/services/stats';
-import {VenueService, type Venue} from '@/lib/services/venue';
 import {WalletService, type BalanceItem} from '@/lib/services/wallet';
 import {formatAmount} from '@/lib/utils';
 import {DailyChart} from './DailyChart';
@@ -29,18 +30,15 @@ function formatRate(count: number, matches: number) {
  */
 export function StatsMain() {
   const {user} = useAuth();
-  const [scope, setScope] = useState(STATS_SCOPE_ALL);
+  const [kind, setKind] = useState(STATS_SCOPE_ALL);
+  const [venue, setVenue] = useState('');
+  const mode = kind === STATS_SCOPE_ALL ? '' : kind;
+  const scope = venue ? ['venue', venue, mode].filter(Boolean).join(':') : mode ? `mode:${mode}` : STATS_SCOPE_ALL;
   const [data, setData] = useState<UserStats | null>(null);
-  const [venues, setVenues] = useState<Venue[]>([]);
   const [currencies, setCurrencies] = useState<BalanceItem[]>([]);
 
   useEffect(() => {
     if (!user) return;
-    VenueService.listVenues()
-        .then((res) => setVenues(res.venues))
-        .catch(() => {
-          // 只影响地图范围的选项
-        });
     WalletService.listBalances()
         .then((res) => setCurrencies(res.balances))
         .catch(() => {
@@ -69,29 +67,23 @@ export function StatsMain() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">个人数据</h1>
-        <Select value={scope} onValueChange={setScope}>
-          <SelectTrigger className="w-48" aria-label="统计范围">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={STATS_SCOPE_ALL}>全部对局</SelectItem>
-            {(Object.keys(MODES) as ModeKind[]).map((k) => (
-              <SelectItem key={k} value={`mode:${k}`}>
-                {MODES[k].label}
-              </SelectItem>
-            ))}
-            {venues.length > 0 && (
-              <SelectGroup>
-                <SelectLabel>地图</SelectLabel>
-                {venues.map((v) => (
-                  <SelectItem key={v.code} value={`venue:${v.code}`}>
-                    {v.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-          </SelectContent>
-        </Select>
+        <div className="flex w-full gap-2 sm:w-auto">
+          <Select value={kind} onValueChange={setKind}>
+            <SelectTrigger className="w-32" aria-label="模式">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={STATS_SCOPE_ALL}>全部模式</SelectItem>
+              {(Object.keys(MODES) as ModeKind[]).map((k) => (
+                <SelectItem key={k} value={k}>{MODES[k].label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="min-w-0 flex-1 sm:w-48">
+            <ResourceSelect audience="player" source="history_venue" value={venue} onChange={setVenue}
+              placeholder="全部地图" clearLabel="全部地图" />
+          </div>
+        </div>
       </div>
       <p className="-mt-2 text-xs text-muted-foreground">练习局不计入; 净收益按货币分开统计</p>
 

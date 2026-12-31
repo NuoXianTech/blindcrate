@@ -1,7 +1,7 @@
 export {BundleEditor} from './BundleEditor';
 export {conditionCount, conditionText, emptyCatalog, type ConditionDraft} from './expression';
 export {ConditionEditor, readCondition} from './ConditionEditor';
-export {bundleText, scopeOptions, type ScopeOption} from './format';
+export {bundleText} from './format';
 export {ParamField} from './ParamField';
 export {
   decimalsOf,

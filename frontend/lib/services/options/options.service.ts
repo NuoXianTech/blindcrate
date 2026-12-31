@@ -4,7 +4,7 @@ import type {ResourceID, ResourcePage, ResourceQuery} from './types';
 type ResourceKey<S extends string> = S extends 'item' ? ResourceID : string;
 
 export class OptionsService extends BaseService {
-  static player(source: 'venue', query: ResourceQuery, signal?: AbortSignal) {
+  static player(source: 'venue' | 'history_venue' | 'currency' | 'match_item', query: ResourceQuery, signal?: AbortSignal) {
     return this.post<ResourcePage>(`/options/${source}/query`, query, {signal});
   }
 

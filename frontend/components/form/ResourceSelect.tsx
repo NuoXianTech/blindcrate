@@ -14,8 +14,11 @@ export type ResourceSelectProps = ResourceSource & {
   id?: string;
   placeholder: string;
   disabled?: boolean;
+  /** 仅用于历史筛选，允许选择停用的资源。 */
+  allowDisabled?: boolean;
+  icon?: (value: string) => React.ReactNode;
 } & (
-  | {multiple?: false; value: string; onChange: (value: string) => void}
+  | {multiple?: false; clearLabel?: string; allowCustom?: boolean; maxLength?: number; value: string; onChange: (value: string) => void}
   | {multiple: true; value: string[]; onChange: (value: string[]) => void; max?: number}
 );
 
@@ -37,6 +40,7 @@ function Picker(props: ResourceSelectProps) {
   function label(value: string) {
     const item = labels.get(value);
     if (!item) {
+      if (!props.multiple && props.allowCustom) return value;
       if (load && !labels.has(value)) return failed ? value : '加载中…';
       return `不可用 · ${value}`;
     }
@@ -56,7 +60,7 @@ function Picker(props: ResourceSelectProps) {
   function choose(item: ResourceOption) {
     if (disabled) return;
     if (props.multiple && selected.has(item.value)) return remove(item.value);
-    if (full || item.disabled) return;
+    if (full || (item.disabled && !props.allowDisabled)) return;
     remember(item);
     if (props.multiple) props.onChange([...values, item.value]);
     else {
@@ -72,7 +76,8 @@ function Picker(props: ResourceSelectProps) {
           const picked = selected.has(item.value);
           return (
             <CommandItem key={item.value} value={item.value} keywords={[item.label, item.hint ?? '']}
-              disabled={item.disabled || (full && !picked)} onSelect={() => choose(item)}>
+              disabled={(item.disabled && !props.allowDisabled) || (full && !picked)} onSelect={() => choose(item)}>
+              {props.icon?.(item.value)}
               <span className={cn('truncate', item.quality && qualityOf(item.quality).text)}>{item.label}</span>
               {item.hint && <span className="truncate text-xs text-muted-foreground">{item.hint}</span>}
               {item.disabled && <span className="shrink-0 text-xs">已停用</span>}
@@ -86,11 +91,12 @@ function Picker(props: ResourceSelectProps) {
 
   const first = labels.get(values[0]);
   return (
-    <div className="min-w-0 space-y-1.5">
+    <div className="w-full min-w-0 space-y-1.5">
       <Popover open={open && !disabled} onOpenChange={changeOpen} modal>
         <PopoverTrigger asChild>
           <Button id={id} type="button" variant="outline" disabled={disabled} className="w-full justify-between font-normal">
-            <span className={cn('truncate', !values.length && 'text-muted-foreground',
+            {!props.multiple && first && props.icon?.(first.value)}
+            <span className={cn('flex-1 truncate text-left', !values.length && 'text-muted-foreground',
                 !props.multiple && first?.quality && qualityOf(first.quality).text)}>
               {!values.length ? placeholder : props.multiple ? `已选择 ${values.length} 项` : label(values[0])}
             </span>
@@ -99,7 +105,19 @@ function Picker(props: ResourceSelectProps) {
         </PopoverTrigger>
         <PopoverContent className="w-(--radix-popover-trigger-width) min-w-52 max-w-[calc(100vw-2rem)] p-0" align="start">
           <Command shouldFilter={!load} label={placeholder}>
-            <CommandInput value={search} onValueChange={setSearch} maxLength={128} placeholder="搜索名称或编码" />
+            <CommandInput value={search} onValueChange={setSearch} maxLength={props.multiple ? 128 : props.maxLength ?? 128} placeholder="搜索名称或编码" />
+            {!props.multiple && props.clearLabel && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => {
+                props.onChange('');
+                changeOpen(false);
+              }}>{props.clearLabel}</Button>
+            )}
+            {!props.multiple && props.allowCustom && search.trim() && (
+              <Button type="button" variant="ghost" size="sm" className="min-w-0 justify-start"
+                onClick={() => choose({value: search.trim(), label: search.trim()})}>
+                <span className="truncate">使用自定义值「{search.trim()}」</span>
+              </Button>
+            )}
             {load ? (
               <RemoteList key={search.trim()} search={search.trim()} load={load} rows={rows} />
             ) : (

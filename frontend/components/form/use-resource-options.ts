@@ -4,7 +4,7 @@ import {OptionsService, type ResourceOption, type ResourcePage, type ResourceQue
 export type ResourceSource =
   | {options: readonly ResourceOption[]; audience?: never; source?: never}
   | {audience: 'admin'; source: string; options?: never}
-  | {audience: 'player'; source: 'venue'; options?: never};
+  | {audience: 'player'; source: 'venue' | 'history_venue' | 'currency' | 'match_item'; options?: never};
 
 export type ResourceLoader = (query: ResourceQuery, signal: AbortSignal) => Promise<ResourcePage>;
 
@@ -84,4 +84,10 @@ export function useResourcePages(load: ResourceLoader, search: string) {
   }
 
   return {page, status, next};
+}
+
+export function useAdminLabels(source: string, values: string[]) {
+  const load = useResourceLoader({audience: 'admin', source});
+  const {labels} = useSelection(load, undefined, values);
+  return (value: string) => labels.get(value)?.label ?? value;
 }

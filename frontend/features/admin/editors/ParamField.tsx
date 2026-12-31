@@ -65,16 +65,8 @@ export function ParamField({id, field, value, onChange, items, currencies, disab
     }
   } else if (field.input === 'suggest') {
     control = (
-      <>
-        <Input id={id} list={`${id}-options`} className="font-mono" value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} />
-        <datalist id={`${id}-options`}>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </datalist>
-      </>
+      <ResourceSelect id={id} options={options} value={text} onChange={onChange} allowCustom
+        placeholder={`选择或输入${field.label}`} disabled={disabled} clearLabel="清空" />
     );
   } else if (field.input === 'multiselect') {
     wide = true;

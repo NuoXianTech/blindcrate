@@ -1,5 +1,8 @@
 'use client';
 
+import {ResourceSelect} from '@/components/form/ResourceSelect';
+import {useAdminLabels} from '@/components/form/use-resource-options';
+
 import {useEffect, useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import {Search, X} from 'lucide-react';
@@ -14,18 +17,14 @@ import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {MODES, modeLabel, parseMode, type ModeKind} from '@/features/auction/mode';
 import {isMatchId} from '@/lib/match-id';
 import {MatchAdminService} from '@/lib/services/match/admin';
-import {VenueAdminService} from '@/lib/services/venue/admin';
 import {WalletAdminService} from '@/lib/services/wallet/admin';
 import {MATCH_STATUS, type AdminMatch} from '@/lib/services/match';
-import type {AdminVenue} from '@/lib/services/venue';
 import type {Currency} from '@/lib/services/wallet';
 import {formatDateTime, parseID} from '@/lib/utils';
 import {CancelMatchDialog} from './CancelMatchDialog';
 import {ALL, PAGE_SIZE, STATUS_LABELS, phaseLabel} from './constants';
 import {MatchDetailDialog} from './MatchDetailDialog';
 
-/** 地图筛选下拉框中最多列出的地图数 */
-const VENUE_LIMIT = 100;
 
 /**
  * 按公开编号、状态、模式、地图和玩家筛选对局, 查看详情, 取消卡住的对局
@@ -36,11 +35,10 @@ export function MatchesMain() {
   const [source, setSource] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [kind, setKind] = useState(ALL);
-  const [venue, setVenue] = useState(ALL);
+  const [venue, setVenue] = useState('');
   const [userID, setUserID] = useState(() => parseID(searchParams.get('user_id')));
   const [userInput, setUserInput] = useState(userID?.toString() ?? '');
   const [otherID, setOtherID] = useState(() => parseID(searchParams.get('other_id')));
-  const [venues, setVenues] = useState<AdminVenue[]>([]);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [viewing, setViewing] = useState<AdminMatch | null>(null);
   const [cancelling, setCancelling] = useState<AdminMatch | null>(null);
@@ -52,7 +50,7 @@ export function MatchesMain() {
         public_id: keyword || undefined,
         status: status === ALL ? undefined : status,
         prefix: kind === ALL ? undefined : kind,
-        suffix: venue === ALL ? undefined : venue,
+        suffix: venue || undefined,
         user_id: userID,
         other_id: otherID,
         agent_only: source === 'agent' || undefined,
@@ -62,11 +60,6 @@ export function MatchesMain() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    VenueAdminService.listVenues({current: 1, size: VENUE_LIMIT})
-        .then((res) => setVenues(res.venues))
-        .catch(() => {
-          // 只影响地图筛选的选项和地图名称
-        });
     WalletAdminService.listCurrencies()
         .then((res) => setCurrencies(res.currencies))
         .catch(() => {
@@ -93,7 +86,10 @@ export function MatchesMain() {
     set(value);
     setCurrent(1);
   };
-  const venueName = (code: string) => venues.find((v) => v.code === code)?.name ?? code;
+  const venueName = useAdminLabels('venue', data?.matches.flatMap((match) => {
+    const parsed = parseMode(match.mode);
+    return parsed ? [parsed.venue] : [];
+  }) ?? []);
   const decimalsOf = (currency: string) => currencies.find((c) => c.code === currency)?.decimals ?? 0;
 
   return (
@@ -175,19 +171,10 @@ export function MatchesMain() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={venue} onValueChange={changeFilter(setVenue)}>
-          <SelectTrigger className="sm:w-44" aria-label="地图">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>全部地图</SelectItem>
-            {venues.map((v) => (
-              <SelectItem key={v.code} value={v.code}>
-                {v.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="min-w-0 w-full sm:w-44">
+          <ResourceSelect audience="admin" source="venue" allowDisabled value={venue}
+            onChange={changeFilter(setVenue)} placeholder="全部地图" clearLabel="全部地图" />
+        </div>
       </div>
 
       <div className="rounded-xl border bg-card">

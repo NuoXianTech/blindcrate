@@ -12941,6 +12941,9 @@ paths:
       - description: 资源来源
         enum:
         - venue
+        - history_venue
+        - currency
+        - match_item
         in: path
         name: source
         required: true
@@ -12979,9 +12982,9 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/reply.Response'
-      summary: 搜索或批量回显智能体允许的地图
+      summary: 查询智能体授权资源或个人战绩地图
       tags:
-      - agent
+      - venue
   /api/v1/player-settings:
     get:
       produces:
