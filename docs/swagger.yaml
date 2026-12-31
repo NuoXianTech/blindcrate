@@ -19,9 +19,9 @@ definitions:
       max_carry:
         type: integer
       venues:
-        items:
-          type: string
-        type: array
+        $ref: '#/definitions/options.ScopeData-options_Code'
+    required:
+    - venues
     type: object
   agent.Token:
     properties:
@@ -45,13 +45,26 @@ definitions:
   agentapi.Access:
     properties:
       settings:
-        $ref: '#/definitions/settings.AgentSettings'
+        $ref: '#/definitions/agentapi.AccessSettings'
       tokens:
         items:
           $ref: '#/definitions/agent.Token'
         type: array
       version:
         type: string
+    type: object
+  agentapi.AccessSettings:
+    properties:
+      daily_limit:
+        type: integer
+      enabled:
+        type: boolean
+      pve:
+        type: boolean
+      ranked:
+        type: boolean
+      venue_mode:
+        $ref: '#/definitions/options.Mode'
     type: object
   agentapi.CreateRequest:
     properties:
@@ -3495,6 +3508,84 @@ definitions:
     - name
     - scope
     type: object
+  options.Choice:
+    properties:
+      disabled:
+        type: boolean
+      hint:
+        type: string
+      image:
+        type: string
+      label:
+        type: string
+      quality:
+        type: integer
+      value:
+        type: string
+    type: object
+  options.Mode:
+    enum:
+    - all
+    - none
+    - include
+    - exclude
+    type: string
+    x-enum-varnames:
+    - All
+    - None
+    - Include
+    - Exclude
+  options.Option-options_Code:
+    properties:
+      disabled:
+        type: boolean
+      hint:
+        type: string
+      image:
+        type: string
+      label:
+        type: string
+      quality:
+        type: integer
+      value:
+        type: string
+    type: object
+  options.Page-options_Code:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/options.Option-options_Code'
+        type: array
+      next_cursor:
+        type: string
+    type: object
+  options.Query:
+    properties:
+      cursor:
+        type: string
+      limit:
+        maximum: 100
+        minimum: 1
+        type: integer
+      search:
+        type: string
+      values:
+        items:
+          type: string
+        type: array
+    type: object
+  options.ScopeData-options_Code:
+    properties:
+      mode:
+        $ref: '#/definitions/options.Mode'
+      values:
+        description: 仅 include 和 exclude 模式使用，至少一项
+        items:
+          type: string
+        type: array
+    required:
+    - mode
+    type: object
   pack.ExportPackRequest:
     properties:
       author:
@@ -3639,7 +3730,7 @@ definitions:
         type: string
       input:
         description: text / textarea / datetime / password / select / suggest / multiselect
-          / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+          / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
         type: string
       key:
         type: string
@@ -3648,33 +3739,17 @@ definitions:
       options:
         description: 下拉框、多选和输入建议的可选值
         items:
-          $ref: '#/definitions/params.Option'
+          $ref: '#/definitions/options.Choice'
         type: array
       required:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'
         type: boolean
       type:
-        description: string / bool / int / int_list / string_list, 或 RegisterKind
+        description: string / bool / int / int_list / string_list / scope, 或 RegisterKind
           登记的类型
         type: string
       unit:
         description: '整数的单位: bp / second / millisecond'
-        type: string
-    type: object
-  params.Option:
-    properties:
-      disabled:
-        description: 不能新选, 已经选了的照常展示, 如已下架的物品
-        type: boolean
-      hint:
-        description: 次要的说明, 如代码
-        type: string
-      label:
-        type: string
-      quality:
-        description: 按这个品质的颜色展示, 0 为不着色
-        type: integer
-      value:
         type: string
     type: object
   playersettings.Settings:
@@ -4246,26 +4321,6 @@ definitions:
     - name
     - starts_at
     type: object
-  settings.AgentSettings:
-    properties:
-      daily_limit:
-        maximum: 10000
-        minimum: 1
-        type: integer
-      enabled:
-        type: boolean
-      pve:
-        type: boolean
-      ranked:
-        type: boolean
-      round_seconds:
-        maximum: 120
-        minimum: 5
-        type: integer
-      venues:
-        maxLength: 2048
-        type: string
-    type: object
   settings.Category:
     properties:
       key:
@@ -4282,7 +4337,7 @@ definitions:
         type: string
       input:
         description: text / textarea / datetime / password / select / suggest / multiselect
-          / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+          / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
         type: string
       key:
         type: string
@@ -4291,22 +4346,22 @@ definitions:
       options:
         description: 下拉框、多选和输入建议的可选值
         items:
-          $ref: '#/definitions/params.Option'
+          $ref: '#/definitions/options.Choice'
         type: array
       public:
         description: 可以公开给前端
         type: boolean
-      ref:
-        description: 引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成
-        type: string
       required:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'
         type: boolean
       secret:
         description: 密钥, 加密保存, 后台不回显
         type: boolean
+      source:
+        description: 动态选项来源，管理端按需查询
+        type: string
       type:
-        description: string / bool / int / int_list / string_list, 或 RegisterKind
+        description: string / bool / int / int_list / string_list / scope, 或 RegisterKind
           登记的类型
         type: string
       unit:
@@ -8289,6 +8344,57 @@ paths:
           schema:
             $ref: '#/definitions/reply.Response'
       summary: 获取任务可以选择的周期和指标
+      tags:
+      - admin
+  /api/v1/admin/options/{source}/query:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 资源来源
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 分页检索或按值查询
+        in: body
+        name: query
+        required: true
+        schema:
+          $ref: '#/definitions/options.Query'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/options.Page-options_Code'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 搜索或批量回显资源选项
       tags:
       - admin
   /api/v1/admin/packs/export:
@@ -12827,6 +12933,58 @@ paths:
       summary: 一键领取全部可领任务奖励
       tags:
       - mission
+  /api/v1/options/{source}/query:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 资源来源
+        enum:
+        - venue
+        - history_venue
+        - currency
+        - match_item
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 分页检索或按值查询
+        in: body
+        name: query
+        required: true
+        schema:
+          $ref: '#/definitions/options.Query'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/options.Page-options_Code'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 查询智能体授权资源或个人战绩地图
+      tags:
+      - venue
   /api/v1/player-settings:
     get:
       produces:

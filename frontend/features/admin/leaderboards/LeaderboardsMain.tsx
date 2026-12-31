@@ -1,6 +1,7 @@
 'use client';
 
-import {useEffect, useMemo, useState} from 'react';
+import {useAdminLabels} from '@/components/form/use-resource-options';
+import {useEffect, useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
@@ -14,21 +15,14 @@ import {
   type StatusFilter,
 } from '@/features/admin/constants';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
-import type {ScopeOption} from '@/features/admin/editors';
-import {MODES} from '@/features/admin/venues/constants';
 import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {LeaderboardAdminService} from '@/lib/services/leaderboard/admin';
-import {VenueAdminService} from '@/lib/services/venue/admin';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminLeaderboard} from '@/lib/services/leaderboard';
 import type {StatMetric} from '@/lib/services/stats';
-import type {AdminVenue} from '@/lib/services/venue';
 import {LeaderboardDialog} from './LeaderboardDialog';
 import {LeaderboardRow} from './LeaderboardRow';
 import {toRequest} from './constants';
-
-/** 统计范围的候选项最多列出多少个地图 */
-const VENUE_LIMIT = 100;
 
 /**
  * 榜单管理: 搜索和状态筛选, 新建、编辑、启停、删除
@@ -57,31 +51,21 @@ export function LeaderboardsMain() {
       [status],
   );
   const [metrics, setMetrics] = useState<StatMetric[]>([]);
-  const [venues, setVenues] = useState<AdminVenue[]>([]);
 
+  const scopeLabel = useAdminLabels('scope', data?.boards.map((row) => row.scope) ?? []);
   // null: 关闭; "new": 新建; 榜单: 编辑
   const [editing, setEditing] = useState<AdminLeaderboard | 'new' | null>(null);
   const [deleting, setDeleting] = useState<AdminLeaderboard | null>(null);
 
-  // 指标和地图用于展示名称和编辑时的候选项, 挂载时拉取一次
+  // 指标用于展示名称和编辑时的候选项, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    Promise.all([LeaderboardAdminService.listLeaderboardMetrics(), VenueAdminService.listVenues({current: 1, size: VENUE_LIMIT})])
-        .then(([metricData, venueData]) => {
+    LeaderboardAdminService.listLeaderboardMetrics()
+        .then((metricData) => {
           setMetrics(metricData.metrics);
-          setVenues(venueData.venues);
         })
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);
-
-  const scopes = useMemo<ScopeOption[]>(() => [
-    {value: 'all', label: '全部对局'},
-    ...MODES.map((m) => ({value: `mode:${m.value}`, label: `全部${m.label}对局`})),
-    ...venues.flatMap((v) => [
-      {value: `venue:${v.code}`, label: v.name},
-      ...MODES.map((m) => ({value: `venue:${v.code}:${m.value}`, label: `${v.name} ${m.label}`})),
-    ]),
-  ], [venues]);
 
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (board: AdminLeaderboard) => {
@@ -159,7 +143,7 @@ export function LeaderboardsMain() {
                   key={board.id}
                   board={board}
                   metricLabel={metrics.find((m) => m.key === board.metric)?.label ?? board.metric}
-                  scopeLabel={scopes.find((s) => s.value === board.scope)?.label ?? board.scope}
+                  scopeLabel={scopeLabel(board.scope)}
                   onEdit={() => setEditing(board)}
                   onToggle={() => toggleEnabled(board)}
                   onDelete={() => setDeleting(board)}
@@ -176,7 +160,7 @@ export function LeaderboardsMain() {
 
       <Pagination current={current} size={ADMIN_PAGE_SIZE} total={data?.total ?? 0} onChange={setCurrent} />
 
-      <LeaderboardDialog board={editing} metrics={metrics} scopes={scopes} onClose={() => setEditing(null)} onSaved={load} />
+      <LeaderboardDialog board={editing} metrics={metrics} onClose={() => setEditing(null)} onSaved={load} />
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}

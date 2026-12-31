@@ -7,6 +7,7 @@ import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
+import {readScope} from '@/lib/services/options/scope';
 import {SettingsAdminService} from '@/lib/services/settings/admin';
 import type {SettingGroup, UpdateSettingRequest} from '@/lib/services/settings';
 import {refreshPublicSettings} from '@/lib/site-actions';
@@ -58,7 +59,14 @@ export function SettingGroupCard({group, onSaved}: { group: SettingGroup; onSave
     for (const f of group.fields) {
       if (!(f.key in changes)) continue;
       const v = changes[f.key];
-      if (f.type === 'int') {
+      if (typeof v === 'object' && !Array.isArray(v)) {
+        const scope = readScope(v);
+        if (!scope) {
+          check(`${f.label}的授权范围无效，请至少选择一项且不要重复`);
+          return;
+        }
+        body.value[f.key] = scope;
+      } else if (f.type === 'int') {
         const n = parseIntInput(f, v as string);
         check(n === null ? intError(f) : null);
         body.value[f.key] = n as number;
@@ -69,7 +77,7 @@ export function SettingGroupCard({group, onSaved}: { group: SettingGroup; onSave
           return n as number;
         });
       } else {
-        body.value[f.key] = v as string | boolean;
+        body.value[f.key] = v;
       }
     }
     const updated = await SettingsAdminService.updateSetting(group.key, body);

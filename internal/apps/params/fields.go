@@ -30,10 +30,10 @@
 //   - label、help: 表单中的名称和说明, 校验失败的提示也使用 label
 //   - binding: 校验规则, 写法与 gin 的请求参数校验一致, 见 ValidateStruct
 //   - options: 可选值("值:名称,值:名称"); 字符串显示为下拉框, 字符串或整数的列表显示为多选
-//   - input: 输入方式, 字符串的 textarea、datetime(RFC 3339 的时间), 或一种可选值来源的名称(如 currency、item), 见 RegisterSource
+//   - input: 输入方式, 字符串的 textarea、datetime(RFC 3339 的时间), 或一种可选值来源的名称(如 currency、item), 见 options.Register
 //   - unit: 整数的单位, 可用的单位见 Vocabulary
 //
-// 其他 tag 由使用方定义, 需要在 Vocabulary.Tags 中声明(如设置组的 ref、secret、public)。
+// 其他 tag 由使用方定义, 需要在 Vocabulary.Tags 中声明(如设置组的 source、secret、public)。
 //
 // 可选值来源由拥有数据的模块登记(货币、物品、品质、掉落池、统计范围等), 表单描述返回给后台前用 Resolve 填入当前的可选值,
 // 后台只需要通用的下拉框: 新增一种来源不用改前端。结构化的参数(如一组奖励、一组条件)由定义它的模块用 RegisterKind 登记。
@@ -44,28 +44,21 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
 )
 
 // Field 一个参数的描述, 后台据此自动生成表单
 type Field struct {
-	Key      string   `json:"key"`
-	Label    string   `json:"label"`
-	Help     string   `json:"help"`
-	Type     string   `json:"type"`              // string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型
-	Input    string   `json:"input"`             // text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
-	Options  []Option `json:"options,omitempty"` // 下拉框、多选和输入建议的可选值
-	Unit     string   `json:"unit,omitempty"`    // 整数的单位: bp / second / millisecond
-	Default  string   `json:"default,omitempty"` // 新建时的默认值, 由可选值来源给出
-	Required bool     `json:"required"`          // binding 规则中有 required: 字符串不能为空, 列表不能为空
-}
-
-// Option 下拉框的一个可选值
-type Option struct {
-	Value    string `json:"value"`
-	Label    string `json:"label"`
-	Hint     string `json:"hint,omitempty"`     // 次要的说明, 如代码
-	Quality  int16  `json:"quality,omitempty"`  // 按这个品质的颜色展示, 0 为不着色
-	Disabled bool   `json:"disabled,omitempty"` // 不能新选, 已经选了的照常展示, 如已下架的物品
+	Key      string            `json:"key"`
+	Label    string            `json:"label"`
+	Help     string            `json:"help"`
+	Type     string            `json:"type"`              // string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型
+	Input    string            `json:"input"`             // text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+	Options  []resource.Choice `json:"options,omitempty"` // 下拉框、多选和输入建议的可选值
+	Unit     string            `json:"unit,omitempty"`    // 整数的单位: bp / second / millisecond
+	Default  string            `json:"default,omitempty"` // 新建时的默认值, 由可选值来源给出
+	Required bool              `json:"required"`          // binding 规则中有 required: 字符串不能为空, 列表不能为空
 }
 
 // 整数的单位
@@ -86,7 +79,7 @@ type Vocabulary struct {
 var Plain = Vocabulary{Units: []string{UnitBasisPoints}}
 
 // reservedTags 只有部分使用方支持的 tag, 没有在 Vocabulary.Tags 中声明时不能使用, 避免写了却不生效
-var reservedTags = []string{"ref", "secret", "public"}
+var reservedTags = []string{"source", "secret", "public"}
 
 // Describe 根据参数结构体 typ 的 tag 生成表单描述, 每个字段一项, 顺序与结构体相同
 //
@@ -114,6 +107,11 @@ func Describe(typ reflect.Type, name string, v Vocabulary) []Field {
 			Required: slices.Contains(strings.Split(sf.Tag.Get("binding"), ","), "required"),
 		}
 		switch kind := sf.Type.Kind(); {
+		case sf.Type == reflect.TypeFor[resource.Scope[resource.Code]]() || sf.Type == reflect.TypeFor[resource.Scope[resource.ID]]():
+			if sf.Tag.Get("source") == "" || f.Input != "" {
+				panic(fmt.Sprintf("params: %s: scope requires a source and no input", fieldName))
+			}
+			f.Type, f.Input = "scope", "scope"
 		case kinds[sf.Type] != "":
 			f.Type, f.Input = kinds[sf.Type], kinds[sf.Type]
 		case kind == reflect.String:
@@ -133,7 +131,7 @@ func Describe(typ reflect.Type, name string, v Vocabulary) []Field {
 			}
 		case kind == reflect.Slice && isInt(sf.Type.Elem().Kind()) && len(f.Options) > 0:
 			f.Type, f.Input = "int_list", "multiselect"
-		case kind == reflect.Slice && sf.Type.Elem().Kind() == reflect.String && len(f.Options) > 0:
+		case kind == reflect.Slice && sf.Type.Elem().Kind() == reflect.String && (len(f.Options) > 0 || sf.Tag.Get("source") != ""):
 			f.Type, f.Input = "string_list", "multiselect"
 		case kind == reflect.Slice && isInt(sf.Type.Elem().Kind()) && v.IntLists:
 			f.Type, f.Input = "int_list", "list"
@@ -176,17 +174,17 @@ func isInt(kind reflect.Kind) bool {
 }
 
 // ParseOptions 解析 options tag, 格式为 "值:名称,值:名称"; name 只用于出错时的提示, 格式不对时 panic, 需要在启动前调用
-func ParseOptions(name, tag string) []Option {
+func ParseOptions(name, tag string) []resource.Choice {
 	if tag == "" {
 		return nil
 	}
-	var options []Option
+	var options []resource.Choice
 	for _, part := range strings.Split(tag, ",") {
 		value, label, ok := strings.Cut(part, ":")
 		if !ok || value == "" || label == "" {
 			panic(fmt.Sprintf("params: %s: invalid options %q", name, tag))
 		}
-		options = append(options, Option{Value: value, Label: label})
+		options = append(options, resource.Choice{Value: resource.Code(value), Label: label})
 	}
 	return options
 }

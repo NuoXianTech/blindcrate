@@ -1,10 +1,10 @@
 'use client';
 
-import {useId, useState} from 'react';
+import {ResourceSelect} from '@/components/form/ResourceSelect';
+import {useState} from 'react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
-import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Skeleton} from '@/components/ui/skeleton';
@@ -16,7 +16,6 @@ import {
   readCondition,
   type ConditionDraft,
   toBundleDrafts,
-  type ScopeOption,
 } from '@/features/admin/editors';
 import {FieldGroup, InputField, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
@@ -38,14 +37,13 @@ import {
   metricCurrency,
 } from './constants';
 
-/** 编辑任务用到的物品、货币、周期、指标、条件类型和统计范围 */
+/** 编辑任务用到的物品、货币、周期、指标和条件类型 */
 export interface MissionFormOptions {
   items: AdminItem[];
   currencies: Currency[];
   cycles: CodeLabel[];
   metrics: StatMetric[];
   types: ConditionCatalog;
-  scopes: ScopeOption[];
   loaded: boolean;
 }
 
@@ -104,12 +102,11 @@ export function MissionDialog({target, options, onClose, onSaved}: MissionDialog
  * 任务表单
  */
 function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProps, 'target'> & { target: MissionTarget }) {
-  const scopeListID = useId();
   const {pending, submit} = useSubmit();
   // 编辑和复制时以已有任务为初始值, 复制时代码留空
   const source = target.mode === 'new' ? null : target.mission;
   const editing = target.mode === 'edit' ? target.mission : null;
-  const {items, currencies, cycles, metrics, types, scopes} = options;
+  const {items, currencies, cycles, metrics, types} = options;
 
   const [code, setCode] = useState(editing?.code ?? '');
   const [name, setName] = useState(source?.name ?? '');
@@ -247,23 +244,8 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-2">
             <Label htmlFor="mission-scope">统计范围</Label>
-            <Input
-              id="mission-scope"
-              list={scopeListID}
-              maxLength={64}
-              placeholder="如 all、mode:ranked"
-              className="font-mono"
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-              disabled={pending}
-            />
-            <datalist id={scopeListID}>
-              {scopes.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </datalist>
+            <ResourceSelect id="mission-scope" audience="admin" source="scope" allowCustom maxLength={64}
+              placeholder="选择或输入统计范围" value={scope} onChange={setScope} disabled={pending} />
           </div>
           <InputField
             id="mission-target"

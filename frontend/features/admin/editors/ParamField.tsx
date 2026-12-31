@@ -2,22 +2,17 @@
 
 import {Plus, Trash2} from 'lucide-react';
 import {cn} from 'cn';
+import {ResourceSelect} from '@/components/form/ResourceSelect';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Switch} from '@/components/ui/switch';
 import {Textarea} from '@/components/ui/textarea';
-import {useQualities} from '@/features/site';
 import type {ConditionField} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {BundleEditor} from './BundleEditor';
 import {MAX_BUNDLE_LINES, MAX_PARAM_ITEMS, type BundleDraft, type ParamDraft} from './drafts';
-import {OptionCombobox} from './OptionCombobox';
-
-/** 可选值超过这么多时用可搜索的下拉框 */
-const SEARCHABLE_FROM = 12;
 
 /**
  * 参数字段的Props接口
@@ -38,7 +33,6 @@ export interface ParamFieldProps {
  * 下拉框的可选值由后端填好, 这里不区分是货币、物品还是别的, 后端新增可选值来源时不用改这里
  */
 export function ParamField({id, field, value, onChange, items, currencies, disabled}: ParamFieldProps) {
-  const {qualityOf} = useQualities();
   const text = typeof value === 'string' ? value : '';
   const options = field.options ?? [];
 
@@ -58,25 +52,8 @@ export function ParamField({id, field, value, onChange, items, currencies, disab
   // 结构化的参数和多选占整行
   let wide = false;
   if (field.input === 'select') {
-    // 不能新选的可选值只在已经选了时保留
-    const choices = options.filter((o) => !o.disabled || o.value === text);
-    control = choices.length >= SEARCHABLE_FROM ? (
-      <OptionCombobox id={id} options={choices} value={text} onChange={onChange} placeholder={`选择${field.label}`} disabled={disabled} />
-    ) : (
-      <Select value={text} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger id={id} className="w-full">
-          <SelectValue placeholder={`选择${field.label}`} />
-        </SelectTrigger>
-        <SelectContent>
-          {text && !choices.some((o) => o.value === text) && <SelectItem value={text}>未知选项 {text}</SelectItem>}
-          {choices.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              <span className={cn(o.quality && qualityOf(o.quality).text)}>{o.label}</span>
-              {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+    control = (
+      <ResourceSelect id={id} options={options} value={text} onChange={onChange} placeholder={`选择${field.label}`} disabled={disabled} />
     );
     if (text && !field.required && !field.default) {
       control = (
@@ -88,37 +65,15 @@ export function ParamField({id, field, value, onChange, items, currencies, disab
     }
   } else if (field.input === 'suggest') {
     control = (
-      <>
-        <Input id={id} list={`${id}-options`} className="font-mono" value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} />
-        <datalist id={`${id}-options`}>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </datalist>
-      </>
+      <ResourceSelect id={id} options={options} value={text} onChange={onChange} allowCustom
+        placeholder={`选择或输入${field.label}`} disabled={disabled} clearLabel="清空" />
     );
   } else if (field.input === 'multiselect') {
     wide = true;
-    const picked = Array.isArray(value) ? (value as string[]) : [];
-    const toggle = (v: string) => onChange(picked.includes(v) ? picked.filter((x) => x !== v) : [...picked, v]);
+    const picked = Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
     control = (
-      <div id={id} role="group" aria-label={field.label} className="flex flex-wrap gap-1.5">
-        {options.map((o) => (
-          <Button
-            key={o.value}
-            type="button"
-            size="sm"
-            variant={picked.includes(o.value) ? 'default' : 'outline'}
-            aria-pressed={picked.includes(o.value)}
-            onClick={() => toggle(o.value)}
-            disabled={disabled}
-          >
-            {o.label}
-          </Button>
-        ))}
-      </div>
+      <ResourceSelect multiple id={id} options={options} value={picked} onChange={onChange}
+        placeholder={`选择${field.label}`} disabled={disabled} />
     );
   } else if (field.type === 'bundle') {
     wide = true;

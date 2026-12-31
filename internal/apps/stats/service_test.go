@@ -31,7 +31,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
 )
@@ -96,7 +97,7 @@ func TestNamedPeriods(t *testing.T) {
 
 	// 后台的下拉框: 内置的在前, 注册的按注册顺序排在后面, 默认选累计
 	options, err := periodOptions(nil)
-	want := []params.Option{{Value: "total", Label: "累计"}, {Value: "day", Label: "今天"}, {Value: "week", Label: "本周"}, {Value: "era", Label: "本纪元"}}
+	want := []resource.Choice{{Value: "total", Label: "累计"}, {Value: "day", Label: "今天"}, {Value: "week", Label: "本周"}, {Value: "era", Label: "本纪元"}}
 	if err != nil || len(options) < len(want) || !reflect.DeepEqual(options[:3], want[:3]) || options[len(options)-1] != want[3] {
 		t.Errorf("options = %+v, %v", options, err)
 	}

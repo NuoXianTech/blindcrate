@@ -26,25 +26,26 @@ package codex
 
 import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"gorm.io/gorm"
 )
 
 // 本文件是按图鉴进度检查的条件: 收集过某件物品、集齐某个收集组、收集了多少种藏品; 收集的算法与图鉴一致, 见包注释
 
 func init() {
-	params.RegisterSource(SourceSet, params.Source{Options: setOptions})
+	resource.Register(&resource.Default, SourceSet, resource.Source[resource.Code]{Namespace: cache.NamespaceCodexSets, List: setOptions})
 }
 
 // setOptions 可以选的收集组, 按排序值和 ID; 停用的不能新选
-func setOptions(tx *gorm.DB) ([]params.Option, error) {
+func setOptions(tx *gorm.DB) ([]resource.Choice, error) {
 	var sets []Set
 	if err := tx.Select("code", "name", "is_enabled").Order("sort_order, id").Find(&sets).Error; err != nil {
 		return nil, err
 	}
-	options := make([]params.Option, len(sets))
+	options := make([]resource.Choice, len(sets))
 	for i, s := range sets {
-		options[i] = params.Option{Value: s.Code, Label: s.Name, Hint: s.Code, Disabled: !s.IsEnabled}
+		options[i] = resource.Choice{Value: resource.Code(s.Code), Label: s.Name, Hint: s.Code, Disabled: !s.IsEnabled}
 	}
 	return options, nil
 }

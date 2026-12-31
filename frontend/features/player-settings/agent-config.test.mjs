@@ -4,18 +4,22 @@ import {clientConfig, readLimits} from './agent-config.ts';
 
 test('limits preserve explicit zero budgets and reject unsafe input', () => {
   const data = new FormData();
-  data.set('budget', 'coin=100，gem=0');
-  data.set('items', '2, 7');
-  data.set('venues', 'dock yard');
-  const limits = readLimits(data, false, true);
+  const rows = [{currency: 'coin', amount: '100'}, {currency: 'gem', amount: '0'}];
+  const venues = {mode: 'include', values: ['dock', 'yard']};
+  const limits = readLimits(data, false, true, venues, rows, ['2', '7']);
   assert.deepEqual(limits.daily_spend, {coin: 100, gem: 0});
   assert.deepEqual(limits.items, [2, 7]);
-  assert.deepEqual(limits.venues, ['dock', 'yard']);
+  assert.deepEqual(limits.venues, venues);
   assert.ok(limits.disable_pve && limits.history);
-  for (const value of ['coin=-1', 'coin=1,coin=2', 'coin=9007199254740992', '，', 'coin=']) {
-    data.set('budget', value);
-    assert.throws(() => readLimits(data, true, false));
+  const parse = (budget, items = []) => readLimits(data, true, false, venues, budget, items);
+  for (const value of ['-1', '9007199254740992', '1.2', '']) {
+    assert.throws(() => parse([{currency: 'coin', amount: value}]));
   }
+  assert.throws(() => parse([{currency: '', amount: '1'}]));
+  assert.throws(() => parse([...rows, rows[0]]));
+  for (const ids of [['2', '2'], ['0'], ['9007199254740992']]) assert.throws(() => parse([], ids));
+  assert.deepEqual(parse([]).daily_spend, {});
+  assert.deepEqual(parse([]).items, []);
 });
 
 test('client examples reference local credentials', () => {

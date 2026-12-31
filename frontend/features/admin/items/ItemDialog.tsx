@@ -12,7 +12,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {ImageUploadField, SubmitButton} from '@/components/form';
 import {fromParamsDraft, newParamsDraft, ParamField, toParamsDraft, type ParamsDraft} from '@/features/admin/editors';
 import {ItemImage} from '@/features/item';
-import {CurrencyIcon} from '@/features/wallet';
+import {CurrencySelect} from '@/features/admin/editors/CurrencySelect';
 import {useQualities, useSite} from '@/features/site';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {ItemAdminService} from '@/lib/services/item/admin';
@@ -81,7 +81,7 @@ function ItemForm({item, items, currencies, categories, effects, onClose, onSave
   const [imageURL, setImageURL] = useState(item?.image_url ?? '');
   const [sellCurrency, setSellCurrency] = useState(
       // 没有选择基础货币时换成第一个货币
-      item?.sell_currency ?? (currencies.some((c) => c.code === economy.base_currency) ? economy.base_currency : currencies[0]?.code ?? ''),
+      item?.sell_currency ?? (currencies.some((c) => c.is_enabled && c.code === economy.base_currency) ? economy.base_currency : currencies.find((c) => c.is_enabled)?.code ?? ''),
   );
   const currency = currencies.find((c) => c.code === sellCurrency);
   const decimals = currency?.decimals ?? 0;
@@ -230,19 +230,7 @@ function ItemForm({item, items, currencies, categories, effects, onClose, onSave
       <div className="grid grid-cols-[8rem_1fr] gap-3">
         <div className="flex flex-col gap-2">
           <Label>回收货币</Label>
-          <Select value={sellCurrency} onValueChange={setSellCurrency} disabled={pending}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {currencies.map((c) => (
-                <SelectItem key={c.code} value={c.code}>
-                  <CurrencyIcon currency={c.code} />
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <CurrencySelect currencies={currencies} value={sellCurrency} onChange={setSellCurrency} disabled={pending} />
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="item-price">回收价</Label>

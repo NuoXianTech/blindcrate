@@ -5,9 +5,8 @@ import {nanoid} from 'nanoid';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
+import {CurrencySelect} from '@/features/admin/editors/CurrencySelect';
 import {ItemCombobox} from '@/features/item';
-import {CurrencyIcon} from '@/features/wallet';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {decimalsOf, type BundleDraft} from './drafts';
@@ -38,7 +37,7 @@ export function BundleEditor({drafts, onChange, items, currencies, max, empty, d
   const update = (key: string, patch: Partial<BundleDraft>) =>
     onChange(drafts.map((d) => (d.key === key ? {...d, ...patch} : d)));
   const add = (kind: 'item' | 'currency') =>
-    onChange([...drafts, {key: nanoid(), itemID: null, currency: kind === 'currency' ? currencies[0]?.code ?? '' : '', amount: '1'}]);
+    onChange([...drafts, {key: nanoid(), itemID: null, currency: kind === 'currency' ? currencies.find((c) => c.is_enabled)?.code ?? '' : '', amount: '1'}]);
   const full = drafts.length >= max;
 
   return (
@@ -53,19 +52,7 @@ export function BundleEditor({drafts, onChange, items, currencies, max, empty, d
           <div key={d.key} className="grid grid-cols-[1fr_9rem_2.25rem] items-center gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               {d.currency ? (
-                <Select value={d.currency} onValueChange={(currency) => update(d.key, {currency})} disabled={disabled}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {currencies.map((c) => (
-                      <SelectItem key={c.code} value={c.code}>
-                        <CurrencyIcon currency={c.code} />
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <CurrencySelect currencies={currencies} value={d.currency} onChange={(currency) => update(d.key, {currency})} disabled={disabled} />
               ) : (
                 <ItemCombobox
                   options={options}
@@ -108,7 +95,7 @@ export function BundleEditor({drafts, onChange, items, currencies, max, empty, d
       {drafts.length === 0 && <p className="py-2 text-sm text-muted-foreground">{empty}</p>}
 
       <div className="flex gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => add('currency')} disabled={disabled || full || !currencies.length}>
+        <Button type="button" variant="outline" size="sm" onClick={() => add('currency')} disabled={disabled || full || !currencies.some((c) => c.is_enabled)}>
           <Coins />
           添加货币
         </Button>

@@ -27,8 +27,9 @@ package mission
 import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"gorm.io/gorm"
 )
 
@@ -72,14 +73,14 @@ func goals(req engine.Request, codes []string) (map[string]bool, error) {
 }
 
 func init() {
-	params.RegisterSource("mission", params.Source{Options: func(tx *gorm.DB) ([]params.Option, error) {
+	resource.Register(&resource.Default, "mission", resource.Source[resource.Code]{Namespace: cache.NamespaceMissions, List: func(tx *gorm.DB) ([]resource.Choice, error) {
 		var rows []Mission
 		if err := tx.Select("code", "name", "is_enabled").Order("sort_order, id").Find(&rows).Error; err != nil {
 			return nil, err
 		}
-		options := make([]params.Option, len(rows))
+		options := make([]resource.Choice, len(rows))
 		for i, m := range rows {
-			options[i] = params.Option{Value: m.Code, Label: m.Name, Hint: m.Code, Disabled: !m.IsEnabled}
+			options[i] = resource.Choice{Value: resource.Code(m.Code), Label: m.Name, Hint: m.Code, Disabled: !m.IsEnabled}
 		}
 		return options, nil
 	}})

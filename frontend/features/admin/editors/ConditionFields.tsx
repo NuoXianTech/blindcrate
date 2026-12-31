@@ -1,6 +1,7 @@
 'use client';
 
 import {useId} from 'react';
+import {ResourceSelect} from '@/components/form/ResourceSelect';
 import {Input} from '@/components/ui/input';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import type {ConditionCatalog, ConditionLeaf, ConditionValue} from '@/lib/services/condition';
@@ -8,7 +9,6 @@ import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {fromLocalInput, toLocalInput} from '@/lib/utils';
 import {integerInput, multiple, newLeaf, numeric, operators} from './expression';
-import {OptionCombobox} from './OptionCombobox';
 import {ParamField} from './ParamField';
 
 export interface FieldOptions {
@@ -51,7 +51,7 @@ export function ConditionFields({node, change, options}: {
   const unit = node.fact === 'stats.win_rate' ? '基点，6000 表示 60%' : fact?.kind === 'money' ? '货币最小单位' : '';
   return (
     <div className="grid min-w-0 gap-3">
-      <OptionCombobox options={catalog.facts.map((f) => ({value: f.key, label: f.label, hint: f.category}))}
+      <ResourceSelect options={catalog.facts.map((f) => ({value: f.key, label: f.label, hint: f.category}))}
         value={node.fact} placeholder="搜索条件名称、分类或代码" disabled={disabled}
         onChange={(key) => {
           if (key !== node.fact) change(newLeaf(catalog.facts.find((f) => f.key === key)));

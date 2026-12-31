@@ -27,39 +27,10 @@ package params
 import (
 	"fmt"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"gorm.io/gorm"
 )
-
-// Source 一种可选值来源, 如全部启用的货币; 参数字段用 input tag 引用它的名称
-type Source struct {
-	// Options 当前的可选值
-	Options func(tx *gorm.DB) ([]Option, error)
-	// Free 可以填可选值之外的值, 可选值只作为输入建议, 如统计范围
-	Free bool
-	// Default 新建时的默认值; 为空且 First 为 true 时取第一个可选值, 都没有时需要管理员自己选
-	Default string
-	First   bool
-}
-
-// sources 已登记的可选值来源, 按名称, 只在启动前写入
-var sources = map[string]Source{}
-
-// RegisterSource 登记一种可选值来源, 由拥有数据的模块在 init 中调用; 重复登记时 panic
-func RegisterSource(name string, source Source) {
-	if _, ok := sources[name]; ok {
-		panic(fmt.Sprintf("params: source %s already registered", name))
-	}
-	sources[name] = source
-}
-
-// SourceOptions 一种来源当前的可选值, 来源没有登记时返回错误
-func SourceOptions(tx *gorm.DB, name string) ([]Option, error) {
-	source, ok := sources[name]
-	if !ok {
-		return nil, fmt.Errorf("params: source %s not registered", name)
-	}
-	return source.Options(tx)
-}
 
 // inputs 不需要来源的输入方式
 var inputs = map[string]bool{
@@ -76,20 +47,13 @@ func Resolve(tx *gorm.DB, fields []Field) error {
 		if inputs[f.Input] || f.Input == f.Type {
 			continue
 		}
-		source, ok := sources[f.Input]
-		if !ok {
-			return fmt.Errorf("params: field %s: source %s not registered", f.Key, f.Input)
-		}
-		options, err := source.Options(tx)
+		catalog, err := resource.Default.Load(tx, f.Input)
 		if err != nil {
-			return err
+			return fmt.Errorf("params: field %s: %w", f.Key, err)
 		}
-		f.Options = options
-		f.Default = source.Default
-		if f.Default == "" && source.First && len(options) > 0 {
-			f.Default = options[0].Value
-		}
-		if source.Free {
+		f.Options = catalog.Items
+		f.Default = catalog.Default
+		if catalog.Free {
 			f.Input = "suggest"
 		} else {
 			f.Input = "select"

@@ -1,9 +1,10 @@
 'use client';
 
-import {useId, useState} from 'react';
+import {useState} from 'react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
+import {ResourceSelect} from '@/components/form/ResourceSelect';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Skeleton} from '@/components/ui/skeleton';
@@ -98,7 +99,6 @@ function parseLimit(text: string, label: string): number {
  * 商品表单
  */
 function ShopItemForm({target, options, onClose, onSaved}: Omit<ShopItemDialogProps, 'target'> & { target: ShopItemTarget }) {
-  const tabListID = useId();
   const {pending, submit} = useSubmit();
   // 编辑和复制时以已有商品为初始值, 复制时代码留空
   const source = target.mode === 'new' ? null : target.item;
@@ -192,20 +192,9 @@ function ShopItemForm({target, options, onClose, onSaved}: Omit<ShopItemDialogPr
         <div className="grid grid-cols-2 gap-3">
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor="shop-item-tab">页签</Label>
-            <Input
-              id="shop-item-tab"
-              list={tabListID}
-              maxLength={MAX_TAB_LENGTH}
-              placeholder="如 道具, 留空归入默认页签"
-              value={tab}
-              onChange={(e) => setTab(e.target.value)}
-              disabled={pending}
-            />
-            <datalist id={tabListID}>
-              {options.tabs.map((t) => (
-                <option key={t} value={t} />
-              ))}
-            </datalist>
+            <ResourceSelect id="shop-item-tab" options={options.tabs.map((value) => ({value, label: value}))}
+              value={tab} onChange={setTab} allowCustom maxLength={MAX_TAB_LENGTH}
+              placeholder="默认页签" clearLabel="默认页签" disabled={pending} />
           </div>
           <InputField
             id="shop-item-sort"

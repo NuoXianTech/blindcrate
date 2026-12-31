@@ -34,9 +34,10 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
@@ -53,24 +54,24 @@ func init() {
 	audit.RegisterAction(ActionQualityCreate, "新建品质")
 	audit.RegisterAction(ActionQualityUpdate, "修改品质")
 	audit.RegisterAction(ActionQualityDelete, "删除品质")
-	params.RegisterSource(SourceItem, params.Source{Options: itemOptions})
-	params.RegisterSource(SourceQuality, params.Source{Options: qualityOptions})
+	resource.Register(&resource.Default, SourceItem, resource.Source[resource.ID]{KeyColumn: "id", Namespace: cache.NamespaceItems, List: ItemOptions})
+	resource.Register(&resource.Default, SourceQuality, resource.Source[resource.Code]{Namespace: cache.NamespaceQualities, List: qualityOptions})
 	upload.RegisterPurpose(ImagePurpose, true, false, 512)
 	upload.RegisterReference("items", "image_url")
 	upload.RegisterReference("qualities", "reveal_url")
 	wallet.RegisterCurrencyColumn("items", "sell_currency")
 }
 
-// itemOptions 可以选的物品: 全部没有删除的物品, 按品质从高到低; 已下架的不能新选
-func itemOptions(tx *gorm.DB) ([]params.Option, error) {
+// ItemOptions 将调用方限定范围内的物品转换为统一选项。
+func ItemOptions(tx *gorm.DB) ([]resource.Option[resource.ID], error) {
 	var items []Item
 	if err := tx.Select("id", "name", "quality", "is_enabled").Order("quality DESC, id").Find(&items).Error; err != nil {
 		return nil, err
 	}
-	options := make([]params.Option, len(items))
+	options := make([]resource.Option[resource.ID], len(items))
 	for i, it := range items {
-		options[i] = params.Option{
-			Value:    strconv.FormatUint(it.ID, 10),
+		options[i] = resource.Option[resource.ID]{
+			Value:    resource.ID(it.ID),
 			Label:    it.Name,
 			Hint:     "#" + strconv.FormatUint(it.ID, 10),
 			Quality:  it.Quality,
@@ -81,14 +82,14 @@ func itemOptions(tx *gorm.DB) ([]params.Option, error) {
 }
 
 // qualityOptions 可以选的品质, 按等级从低到高
-func qualityOptions(tx *gorm.DB) ([]params.Option, error) {
+func qualityOptions(tx *gorm.DB) ([]resource.Choice, error) {
 	var qualities []Quality
 	if err := tx.Order("level").Find(&qualities).Error; err != nil {
 		return nil, err
 	}
-	options := make([]params.Option, len(qualities))
+	options := make([]resource.Choice, len(qualities))
 	for i, q := range qualities {
-		options[i] = params.Option{Value: strconv.Itoa(int(q.Level)), Label: q.Name, Quality: q.Level}
+		options[i] = resource.Choice{Value: resource.Code(strconv.Itoa(int(q.Level))), Label: q.Name, Quality: q.Level}
 	}
 	return options, nil
 }

@@ -1,6 +1,7 @@
 'use client';
 
-import {useId, useState} from 'react';
+import {ResourceSelect} from '@/components/form/ResourceSelect';
+import {useState} from 'react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
@@ -10,7 +11,6 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Switch} from '@/components/ui/switch';
 import {Textarea} from '@/components/ui/textarea';
 import {SubmitButton} from '@/components/form';
-import type {ScopeOption} from '@/features/admin/editors';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {LeaderboardAdminService} from '@/lib/services/leaderboard/admin';
 import {
@@ -37,8 +37,6 @@ interface LeaderboardDialogProps {
   board: AdminLeaderboard | 'new' | null;
   /** 可以排名的指标 */
   metrics: StatMetric[];
-  /** 统计范围输入框的候选项, 也可以手动输入 */
-  scopes: ScopeOption[];
   onClose: () => void;
   /** 保存成功后刷新列表 */
   onSaved: () => void;
@@ -73,10 +71,9 @@ function readInteger(text: string, label: string, min: number, max: number): num
 /**
  * 榜单表单, board 为 null 时新建
  */
-function LeaderboardForm({board, metrics, scopes, onClose, onSaved}: Omit<LeaderboardDialogProps, 'board'> & {
+function LeaderboardForm({board, metrics, onClose, onSaved}: Omit<LeaderboardDialogProps, 'board'> & {
   board: AdminLeaderboard | null;
 }) {
-  const scopeListID = useId();
   const {pending, submit} = useSubmit();
   const [code, setCode] = useState(board?.code ?? '');
   const [name, setName] = useState(board?.name ?? '');
@@ -187,23 +184,8 @@ function LeaderboardForm({board, metrics, scopes, onClose, onSaved}: Omit<Leader
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-2">
           <Label htmlFor="board-scope">统计范围</Label>
-          <Input
-            id="board-scope"
-            list={scopeListID}
-            maxLength={64}
-            placeholder="如 all、mode:ranked"
-            className="font-mono"
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-            disabled={pending || rating}
-          />
-          <datalist id={scopeListID}>
-            {scopes.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </datalist>
+          <ResourceSelect id="board-scope" audience="admin" source="scope" allowCustom maxLength={64}
+            placeholder="选择或输入统计范围" value={scope} onChange={setScope} disabled={pending || rating} />
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="board-period">统计周期</Label>

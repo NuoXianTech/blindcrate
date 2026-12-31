@@ -36,6 +36,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 )
@@ -77,15 +78,27 @@ func AllowsMode(cfg *settings.AgentSettings, mode string) bool {
 }
 
 func AllowsVenue(cfg *settings.AgentSettings, code string) bool {
-	if strings.TrimSpace(cfg.Venues) == "" {
-		return true
-	}
-	for name := range strings.SplitSeq(cfg.Venues, ",") {
-		if strings.TrimSpace(name) == code {
-			return true
+	return cfg.Venues.Allows(options.Code(code))
+}
+
+func (l Limits) validateVenues(tx *gorm.DB, cfg *settings.AgentSettings) error {
+	for _, v := range l.Venues.Values() {
+		if !cfg.Venues.Allows(v) {
+			return fault.Invalid("选择的地图不在管理员授权范围内")
 		}
 	}
-	return false
+	return l.Venues.Validate(&options.Default, tx, "venue")
+}
+
+func validateSelection[K options.Key](tx *gorm.DB, source string, values []K) error {
+	if len(values) == 0 {
+		return nil
+	}
+	scope, err := options.NewScope(options.Include, values)
+	if err != nil {
+		return fault.Invalid("资源标识无效或重复")
+	}
+	return scope.Validate(&options.Default, tx, source)
 }
 
 func newSecret() (string, []byte) {
@@ -116,6 +129,23 @@ func Issue(tx *gorm.DB, t *Token) (string, error) {
 		}
 		if t.Ranked && !cfg.Ranked {
 			return fault.Forbidden("未开放智能体排位")
+		}
+		if err := t.Limits.validateVenues(q, cfg); err != nil {
+			return err
+		}
+		currencies := make([]options.Code, 0, len(t.Limits.DailySpend))
+		for code := range t.Limits.DailySpend {
+			currencies = append(currencies, options.Code(code))
+		}
+		if err := validateSelection(q, "currency", currencies); err != nil {
+			return err
+		}
+		items := make([]options.ID, len(t.Limits.Items))
+		for i, id := range t.Limits.Items {
+			items[i] = options.ID(id)
+		}
+		if err := validateSelection(q, "match_item", items); err != nil {
+			return err
 		}
 		if err := q.Where("user_id = ? AND expires_at <= ?", t.UserID, time.Now()).Delete(&Token{}).Error; err != nil {
 			return err

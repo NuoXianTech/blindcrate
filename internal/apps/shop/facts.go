@@ -27,8 +27,9 @@ package shop
 import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
+	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"gorm.io/gorm"
 )
 
@@ -56,14 +57,14 @@ func (p purchaseParams) Validate(tx *gorm.DB) (string, error) {
 }
 
 func init() {
-	params.RegisterSource("shop_item", params.Source{Options: func(tx *gorm.DB) ([]params.Option, error) {
+	resource.Register(&resource.Default, "shop_item", resource.Source[resource.Code]{Namespace: cache.NamespaceShopItems, List: func(tx *gorm.DB) ([]resource.Choice, error) {
 		var rows []Item
 		if err := tx.Select("code", "name").Order("name, id").Find(&rows).Error; err != nil {
 			return nil, err
 		}
-		options := make([]params.Option, len(rows))
+		options := make([]resource.Choice, len(rows))
 		for i, it := range rows {
-			options[i] = params.Option{Value: it.Code, Label: it.Name, Hint: it.Code}
+			options[i] = resource.Choice{Value: resource.Code(it.Code), Label: it.Name, Hint: it.Code}
 		}
 		return options, nil
 	}})

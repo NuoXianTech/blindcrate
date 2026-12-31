@@ -29,6 +29,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 )
 
@@ -56,7 +57,7 @@ func TestTokenSecrets(t *testing.T) {
 	if a == b || len(a) != 46 || len(h) != 32 {
 		t.Fatal("bad key")
 	}
-	raw, err := json.Marshal(Token{TokenHash: h, Device: "private", UserID: 42})
+	raw, err := json.Marshal(Token{Limits: Limits{Venues: options.DenyAll[options.Code]()}, TokenHash: h, Device: "private", UserID: 42})
 	if err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "hash") || strings.Contains(string(raw), "user_id") {
 		t.Fatal(string(raw), err)
 	}
@@ -64,18 +65,58 @@ func TestTokenSecrets(t *testing.T) {
 
 func TestAgentDefaults(t *testing.T) {
 	cfg := settings.Agent.Default()
-	if cfg.Enabled || !cfg.PVE || cfg.Ranked || cfg.DailyLimit != 20 || cfg.RoundSeconds != 60 {
+	if cfg.Venues.Mode() != options.All || cfg.Enabled || !cfg.PVE || cfg.Ranked || cfg.DailyLimit != 20 || cfg.RoundSeconds != 60 {
 		t.Fatal(cfg)
 	}
 }
 
 func TestKeyRestrictions(t *testing.T) {
-	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: "dock,yard"}
-	key := Token{Ranked: true, UseItems: true, Limits: Limits{DisablePVE: true, Venues: []string{"dock", "hill"}, Items: []uint64{3}}}
+	allowed, err := options.NewScope(options.Include, []options.Code{"dock", "yard"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: allowed}
+	player, err := options.NewScope(options.Include, []options.Code{"dock", "hill"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := Token{Ranked: true, UseItems: true, Limits: Limits{DisablePVE: true, Venues: player, Items: []uint64{3}}}
 	if key.Allows(cfg, "pve") || !key.Allows(cfg, "ranked") || key.AllowsVenue(cfg, "hill") || key.AllowsVenue(cfg, "yard") || !key.AllowsVenue(cfg, "dock") || key.AllowsItem(2) || !key.AllowsItem(3) {
 		t.Fatal(key)
 	}
-	if (Limits{DailySpend: map[string]int64{"coin": -1}}).valid() {
+	if (Limits{Venues: options.AllowAll[options.Code](), DailySpend: map[string]int64{"coin": -1}}).valid() {
 		t.Fatal("negative budget")
+	}
+}
+
+func TestVenueGrants(t *testing.T) {
+	cfg := settings.Agent.Default()
+	cfg.Enabled = true
+	if (Limits{}).valid() || (Token{}).AllowsVenue(cfg, "dock") {
+		t.Fatal("implicit map grant")
+	}
+	for _, raw := range []string{`{"venues":"dock,yard"}`, `{"venues":["dock"]}`, `{"venues":{"mode":"include","values":[]}}`} {
+		var limits Limits
+		if json.Unmarshal([]byte(raw), &limits) == nil {
+			t.Fatal(raw)
+		}
+	}
+	var token Token
+	if err := json.Unmarshal([]byte(`{"limits":{"venues":{"mode":"exclude","values":["yard"]}}}`), &token); err != nil || !token.Limits.valid() {
+		t.Fatal(err)
+	}
+	if !token.AllowsVenue(cfg, "dock") || token.AllowsVenue(cfg, "yard") {
+		t.Fatal("token exclusion")
+	}
+	cfg.Venues, _ = options.NewScope(options.Exclude, []options.Code{"dock"})
+	if token.AllowsVenue(cfg, "dock") || token.AllowsVenue(cfg, "yard") || !token.AllowsVenue(cfg, "new") {
+		t.Fatal("admin exclusion")
+	}
+	if err := (Limits{Venues: cfg.Venues}).validateVenues(nil, cfg); err == nil {
+		t.Fatal("out-of-scope selection accepted")
+	}
+	cfg.Venues = options.DenyAll[options.Code]()
+	if token.VenueScope(cfg).Mode() != options.None || token.AllowsVenue(cfg, "new") {
+		t.Fatal("revoked access")
 	}
 }

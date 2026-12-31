@@ -3919,6 +3919,88 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/options/{source}/query": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "搜索或批量回显资源选项",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "资源来源",
+                        "name": "source",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "分页检索或按值查询",
+                        "name": "query",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/options.Query"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/options.Page-options_Code"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/packs/export": {
             "post": {
                 "description": "zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下的图片和 audio/ 下的品质音效;\n已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段",
@@ -11122,6 +11204,88 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/options/{source}/query": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "venue"
+                ],
+                "summary": "查询智能体授权资源或个人战绩地图",
+                "parameters": [
+                    {
+                        "enum": [
+                            "venue",
+                            "history_venue",
+                            "currency",
+                            "match_item"
+                        ],
+                        "type": "string",
+                        "description": "资源来源",
+                        "name": "source",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "分页检索或按值查询",
+                        "name": "query",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/options.Query"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/options.Page-options_Code"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/player-settings": {
             "get": {
                 "produces": [
@@ -12352,6 +12516,9 @@ const docTemplate = `{
     "definitions": {
         "agent.Limits": {
             "type": "object",
+            "required": [
+                "venues"
+            ],
             "properties": {
                 "daily_games": {
                     "type": "integer"
@@ -12379,10 +12546,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "venues": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
+                    "$ref": "#/definitions/options.ScopeData-options_Code"
                 }
             }
         },
@@ -12419,7 +12583,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "settings": {
-                    "$ref": "#/definitions/settings.AgentSettings"
+                    "$ref": "#/definitions/agentapi.AccessSettings"
                 },
                 "tokens": {
                     "type": "array",
@@ -12429,6 +12593,26 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string"
+                }
+            }
+        },
+        "agentapi.AccessSettings": {
+            "type": "object",
+            "properties": {
+                "daily_limit": {
+                    "type": "integer"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "pve": {
+                    "type": "boolean"
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "venue_mode": {
+                    "$ref": "#/definitions/options.Mode"
                 }
             }
         },
@@ -17409,6 +17593,121 @@ const docTemplate = `{
                 }
             }
         },
+        "options.Choice": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "quality": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "options.Mode": {
+            "type": "string",
+            "enum": [
+                "all",
+                "none",
+                "include",
+                "exclude"
+            ],
+            "x-enum-varnames": [
+                "All",
+                "None",
+                "Include",
+                "Exclude"
+            ]
+        },
+        "options.Option-options_Code": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "quality": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "options.Page-options_Code": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/options.Option-options_Code"
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "options.Query": {
+            "type": "object",
+            "properties": {
+                "cursor": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 1
+                },
+                "search": {
+                    "type": "string"
+                },
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "options.ScopeData-options_Code": {
+            "type": "object",
+            "required": [
+                "mode"
+            ],
+            "properties": {
+                "mode": {
+                    "$ref": "#/definitions/options.Mode"
+                },
+                "values": {
+                    "description": "仅 include 和 exclude 模式使用，至少一项",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "pack.ExportPackRequest": {
             "type": "object",
             "required": [
@@ -17613,7 +17912,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "input": {
-                    "description": "text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
+                    "description": "text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
                     "type": "string"
                 },
                 "key": {
@@ -17626,7 +17925,7 @@ const docTemplate = `{
                     "description": "下拉框、多选和输入建议的可选值",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/params.Option"
+                        "$ref": "#/definitions/options.Choice"
                     }
                 },
                 "required": {
@@ -17634,34 +17933,11 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "type": {
-                    "description": "string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型",
+                    "description": "string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型",
                     "type": "string"
                 },
                 "unit": {
                     "description": "整数的单位: bp / second / millisecond",
-                    "type": "string"
-                }
-            }
-        },
-        "params.Option": {
-            "type": "object",
-            "properties": {
-                "disabled": {
-                    "description": "不能新选, 已经选了的照常展示, 如已下架的物品",
-                    "type": "boolean"
-                },
-                "hint": {
-                    "description": "次要的说明, 如代码",
-                    "type": "string"
-                },
-                "label": {
-                    "type": "string"
-                },
-                "quality": {
-                    "description": "按这个品质的颜色展示, 0 为不着色",
-                    "type": "integer"
-                },
-                "value": {
                     "type": "string"
                 }
             }
@@ -18504,34 +18780,6 @@ const docTemplate = `{
                 }
             }
         },
-        "settings.AgentSettings": {
-            "type": "object",
-            "properties": {
-                "daily_limit": {
-                    "type": "integer",
-                    "maximum": 10000,
-                    "minimum": 1
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
-                "pve": {
-                    "type": "boolean"
-                },
-                "ranked": {
-                    "type": "boolean"
-                },
-                "round_seconds": {
-                    "type": "integer",
-                    "maximum": 120,
-                    "minimum": 5
-                },
-                "venues": {
-                    "type": "string",
-                    "maxLength": 2048
-                }
-            }
-        },
         "settings.Category": {
             "type": "object",
             "properties": {
@@ -18554,7 +18802,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "input": {
-                    "description": "text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
+                    "description": "text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
                     "type": "string"
                 },
                 "key": {
@@ -18567,16 +18815,12 @@ const docTemplate = `{
                     "description": "下拉框、多选和输入建议的可选值",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/params.Option"
+                        "$ref": "#/definitions/options.Choice"
                     }
                 },
                 "public": {
                     "description": "可以公开给前端",
                     "type": "boolean"
-                },
-                "ref": {
-                    "description": "引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成",
-                    "type": "string"
                 },
                 "required": {
                     "description": "binding 规则中有 required: 字符串不能为空, 列表不能为空",
@@ -18586,8 +18830,12 @@ const docTemplate = `{
                     "description": "密钥, 加密保存, 后台不回显",
                     "type": "boolean"
                 },
+                "source": {
+                    "description": "动态选项来源，管理端按需查询",
+                    "type": "string"
+                },
                 "type": {
-                    "description": "string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型",
+                    "description": "string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型",
                     "type": "string"
                 },
                 "unit": {
