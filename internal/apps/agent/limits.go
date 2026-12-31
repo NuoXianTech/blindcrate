@@ -64,14 +64,17 @@ func (l Limits) valid() bool {
 }
 
 func (t Token) AllowsVenue(cfg *settings.AgentSettings, code string) bool {
-	return AllowsVenue(cfg, code) && t.Limits.Venues.Allows(options.Code(code))
+	return !t.Paused && AllowsVenue(cfg, code) && t.Limits.Venues.Allows(options.Code(code))
 }
 
 // VenueScope 用于批量查询，单次鉴权直接检查两层，避免重复构造交集。
 func (t Token) VenueScope(cfg *settings.AgentSettings) options.Scope[options.Code] {
+	if t.Paused {
+		return options.DenyAll[options.Code]()
+	}
 	return cfg.Venues.Intersect(t.Limits.Venues)
 }
 
 func (t Token) AllowsItem(id uint64) bool {
-	return t.UseItems && (len(t.Limits.Items) == 0 || slices.Contains(t.Limits.Items, id))
+	return !t.Paused && t.UseItems && (len(t.Limits.Items) == 0 || slices.Contains(t.Limits.Items, id))
 }

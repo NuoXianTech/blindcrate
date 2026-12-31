@@ -8206,7 +8206,7 @@ const docTemplate = `{
                 "tags": [
                     "agent"
                 ],
-                "summary": "查看智能体接入设置和自己的有效密钥",
+                "summary": "查看智能体接入设置和自己未过期的密钥（含已暂停）",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -8312,6 +8312,96 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "传入当前 revision，permissions 与 paused 二选一。提交完整权限不改变暂停状态、密钥及有效期。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "修改自己的密钥权限或暂停、恢复密钥",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "密钥编号",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "权限或状态",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/agent.UpdateRequest"
+                        }
+                    },
+                    {
+                        "type": "string",
+                        "description": "编辑和恢复时的匹配或排位验证",
+                        "name": "X-Captcha-Token",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/agent.Token"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/reply.Response"
                         }
@@ -12551,6 +12641,28 @@ const docTemplate = `{
                 }
             }
         },
+        "agent.Permissions": {
+            "type": "object",
+            "required": [
+                "limits",
+                "name"
+            ],
+            "properties": {
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 48
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "use_items": {
+                    "type": "boolean"
+                }
+            }
+        },
         "agent.Token": {
             "type": "object",
             "properties": {
@@ -12572,11 +12684,32 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "paused": {
+                    "type": "boolean"
+                },
                 "ranked": {
                     "type": "boolean"
                 },
+                "revision": {
+                    "type": "integer"
+                },
                 "use_items": {
                     "type": "boolean"
+                }
+            }
+        },
+        "agent.UpdateRequest": {
+            "type": "object",
+            "properties": {
+                "paused": {
+                    "type": "boolean"
+                },
+                "permissions": {
+                    "$ref": "#/definitions/agent.Permissions"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },

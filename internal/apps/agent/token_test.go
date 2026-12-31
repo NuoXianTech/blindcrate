@@ -25,9 +25,11 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
@@ -151,4 +153,34 @@ func TestEffectiveCapabilities(t *testing.T) {
 	cfg.Venues = allow
 	cfg.Enabled = false
 	checkDenied()
+}
+
+func TestTokenUpdate(t *testing.T) {
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: options.AllowAll[options.Code]()}
+	original := Token{ID: 5, UserID: 9, Name: "old", Revision: 1, TokenHash: []byte("private"), Device: "device", ExpiresAt: time.Now().Add(time.Hour), Ranked: true, UseItems: true, Limits: Limits{Venues: cfg.Venues, History: true}}
+	pause, resume := true, false
+	paused, err := original.Apply(UpdateRequest{Revision: 1, Paused: &pause})
+	if err != nil || paused.Revision != 2 || !paused.Paused || paused.Allows(cfg, "pve") || paused.AllowsVenue(cfg, "dock") || paused.AllowsItem(1) || paused.Capabilities(cfg).AccountHistory {
+		t.Fatal(err, paused)
+	}
+	changed := paused.Permissions()
+	changed.Name = " new "
+	changed.Ranked = false
+	changed.Limits.DailyGames = 7
+	edited, err := paused.Apply(UpdateRequest{Revision: 2, Permissions: &changed})
+	if err != nil || !edited.Paused || edited.Revision != 3 || edited.Name != "new" || edited.Ranked || edited.Limits.DailyGames != 7 {
+		t.Fatal(err, edited)
+	}
+	active, err := edited.Apply(UpdateRequest{Revision: 3, Paused: &resume})
+	if err != nil || active.Paused || active.Revision != 4 || !active.Allows(cfg, "pve") || active.Allows(cfg, "ranked") {
+		t.Fatal(err, active)
+	}
+	if active.ID != original.ID || active.UserID != original.UserID || active.ExpiresAt != original.ExpiresAt || active.Device != original.Device || !bytes.Equal(active.TokenHash, original.TokenHash) {
+		t.Fatal("edited immutable fields")
+	}
+	for _, bad := range []UpdateRequest{{Revision: 4}, {Revision: 4, Paused: &resume}, {Revision: 1, Permissions: &changed}, {Revision: 4, Paused: &pause, Permissions: &changed}} {
+		if _, err := active.Apply(bad); err == nil {
+			t.Fatal("invalid update accepted", bad)
+		}
+	}
 }

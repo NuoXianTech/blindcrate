@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS agent_tokens
     device       CHAR(32)    NOT NULL,
     ranked       BOOLEAN     NOT NULL DEFAULT FALSE,
     use_items    BOOLEAN     NOT NULL DEFAULT FALSE,
+    paused       BOOLEAN     NOT NULL DEFAULT FALSE,
+    revision     BIGINT      NOT NULL DEFAULT 1,
     limits       JSONB       NOT NULL DEFAULT '{}',
     expires_at   TIMESTAMPTZ NOT NULL,
     last_used_at TIMESTAMPTZ,
@@ -467,7 +469,12 @@ CREATE TABLE IF NOT EXISTS venues
     simulation     JSONB         NOT NULL DEFAULT '{}',   -- 保存时的模拟结果
     created_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    deleted_at     TIMESTAMPTZ
+    deleted_at     TIMESTAMPTZ,
+    CONSTRAINT chk_venues_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_venues_code ON venues (code);
@@ -669,7 +676,12 @@ CREATE TABLE IF NOT EXISTS shop_items
     created_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     deleted_at     TIMESTAMPTZ,
-    CONSTRAINT chk_shop_items_stock CHECK (stock >= 0)
+    CONSTRAINT chk_shop_items_stock CHECK (stock >= 0),
+    CONSTRAINT chk_shop_items_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_shop_items_code ON shop_items (code);
@@ -779,7 +791,12 @@ CREATE TABLE IF NOT EXISTS mail_broadcasts
     created_by        BIGINT        NOT NULL DEFAULT 0,
     revoked_at        TIMESTAMPTZ,
     revoked_by        BIGINT        NOT NULL DEFAULT 0,
-    created_at        TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    created_at        TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_mail_broadcasts_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_mail_broadcasts_expires_at ON mail_broadcasts (expires_at);
@@ -803,7 +820,12 @@ CREATE TABLE IF NOT EXISTS missions
     created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     deleted_at   TIMESTAMPTZ,
-    CONSTRAINT chk_missions_target CHECK (target > 0)
+    CONSTRAINT chk_missions_target CHECK (target > 0),
+    CONSTRAINT chk_missions_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_missions_code ON missions (code);
@@ -925,7 +947,12 @@ CREATE TABLE IF NOT EXISTS redeem_batches
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at      TIMESTAMPTZ,
     CONSTRAINT chk_redeem_batches_max_uses CHECK (max_uses >= 0),
-    CONSTRAINT chk_redeem_batches_user_limit CHECK (user_limit >= 0)
+    CONSTRAINT chk_redeem_batches_user_limit CHECK (user_limit >= 0),
+    CONSTRAINT chk_redeem_batches_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_redeem_batches_idempotency_key ON redeem_batches (idempotency_key);

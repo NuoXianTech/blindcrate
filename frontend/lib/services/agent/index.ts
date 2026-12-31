@@ -11,12 +11,17 @@ export interface AgentLimits {
   history: boolean;
 }
 
-export interface AgentToken {
+export interface AgentPermissions {
   limits: AgentLimits;
-  id: number;
   name: string;
   use_items: boolean;
   ranked: boolean;
+}
+
+export interface AgentToken extends AgentPermissions {
+  id: number;
+  revision: number;
+  paused: boolean;
   expires_at: string;
   last_used_at: string | null;
 }
@@ -42,6 +47,10 @@ export class AgentService extends BaseService {
 
   static create(name: string, days: number, ranked: boolean, useItems: boolean, limits: AgentLimits, captcha?: string) {
     return this.post<{key: string; token: AgentToken}>('', {name, days, ranked, use_items: useItems, limits}, captchaConfig(captcha));
+  }
+
+  static update(token: AgentToken, change: {permissions: AgentPermissions} | {paused: boolean}, captcha?: string) {
+    return this.patch<AgentToken>(`/${token.id}`, {revision: token.revision, ...change}, captchaConfig(captcha));
   }
 
   static revoke(id: number) {
