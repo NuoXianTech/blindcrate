@@ -188,9 +188,9 @@ func TestTokenUpdate(t *testing.T) {
 func TestAutomationPermissions(t *testing.T) {
 	// 三项权限分别对应一个位，覆盖管理员与玩家的全部组合。
 	for admin := 0; admin < 8; admin++ {
-		cfg := &settings.AgentSettings{Enabled: true, Venues: options.DenyAll[options.Code](), ClaimMissions: admin&1 != 0, BuyShop: admin&2 != 0, SellDuplicates: admin&4 != 0}
+		cfg := &settings.AgentSettings{Enabled: true, Venues: options.DenyAll[options.Code](), ClaimMissions: admin&1 != 0, BuyShop: admin&2 != 0, SellCollectibles: admin&4 != 0}
 		for key := 0; key < 8; key++ {
-			limits := Limits{DisablePVE: true, Venues: options.AllowAll[options.Code](), ClaimMissions: key&1 != 0, BuyShop: key&2 != 0, SellDuplicates: key&4 != 0}
+			limits := Limits{DisablePVE: true, Venues: options.AllowAll[options.Code](), ClaimMissions: key&1 != 0, BuyShop: key&2 != 0, SellCollectibles: key&4 != 0}
 			token := Token{Limits: limits}
 			want := admin & key
 			if err := limits.validateAutomation(cfg, false); (err == nil) != (key != 0 && key == want) {
@@ -199,7 +199,7 @@ func TestAutomationPermissions(t *testing.T) {
 			check := func(mask int) {
 				t.Helper()
 				c := token.Capabilities(cfg)
-				if c.ClaimMissions != (mask&1 != 0) || c.BuyShop != (mask&2 != 0) || c.SellDuplicates != (mask&4 != 0) || c.PVE || c.Ranked {
+				if c.ClaimMissions != (mask&1 != 0) || c.BuyShop != (mask&2 != 0) || c.SellCollectibles != (mask&4 != 0) || c.PVE || c.Ranked {
 					t.Fatalf("admin=%d key=%d want=%d got=%+v", admin, key, mask, c)
 				}
 			}

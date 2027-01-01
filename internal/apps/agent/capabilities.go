@@ -31,14 +31,14 @@ import (
 
 // Capabilities 只描述授权，不代表满足入场条件、还有预算或当前可以操作。
 type Capabilities struct {
-	ClaimMissions  bool         `json:"claim_missions"`
-	BuyShop        bool         `json:"buy_shop"`
-	SellDuplicates bool         `json:"sell_duplicates"`
-	PVE            bool         `json:"pve"`
-	Ranked         bool         `json:"ranked"`
-	UseItems       bool         `json:"use_items"`
-	AccountHistory bool         `json:"account_history"`
-	VenueMode      options.Mode `json:"venue_mode" jsonschema:"仅提供授权范围模式，实际可选地图请查询 list_venues"`
+	ClaimMissions    bool         `json:"claim_missions"`
+	BuyShop          bool         `json:"buy_shop"`
+	SellCollectibles bool         `json:"sell_collectibles"`
+	PVE              bool         `json:"pve"`
+	Ranked           bool         `json:"ranked"`
+	UseItems         bool         `json:"use_items"`
+	AccountHistory   bool         `json:"account_history"`
+	VenueMode        options.Mode `json:"venue_mode" jsonschema:"仅提供授权范围模式，实际可选地图请查询 list_venues"`
 }
 
 func (t Token) Capabilities(cfg *settings.AgentSettings) Capabilities {
@@ -52,13 +52,13 @@ func (t Token) Capabilities(cfg *settings.AgentSettings) Capabilities {
 	playable := pve || ranked
 	active := cfg.Enabled && !t.Paused
 	return Capabilities{
-		ClaimMissions:  active && cfg.ClaimMissions && t.Limits.ClaimMissions,
-		BuyShop:        active && cfg.BuyShop && t.Limits.BuyShop,
-		SellDuplicates: active && cfg.SellDuplicates && t.Limits.SellDuplicates,
-		PVE:            pve,
-		Ranked:         ranked,
-		UseItems:       t.UseItems && playable,
-		AccountHistory: t.Limits.History && playable,
-		VenueMode:      scope.Mode(),
+		ClaimMissions:    active && cfg.ClaimMissions && t.Limits.ClaimMissions,
+		BuyShop:          active && cfg.BuyShop && t.Limits.BuyShop,
+		SellCollectibles: active && cfg.SellCollectibles && t.Limits.SellCollectibles,
+		PVE:              pve,
+		Ranked:           ranked,
+		UseItems:         t.UseItems && playable,
+		AccountHistory:   t.Limits.History && playable,
+		VenueMode:        scope.Mode(),
 	}
 }

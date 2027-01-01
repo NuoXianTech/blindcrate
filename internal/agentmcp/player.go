@@ -34,6 +34,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
+	"github.com/NuoXianTech/blindcrate/internal/apps/playersettings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -46,21 +47,28 @@ type playerLimits struct {
 }
 
 type playerInfo struct {
-	Limits    playerLimits         `json:"limits"`
-	Version   string               `json:"server_version"`
-	UseItems  bool                 `json:"use_items"`
-	Balances  []wallet.BalanceItem `json:"balances"`
-	Rating    int32                `json:"rating"`
-	Tier      string               `json:"tier,omitempty"`
-	Today     int64                `json:"today"`
-	Remaining int64                `json:"games_left"`
-	Busy      bool                 `json:"busy"`
+	KeepOneCollectible  bool                 `json:"keep_one_collectible" jsonschema:"玩家的收藏保护开关，仅玩家可修改。开启时每种藏品至少保留一件"`
+	GameSettingsVersion int64                `json:"game_settings_version"`
+	Limits              playerLimits         `json:"limits"`
+	Version             string               `json:"server_version"`
+	UseItems            bool                 `json:"use_items"`
+	Balances            []wallet.BalanceItem `json:"balances"`
+	Rating              int32                `json:"rating"`
+	Tier                string               `json:"tier,omitempty"`
+	Today               int64                `json:"today"`
+	Remaining           int64                `json:"games_left"`
+	Busy                bool                 `json:"busy"`
 }
 
 func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	uid := c.token.UserID
 	tx := db.DB(ctx)
 	p := playerInfo{Version: Version, Limits: playerLimits{Limits: c.token.Limits, Venues: c.token.Limits.Venues.Data()}, UseItems: c.token.UseItems}
+	prefs, err := playersettings.Read(tx, uid)
+	if err != nil {
+		return p, err
+	}
+	p.KeepOneCollectible, p.GameSettingsVersion = prefs.KeepOneCollectible, prefs.Version
 	balances, err := wallet.QueryBalances(ctx, uid, false)
 	if err != nil {
 		return p, err

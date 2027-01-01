@@ -67,6 +67,12 @@ func checkScene(scene string) {
 	}
 }
 
+// RequiresHuman 供无法提交验证码的智能体检查场景策略。
+func RequiresHuman(s *settings.CaptchaSettings, scene string) bool {
+	checkScene(scene)
+	return enabled(s, scene)
+}
+
 // enabled 场景是否需要人机验证, 没有填写站点密钥或私钥时视为关闭
 func enabled(s *settings.CaptchaSettings, scene string) bool {
 	if s.SiteKey == "" || s.SecretKey == "" {

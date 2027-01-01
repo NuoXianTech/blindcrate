@@ -153,17 +153,17 @@ func TestAgentAutomationSettings(t *testing.T) {
 	g := Agent.g
 	cur := g.defaults()
 	view := g.view(&Setting{}, cur, nil)
-	for _, key := range []string{"claim_missions", "buy_shop", "sell_duplicates"} {
+	for _, key := range []string{"claim_missions", "buy_shop", "sell_collectibles"} {
 		if view.Value[key] != false {
 			t.Fatalf("%s must default to off", key)
 		}
 	}
-	next, err := g.merge(nil, cur, nil, json.RawMessage(`{"claim_missions":true,"buy_shop":true,"sell_duplicates":true}`), nil)
+	next, err := g.merge(nil, cur, nil, json.RawMessage(`{"claim_missions":true,"buy_shop":true,"sell_collectibles":true}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := next.(*AgentSettings)
-	if !cfg.ClaimMissions || !cfg.BuyShop || !cfg.SellDuplicates || len(g.diff(cur, nil, next)) != 3 {
+	if !cfg.ClaimMissions || !cfg.BuyShop || !cfg.SellCollectibles || len(g.diff(cur, nil, next)) != 3 {
 		t.Fatal(cfg)
 	}
 }

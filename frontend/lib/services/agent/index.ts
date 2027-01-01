@@ -4,7 +4,7 @@ import {BaseService, captchaConfig} from '../core';
 export interface AgentAutomation {
   claim_missions: boolean;
   buy_shop: boolean;
-  sell_duplicates: boolean;
+  sell_collectibles: boolean;
 }
 
 export interface AgentLimits extends AgentAutomation {

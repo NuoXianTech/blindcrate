@@ -41,7 +41,9 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mission"
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
@@ -111,7 +113,7 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 15 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 18 {
 		t.Fatal(err, raw)
 	}
 	registered := map[string]bool{}
@@ -122,8 +124,14 @@ func TestMCPTools(t *testing.T) {
 		if !registered["mcp."+tool.Name] {
 			t.Errorf("missing audit action for %s", tool.Name)
 		}
+		if strings.Contains(tool.Name, "settings") {
+			t.Errorf("unexpected settings tool %s", tool.Name)
+		}
 		if tool.Name == "get_player" {
 			output, err := json.Marshal(tool.OutputSchema)
+			if !strings.Contains(string(output), "keep_one_collectible") || !strings.Contains(string(output), "game_settings_version") {
+				t.Fatal(string(output))
+			}
 			if err != nil || !strings.Contains(string(output), `"venues"`) || !strings.Contains(string(output), `"mode"`) || !strings.Contains(string(output), `"values"`) {
 				t.Fatalf("missing map policy: %s", output)
 			}
@@ -146,6 +154,16 @@ func TestMCPTools(t *testing.T) {
 	}
 	if len(recorded) != 2 || recorded[1] != "mcp.start_match" || fields["result"] != "failed" || fields["error_code"] != "FORBIDDEN" || fields["request_id"] != "abc" || fields["venue"] != "dock" {
 		t.Fatal(recorded, fields)
+	}
+	for _, name := range []string{"list_missions", "claim_mission", "claim_all_missions"} {
+		args := "{}"
+		if name == "claim_mission" {
+			args = `{"code":"daily_1"}`
+		}
+		reply := call(`{"id":5,"jsonrpc":"2.0","method":"tools/call","params":{"name":"` + name + `","arguments":` + args + `}}`)
+		if !strings.Contains(reply, "FORBIDDEN") || recorded[len(recorded)-1] != "mcp."+name || fields["result"] != "failed" || name == "claim_mission" && fields["mission_code"] != "daily_1" {
+			t.Fatal(reply, fields)
+		}
 	}
 }
 
@@ -233,7 +251,7 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 15 {
+	if err != nil || len(tools.Tools) != 18 {
 		t.Fatal(tools, err)
 	}
 	files, err := session.ListResources(t.Context(), nil)
@@ -335,5 +353,38 @@ func TestHistoryVenueSQL(t *testing.T) {
 		if stmt.SQL.String() != `SELECT * FROM "matches"`+tc.where || len(stmt.Vars) != len(tc.values) {
 			t.Fatalf("%s: %s %v", tc.mode, stmt.SQL.String(), stmt.Vars)
 		}
+	}
+}
+
+func TestMissionTools(t *testing.T) {
+	c := caller{token: &agent.Token{Limits: agent.Limits{ClaimMissions: true, DisablePVE: true}}, cfg: &settings.AgentSettings{Enabled: true, ClaimMissions: true}}
+	if err := c.allowMissions(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claimMission(t.Context(), c, missionInput{Code: "bad code"}); fault.KindOf(err) != fault.KindInvalid {
+		t.Fatal(err)
+	}
+	single := missionAudit(missionInput{Code: "daily_1"}, &mission.ClaimResult{})
+	if single["mission_code"] != "daily_1" || single["claimed_count"] != "1" {
+		t.Fatal(single)
+	}
+	if fields := missionAudit(missionInput{Code: "bc_secret"}, nil); len(fields) != 0 {
+		t.Fatal(fields)
+	}
+	if fields := allMissionsAudit(struct{}{}, &mission.ClaimAllResult{ClaimedCount: 3}); fields["claimed_count"] != "3" {
+		t.Fatal(fields)
+	}
+	if f := failureOf(fault.Conflict(mission.AlreadyClaimed)); f.Next != "list_missions" || f.Retryable {
+		t.Fatal(f)
+	}
+	if f := failureOf(fault.Forbidden(manualMission)); f.Next != "handoff" || f.Retryable {
+		t.Fatal(f)
+	}
+}
+
+func TestOldSaleGrantDoesNotExpand(t *testing.T) {
+	var limits agent.Limits
+	if err := json.Unmarshal([]byte(`{"sell_duplicates":true,"venues":{"mode":"all"}}`), &limits); err != nil || limits.SellCollectibles {
+		t.Fatal(limits, err)
 	}
 }

@@ -22,7 +22,7 @@ import {readLimits, type BudgetRow} from './agent-config';
 const automationOptions = [
   {key: 'claim_missions', label: '领取任务奖励', hint: '领取已完成任务的奖励。'},
   {key: 'buy_shop', label: '购买商店商品', hint: '允许使用你的余额购买商品和道具。'},
-  {key: 'sell_duplicates', label: '出售重复藏品', hint: '出售后每种藏品至少保留一件。'},
+  {key: 'sell_collectibles', label: '出售藏品', hint: '遵守游戏设置中的收藏保护。关闭保护后可出售最后一件，智能体不能修改此设置。'},
 ] as const;
 
 function CopyField({label, value}: { label: string; value: string }) {
@@ -256,7 +256,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
   const [automation, setAutomation] = useState({
     claim_missions: settings.claim_missions && !!token?.limits.claim_missions,
     buy_shop: settings.buy_shop && !!token?.limits.buy_shop,
-    sell_duplicates: settings.sell_duplicates && !!token?.limits.sell_duplicates,
+    sell_collectibles: settings.sell_collectibles && !!token?.limits.sell_collectibles,
   });
   const [ranked, setRanked] = useState(settings.ranked && !!token?.ranked);
 

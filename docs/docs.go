@@ -12642,7 +12642,7 @@ const docTemplate = `{
                 "max_carry": {
                     "type": "integer"
                 },
-                "sell_duplicates": {
+                "sell_collectibles": {
                     "type": "boolean"
                 },
                 "venues": {
@@ -12760,7 +12760,7 @@ const docTemplate = `{
                 "ranked": {
                     "type": "boolean"
                 },
-                "sell_duplicates": {
+                "sell_collectibles": {
                     "type": "boolean"
                 },
                 "venue_mode": {
