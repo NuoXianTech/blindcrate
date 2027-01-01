@@ -254,6 +254,7 @@ CREATE TABLE IF NOT EXISTS inventory_sell_orders
     user_id              BIGINT      NOT NULL,
     idempotency_key      VARCHAR(64) NOT NULL,           -- 幂等键, 同一用户内唯一
     fee_rate             INTEGER     NOT NULL DEFAULT 0, -- 出售时的手续费率, 单位为基点
+    agent_token_id       BIGINT      NOT NULL DEFAULT 0,
     keep_one_collectible BOOLEAN     NOT NULL DEFAULT FALSE, -- 出售时的收藏保护设置
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -25,6 +25,7 @@
 package inventory
 
 const (
+	SaleDenied           = "未授权出售藏品"
 	QuantityInvalid      = "数量不合法"
 	InsufficientQuantity = "物品数量不足"
 	IdempotencyConflict  = "幂等键已被其他请求使用"

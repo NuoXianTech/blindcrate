@@ -17,6 +17,7 @@ import {formatDateTime} from '@/lib/utils';
 import {ALL, PAGE_SIZE, SCOPE_LABELS} from './constants';
 
 const agentFields: Record<string, string> = {
+  item_kinds: '藏品种类数', sold_items: '藏品 ID 与数量', sold_quantity: '出售总件数', keep_one_collectible: '收藏保护',
   mission_code: '任务代码', claimed_count: '领取任务数',
   product_code: '商品代码', quantity: '份数', order_id: '订单编号', replayed: '重复请求',
   request_id: '请求编号', match_id: '对局编号', match_status: '对局状态', round: '轮次', amount: '出价（最小单位）',
@@ -35,7 +36,7 @@ function AgentDetail({detail}: Pick<AuditLog, 'detail'>) {
         {entries.map(([key, value]) => (
           <div key={key} className="contents">
             <dt className="text-muted-foreground">{agentFields[key] ?? key}</dt>
-            <dd className="break-all whitespace-normal font-mono">{String(value)}</dd>
+            <dd className="break-all whitespace-normal font-mono">{key === 'keep_one_collectible' ? (String(value) === 'true' ? '开启' : '关闭') : String(value)}</dd>
           </div>
         ))}
       </dl>

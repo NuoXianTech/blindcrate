@@ -113,7 +113,7 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 20 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 22 {
 		t.Fatal(err, raw)
 	}
 	registered := map[string]bool{}
@@ -137,6 +137,12 @@ func TestMCPTools(t *testing.T) {
 			}
 		}
 		schema, _ := json.Marshal(tool.InputSchema)
+		if strings.Contains(string(schema), "keep_one_collectible") {
+			t.Errorf("%s exposes player protection as input", tool.Name)
+		}
+		if tool.Name == "sell_collectibles" && (!strings.Contains(string(schema), "game_settings_version") || !strings.Contains(string(schema), "fee_rate")) {
+			t.Fatal(string(schema))
+		}
 		if tool.OutputSchema == nil || needsTicket(tool.Name) && !strings.Contains(string(schema), "request_id") {
 			t.Fatalf("%s: %s", tool.Name, schema)
 		}
@@ -155,8 +161,11 @@ func TestMCPTools(t *testing.T) {
 	if len(recorded) != 2 || recorded[1] != "mcp.start_match" || fields["result"] != "failed" || fields["error_code"] != "FORBIDDEN" || fields["request_id"] != "abc" || fields["venue"] != "dock" {
 		t.Fatal(recorded, fields)
 	}
-	for _, name := range []string{"list_shop", "buy_shop_item", "list_missions", "claim_mission", "claim_all_missions"} {
+	for _, name := range []string{"list_collectibles", "sell_collectibles", "list_shop", "buy_shop_item", "list_missions", "claim_mission", "claim_all_missions"} {
 		args := "{}"
+		if name == "sell_collectibles" {
+			args = `{"request_id":"sell_1","game_settings_version":0,"fee_rate":200,"items":[{"item_id":1,"quantity":1,"sell_price":10,"sell_currency":"coin"}]}`
+		}
 		if name == "buy_shop_item" {
 			args = `{"request_id":"buy_1","code":"daily","version":"2026-01-01T00:00:00Z","unit_price":[],"quantity":1}`
 		}
@@ -254,7 +263,7 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 20 {
+	if err != nil || len(tools.Tools) != 22 {
 		t.Fatal(tools, err)
 	}
 	files, err := session.ListResources(t.Context(), nil)
