@@ -3,7 +3,7 @@ import {Copy, Download} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
-import {clientConfig} from './agent-config';
+import {capabilitySummary, clientConfig} from './agent-config';
 
 export function AgentGuide({url}: {url: string}) {
   const [client, setClient] = useState('Codex');
@@ -40,23 +40,33 @@ export function AgentGuide({url}: {url: string}) {
 
 export function ConnectionCheck({secret}: {secret: string}) {
   const [tools, setTools] = useState<string[]>([]);
+  const [grants, setGrants] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const check = async () => {
     setBusy(true);
     setTools([]);
+    setGrants(null);
     try {
-      const res = await fetch('/api/v1/mcp', {
-        method: 'POST', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000),
-        headers: {
-          'Authorization': `Bearer ${secret}`, 'MCP-Protocol-Version': '2025-11-25',
-          'Accept': 'application/json, text/event-stream', 'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/list', params: {}}),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      const body = await res.json();
-      const names = body.result?.tools?.map((tool: {name: string}) => tool.name);
+      const signal = AbortSignal.timeout(10000);
+      const request = async (id: number, method: string, params: object) => {
+        const res = await fetch('/api/v1/mcp', {
+          method: 'POST', credentials: 'omit', redirect: 'error', signal,
+          headers: {
+            'Authorization': `Bearer ${secret}`, 'MCP-Protocol-Version': '2025-11-25',
+            'Accept': 'application/json, text/event-stream', 'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({jsonrpc: '2.0', id, method, params}),
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        return (await res.json()).result;
+      };
+      const [catalog, capabilities] = await Promise.all([
+        request(1, 'tools/list', {}),
+        request(2, 'tools/call', {name: 'get_capabilities', arguments: {}}),
+      ]);
+      const names = catalog?.tools?.map((tool: {name: string}) => tool.name);
       if (!names?.length) throw new Error();
+      setGrants(capabilitySummary(capabilities));
       setTools(names);
     } catch {
       toast.error('连接失败，请检查 HTTPS、代理配置和密钥状态');
@@ -66,8 +76,18 @@ export function ConnectionCheck({secret}: {secret: string}) {
   };
   return (
     <div className="grid gap-2">
-      <Button type="button" variant="outline" disabled={busy} onClick={check}>{busy ? '正在检查…' : '检查连接'}</Button>
-      {tools.length > 0 && <p className="break-all text-xs text-muted-foreground">连接正常，服务提供 {tools.length} 个工具。实际权限以密钥为准。<br />{tools.join(' · ')}</p>}
+      <Button type="button" variant="outline" disabled={busy} onClick={check}>{busy ? '正在检查…' : '检查连接与权限'}</Button>
+      {tools.length > 0 && (
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">服务提供的全部工具（{tools.length}）</summary>
+          <p className="mt-1 break-all leading-5">{tools.join(' · ')}</p>
+        </details>
+      )}
+      {grants && (
+        <p role="status" className="text-xs leading-5 text-muted-foreground">
+          连接正常。{grants.length ? `当前有效权限为${grants.join('、')}。` : '当前没有生效的对局、任务或交易权限。'}
+        </p>
+      )}
     </div>
   );
 }

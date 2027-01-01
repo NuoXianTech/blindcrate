@@ -37,3 +37,26 @@ export function clientConfig(client: string, url: string) {
   const headers = {Authorization: claude ? 'Bearer ${BLINDCRATE_TOKEN}' : 'Bearer ${env:BLINDCRATE_TOKEN}'};
   return JSON.stringify({mcpServers: {blindcrate: {type: claude ? 'http' : undefined, url, headers}}}, null, 2);
 }
+
+const capabilityLabels = {
+  pve: '人机对局',
+  ranked: '真人排位',
+  use_items: '消耗对局道具',
+  account_history: '账号战绩',
+  claim_missions: '领取任务奖励',
+  buy_shop: '购买商店商品',
+  sell_collectibles: '出售藏品',
+};
+
+export function capabilitySummary(result: unknown): string[] {
+  if (!result || typeof result !== 'object' || !('structuredContent' in result) ||
+    ('isError' in result && result.isError)) throw new Error('未获得有效权限');
+  const data = result.structuredContent;
+  if (!data || typeof data !== 'object') throw new Error('未获得有效权限');
+  const grants = new Map(Object.entries(data));
+  return Object.entries(capabilityLabels).flatMap(([key, label]) => {
+    const enabled = grants.get(key);
+    if (typeof enabled !== 'boolean') throw new Error('权限信息不完整');
+    return enabled ? [label] : [];
+  });
+}

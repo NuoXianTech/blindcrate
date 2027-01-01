@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clientConfig, readLimits} from './agent-config.ts';
+import {capabilitySummary, clientConfig, readLimits} from './agent-config.ts';
 
 test('limits preserve explicit zero budgets and reject unsafe input', () => {
   const data = new FormData();
@@ -28,4 +28,17 @@ test('client examples reference local credentials', () => {
   const config = (name) => JSON.parse(clientConfig(name, url)).mcpServers.blindcrate;
   assert.equal(config('Claude Code').headers.Authorization, 'Bearer ${BLINDCRATE_TOKEN}');
   assert.equal(config('Cursor').headers.Authorization, 'Bearer ${env:BLINDCRATE_TOKEN}');
+});
+
+test('connection check reports only effective permissions and rejects incomplete replies', () => {
+  const data = {
+    pve: false, ranked: false, use_items: false, account_history: false, venue_mode: 'all',
+    claim_missions: true, buy_shop: false, sell_collectibles: true,
+  };
+  assert.deepEqual(capabilitySummary({structuredContent: data}), ['领取任务奖励', '出售藏品']);
+  assert.deepEqual(capabilitySummary({structuredContent: {...data, claim_missions: false, sell_collectibles: false}}), []);
+  for (const invalid of [null, {}, {isError: true, structuredContent: data}, {structuredContent: {pve: true}},
+    {structuredContent: {...data, buy_shop: 'false'}}]) {
+    assert.throws(() => capabilitySummary(invalid));
+  }
 });
