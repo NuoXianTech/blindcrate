@@ -34,8 +34,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// carryOf 玩家在地图 v 的带入资金: 选过的金额, 没选过时为上限, 限制在 [起拍价, 上限] 内
-func carryOf(tx *gorm.DB, userID uint64, v *venue.Venue) (int64, error) {
+// CarryOf 玩家在地图 v 的带入资金: 选过的金额, 没选过时为上限, 限制在 [起拍价, 上限] 内
+func CarryOf(tx *gorm.DB, userID uint64, v *venue.Venue) (int64, error) {
 	rule := &v.Auction
 	var prefs []CarryPreference
 	if err := tx.Where("user_id = ? AND venue = ?", userID, v.Code).Limit(1).Find(&prefs).Error; err != nil {

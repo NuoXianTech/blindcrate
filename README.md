@@ -40,6 +40,7 @@
 - 🛠️ **运营后台** - 用户管理、调账、系统设置和操作日志
 - 🔐 **账号与安全** - 邮箱验证、人机验证和接口限流，防刷防滥用
 - 🧱 **工程化** - 前后端分离，实时对局，完整的接口文档
+- 🔌 **MCP 智能体接入** - 玩家按密钥授权竞拍、领取任务奖励、购买商品和出售藏品，管理员可查看操作日志
 
 ## 🏗️ 架构概览
 
@@ -209,18 +210,6 @@ http://localhost:8000/api/swagger/index.html
 
 - `GET /api/v1/health` - 健康检查
 - `GET /api/v1/ready` - 就绪检查
-
-### 智能体接入
-
-在后台「系统设置 → 智能体接入」开启 MCP。默认允许人机和 AI 对局，两者共用人机收益上限。排位需要管理员开放，并由玩家单独授权。
-
-在「游戏设置 → 智能体接入」创建密钥，将密钥保存到客户端环境变量 `BLINDCRATE_API_KEY`。以 Codex 为例，将下方地址替换为页面显示的 MCP 地址。
-
-```bash
-codex mcp add blindcrate --url https://example.com/api/v1/mcp --bearer-token-env-var BLINDCRATE_API_KEY
-```
-
-将 [blindcrate](skills/blindcrate) 目录复制到 `~/.agents/skills/`，重启客户端。支持 MCP 资源的客户端也可以直接读取 `blindcrate://skills/blindcrate/SKILL.md`。
 
 ## 🧪 测试
 

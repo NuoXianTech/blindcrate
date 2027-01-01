@@ -27,16 +27,35 @@ package match
 import (
 	"testing"
 	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
+	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 )
 
+func TestQueuePolicy(t *testing.T) {
+	allowed, err := options.NewScope(options.Include, []options.Code{"dock", "yard"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: allowed}
+	if !allowedQueue(cfg, "ranked:dock") || !allowedQueue(cfg, "pve:yard") || allowedQueue(cfg, "pve:other") {
+		t.Fatal("venue filter")
+	}
+	cfg.Ranked = false
+	if allowedQueue(cfg, "ranked:dock") || !allowedQueue(cfg, "pve:dock") {
+		t.Fatal("ranked disabled")
+	}
+	cfg.Enabled = false
+	if allowedQueue(cfg, "pve:dock") {
+		t.Fatal("access disabled")
+	}
+}
+
 func TestAgentOrigin(t *testing.T) {
-	const raw = `{"match_id":"0","agent":{"token_id":"9007199254740993","request_id":"example"}}`
+	const raw = `{"match_id":"0","agent":{"mode":"ranked:dock","token_id":"9007199254740993","request_id":"example"}}`
 	users, err := decodeQueuedUsers([]string{"123", "1700000000000", "0", raw})
 	if err != nil || len(users) != 1 || users[0].Agent == nil || users[0].Agent.TokenID != 9007199254740993 || users[0].Origin != raw {
 		t.Fatalf("%+v %v", users, err)
-	}
-	if checkAgentEntry(nil, "ai:dock", queuedUser{}) == nil {
-		t.Fatal("human entered AI queue")
 	}
 	users[0].JoinedAt = time.Now().Add(-agentQueueLifetime).UnixMilli()
 	if checkAgentEntry(nil, "ranked:dock", users[0]) == nil {

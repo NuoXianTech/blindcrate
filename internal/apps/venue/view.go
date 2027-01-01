@@ -29,20 +29,33 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/loot"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"gorm.io/gorm"
 )
 
-// CostLine 入场代价的一行, 附带货币或物品的名称
+// CostLine 入场代价的一行, 展示时补充名称和图片
 type CostLine struct {
 	Currency string `json:"currency,omitempty"` // 与 item_id 二选一
 	ItemID   uint64 `json:"item_id,omitempty"`
 	Name     string `json:"name"`
 	ImageURL string `json:"image_url"`
 	Amount   int64  `json:"amount"` // 货币金额或物品数量
+}
+
+// EntryLines 把入场费和额外代价转成准入检查和地图展示共用的明细。
+func EntryLines(entry reward.Bundle) []CostLine {
+	lines := make([]CostLine, 0, len(entry.Currencies)+len(entry.Items))
+	for _, line := range entry.Currencies {
+		lines = append(lines, CostLine{Currency: line.Currency, Amount: line.Amount})
+	}
+	for _, line := range entry.Items {
+		lines = append(lines, CostLine{ItemID: line.ItemID, Amount: line.Quantity})
+	}
+	return lines
 }
 
 // ValueRange 玩家看到的货仓价值区间
@@ -62,21 +75,21 @@ type PveView struct {
 
 // VenueView 玩家看到的地图
 type VenueView struct {
-	Code          string               `json:"code"`
-	Name          string               `json:"name"`
-	Description   string               `json:"description"`
-	ImageURL      string               `json:"image_url"`
-	PveEnabled    bool                 `json:"pve_enabled"`
-	RankedEnabled bool                 `json:"ranked_enabled"`
-	BidCurrency   string               `json:"bid_currency"`
-	EntryCost     []CostLine           `json:"entry_cost"`   // 开局时扣除的全部代价, 出价货币的入场费在前
-	Requirements  []condition.Progress `json:"requirements"` // 每个入场条件的达成情况
-	Eligible      bool                 `json:"eligible"`     // 满足全部入场条件
-	Auction       AuctionRule          `json:"auction"`
-	Host          HostRule             `json:"host"`        // 主持人的提示
-	ValueRange    ValueRange           `json:"value_range"` // 排位模式单个拍品的价值区间, 保存地图时模拟
-	Pve           PveView              `json:"pve"`
-	Lots          LotsView             `json:"lots"` // 仓库的拍品数和格子大小
+	Code          string         `json:"code"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	ImageURL      string         `json:"image_url"`
+	PveEnabled    bool           `json:"pve_enabled"`
+	RankedEnabled bool           `json:"ranked_enabled"`
+	BidCurrency   string         `json:"bid_currency"`
+	EntryCost     []CostLine     `json:"entry_cost"`   // 开局时扣除的全部代价, 出价货币的入场费在前
+	Requirements  *engine.Result `json:"requirements"` // 每个入场条件的达成情况
+	Eligible      bool           `json:"eligible"`     // 满足入场条件
+	Auction       AuctionRule    `json:"auction"`
+	Host          HostRule       `json:"host"`        // 主持人的提示
+	ValueRange    ValueRange     `json:"value_range"` // 排位模式单个拍品的价值区间, 保存地图时模拟
+	Pve           PveView        `json:"pve"`
+	Lots          LotsView       `json:"lots"` // 仓库的拍品数和格子大小
 }
 
 // LotsView 玩家看到的仓库: 拍品数和每种格子大小的出现比例、起拍价; 档次不公开, 只按格子大小汇总
@@ -195,13 +208,8 @@ func resolveCosts(tx *gorm.DB, venues []Venue) (*costNames, error) {
 }
 
 // newView 生成玩家看到的地图
-func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []ProfitCap) (*VenueView, error) {
-	progress, eligible, err := condition.EvaluateAll(tx, userID, v.Requirements)
-	if err != nil {
-		return nil, err
-	}
-	entry := v.Entry()
-	view := &VenueView{
+func newView(v *Venue, names *costNames, caps []ProfitCap, progress *engine.Result) VenueView {
+	view := VenueView{
 		Code:          v.Code,
 		Name:          v.Name,
 		Description:   v.Description,
@@ -209,9 +217,9 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 		PveEnabled:    v.PveEnabled,
 		RankedEnabled: v.RankedEnabled,
 		BidCurrency:   v.BidCurrency,
-		EntryCost:     make([]CostLine, 0, len(entry.Currencies)+len(entry.Items)),
+		EntryCost:     EntryLines(v.Entry()),
 		Requirements:  progress,
-		Eligible:      eligible,
+		Eligible:      progress.Met,
 		Auction:       v.Auction,
 		Host:          v.Host,
 		ValueRange:    newValueRange(v.Simulation.Ranked),
@@ -223,18 +231,19 @@ func newView(tx *gorm.DB, userID uint64, v *Venue, names *costNames, caps []Prof
 		},
 		Lots: newLotsView(v),
 	}
-	for _, line := range entry.Currencies {
-		name := names.currencies[line.Currency]
-		if name == "" {
-			name = line.Currency
+	for i := range view.EntryCost {
+		line := &view.EntryCost[i]
+		if line.Currency != "" {
+			line.Name = names.currencies[line.Currency]
+			if line.Name == "" {
+				line.Name = line.Currency
+			}
+			continue
 		}
-		view.EntryCost = append(view.EntryCost, CostLine{Currency: line.Currency, Name: name, Amount: line.Amount})
-	}
-	for _, line := range entry.Items {
 		target := names.items[line.ItemID]
-		view.EntryCost = append(view.EntryCost, CostLine{ItemID: line.ItemID, Name: target.Name, ImageURL: target.ImageURL, Amount: line.Quantity})
+		line.Name, line.ImageURL = target.Name, target.ImageURL
 	}
-	return view, nil
+	return view
 }
 
 // newValueRange 取模拟结果中的价值区间

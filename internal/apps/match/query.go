@@ -35,12 +35,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// activeMatchSelectExpr 计算单条最新对局是否为进行中且未释放对局的 SQL 表达式
-const activeMatchSelectExpr = "CASE WHEN m.status = ? AND m.released_at IS NULL THEN mp.match_id ELSE 0 END AS active_match_id"
+// activeMatchSelectExpr 判断用户最近一局是否仍在进行的 SQL 表达式
+const activeMatchSelectExpr = "CASE WHEN m.status = ? THEN mp.match_id ELSE 0 END AS active_match_id"
 
 // userMatchState 用户的最近一局和当前进行中的对局 ID
 //
-// 建局受 lockMatchUsers 串行保护且释放/结束不可逆, 对局 ID 严格递增, 因此只有用户最近的一局可能是进行中且未释放的。
+// 建局受 lockMatchUsers 串行保护且结束不可逆, 对局 ID 严格递增, 因此只有用户最近的一局可能仍在进行中。
 type userMatchState struct {
 	Latest   uint64
 	Active   uint64
@@ -109,7 +109,7 @@ func buildUserMatchStatesSQL(count int) string {
 		"JOIN matches m ON m.id = mp.match_id"
 }
 
-// activeMatchID 用户正在进行中且还没释放的对局, 没有时为 0
+// activeMatchID 用户正在进行的对局, 没有时为 0
 func activeMatchID(tx *gorm.DB, userID uint64) (uint64, error) {
 	state, err := queryUserMatchState(tx, userID)
 	if err != nil {

@@ -25,10 +25,11 @@
 package match
 
 const (
-	ModeNotFound      = "玩法不存在"
-	AlreadyQueued     = "已在其他玩法中排队"
-	InMatch           = "已在对局中"
-	MatchNotFound     = "对局不存在"
-	MatchNotPlaying   = "对局已结束"
-	MatchmakingFailed = "匹配失败, 请重新开始匹配"
+	ModeNotFound         = "玩法不存在"
+	AlreadyQueued        = "已在其他玩法中排队"
+	InMatch              = "已在对局中"
+	AgentPurchaseInMatch = "请在对局结束后购买"
+	MatchNotFound        = "对局不存在"
+	MatchNotPlaying      = "对局已结束"
+	MatchmakingFailed    = "匹配失败, 请重新开始匹配"
 )

@@ -64,7 +64,7 @@ func ListPackSections(c *gin.Context) {
 // ExportPack
 // @Tags admin
 // @Summary 导出配置包
-// @Description zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下引用到的本站图片;
+// @Description zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下的图片和 audio/ 下的品质音效;
 // @Description 已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段
 // @Accept json
 // @Produce application/zip

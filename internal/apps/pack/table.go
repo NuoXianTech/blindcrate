@@ -34,7 +34,7 @@ import (
 // Table 按表保存的配置种类: 包中是一个 JSON 数组, 每一项按自然键对应表中的一行; 由 RegisterTable 注册
 //
 // M 为表的模型, R 为包中一项的格式, 通常就是后台保存时的请求, 这样导入与后台保存用同一套规则。
-// 比较、图片、改名、已删除的同名配置和字段校验在这里统一处理, 模块只说明怎么读、怎么找和怎么写。
+// 比较、资源、改名、已删除的同名配置和字段校验在这里统一处理, 模块只说明怎么读、怎么找和怎么写。
 type Table[M, R any] struct {
 	Code  string // 见 Section.Code
 	Label string
@@ -43,11 +43,11 @@ type Table[M, R any] struct {
 
 	// Query 导出时按顺序读取全部行的查询, 如 tx.Order("sort_order, id")
 	Query func(tx *gorm.DB) *gorm.DB
-	// Pack 一行写入包中的内容; image 转换本站图片的地址, 没有图片的配置不用它
-	Pack func(row *M, image func(string) string) R
+	// Pack 一行写入包中的内容; asset 转换本站资源的地址, 没有资源的配置不用它
+	Pack func(row *M, asset func(string) string) R
 	// Export 可选, 代替 Query 和 Pack 导出全部内容, 需要批量查询其他表时使用
-	Export func(tx *gorm.DB, image func(string) string) ([]R, error)
-	// Current 可选, 已有的一行转为包中的内容用于比较, 默认为 Pack(row, SameImage); 需要查询其他表时使用
+	Export func(tx *gorm.DB, asset func(string) string) ([]R, error)
+	// Current 可选, 已有的一行转为包中的内容用于比较, 默认为 Pack(row, SameAsset); 需要查询其他表时使用
 	Current func(tx *gorm.DB, row *M) (R, error)
 
 	// Key、Name 一项的自然键和名称, 见 PackEntryResult
@@ -70,12 +70,12 @@ type Table[M, R any] struct {
 	Check func(tx *gorm.DB, current *M, found bool, req *R) (string, error)
 	// Keep 可选, 覆盖时沿用已有行中不随配置变化的值, 如商品的剩余库存
 	Keep func(current *M, req *R)
-	// Image 可选, 这一项的图片用途和地址; 比较和写入前地址会换成导入后的地址
-	Image func(req *R) (purpose string, url *string)
+	// Asset 可选, 这一项的资源用途和地址; 比较和写入前地址会换成导入后的地址
+	Asset func(req *R) (purpose string, url *string)
 
 	// Lock 可选, 覆盖前锁定并重新读取已有的一行, 防止并发修改互相覆盖; 需要先锁其他东西的配置在 Save 中自己加锁
 	Lock func(tx *gorm.DB, current *M) error
-	// Save 写入这一项: current 为 nil 时新建, 否则覆盖 current; req 已通过字段校验, 图片已换成导入后的地址
+	// Save 写入这一项: current 为 nil 时新建, 否则覆盖 current; req 已通过字段校验, 资源已换成导入后的地址
 	Save func(tx *gorm.DB, r *Run, current *M, req *R) error
 }
 
@@ -87,8 +87,8 @@ func RegisterTable[M, R any](t Table[M, R]) {
 	}
 	RegisterSection(Section{
 		Code: t.Code, Label: t.Label, Hint: t.Hint, Order: t.Order, Renamable: t.Rename != nil,
-		Export: func(_ context.Context, tx *gorm.DB, image func(string) string) (any, int, error) {
-			list, err := t.export(tx, image)
+		Export: func(_ context.Context, tx *gorm.DB, asset func(string) string) (any, int, error) {
+			list, err := t.export(tx, asset)
 			return list, len(list), err
 		},
 		Decode: DecodeList(t.entry, t.Renamed),
@@ -96,9 +96,9 @@ func RegisterTable[M, R any](t Table[M, R]) {
 }
 
 // export 导出全部内容, 没有内容时为空数组
-func (t *Table[M, R]) export(tx *gorm.DB, image func(string) string) ([]R, error) {
+func (t *Table[M, R]) export(tx *gorm.DB, asset func(string) string) ([]R, error) {
 	if t.Export != nil {
-		list, err := t.Export(tx, image)
+		list, err := t.Export(tx, asset)
 		if list == nil {
 			list = []R{}
 		}
@@ -110,7 +110,7 @@ func (t *Table[M, R]) export(tx *gorm.DB, image func(string) string) ([]R, error
 	}
 	list := make([]R, len(rows))
 	for i := range rows {
-		list[i] = t.Pack(&rows[i], image)
+		list[i] = t.Pack(&rows[i], asset)
 	}
 	return list, nil
 }
@@ -149,9 +149,9 @@ func (t *Table[M, R]) entry(r *Run, req *R) *Entry {
 			if found && t.Keep != nil {
 				t.Keep(&current, &next)
 			}
-			if t.Image != nil {
-				purpose, url := t.Image(&next)
-				reason, err := r.CompareImage(purpose, url)
+			if t.Asset != nil {
+				purpose, url := t.Asset(&next)
+				reason, err := r.CompareAsset(purpose, url)
 				if err != nil {
 					return "", "", err
 				}
@@ -168,15 +168,15 @@ func (t *Table[M, R]) entry(r *Run, req *R) *Entry {
 					return "", "", err
 				}
 			} else {
-				packed = t.Pack(&current, SameImage)
+				packed = t.Pack(&current, SameAsset)
 			}
 			return CompareStatus(true, packed, &next), "", nil
 		},
 		Apply: func(tx *gorm.DB, exists bool) error {
 			next := *req
-			if t.Image != nil {
-				purpose, url := t.Image(&next)
-				saved, err := r.Image(purpose, *url)
+			if t.Asset != nil {
+				purpose, url := t.Asset(&next)
+				saved, err := r.Asset(purpose, *url)
 				if err != nil {
 					return err
 				}

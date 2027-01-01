@@ -18,13 +18,14 @@ const RAISE_STEPS = [0.1, 0.25, 0.5];
  * 出价面板: 当前拍品的暗标出价, 不低于起拍价和自己之前的出价, 不超过剩余资金; 0 表示本轮不加价
  * 提交后等待其他人, 所有真人都提交或倒计时结束时本轮判定
  */
-export function BidPanel({view, lot, decimals, onBid}: {
+export function BidPanel({shared, view, lot, decimals, onBid}: {
+  shared: boolean;
   view: AuctionView;
   /** 当前拍品 */
   lot: LotView;
   decimals: number;
   /** 出价成功后返回的最新视角 */
-  onBid: (view: AuctionView) => void;
+  onBid: (view: AuctionView, amount: number) => void;
 }) {
   const {venue, self} = view;
   const min = Math.max(lot.start_price, self.bid);
@@ -39,7 +40,7 @@ export function BidPanel({view, lot, decimals, onBid}: {
   const submit = async (value: number) => {
     setSubmitting(true);
     try {
-      onBid(await AuctionService.bid({match_id: view.match_id, round: view.round, amount: value}));
+      onBid(await AuctionService.bid({shared_control: shared, match_id: view.match_id, round: view.round, amount: value}), value);
     } catch (err) {
       toast.error(toErrorMessage(err));
     } finally {

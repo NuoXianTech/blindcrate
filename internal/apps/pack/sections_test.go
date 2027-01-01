@@ -116,6 +116,7 @@ func TestReadPack(t *testing.T) {
 		"leaderboards.json":        `[]`,
 		"items.json":               `[{"id":1}]`, // 没有列在 sections 中, 不读取
 		"images/item/ab/abcd.webp": "webp",
+		"audio/reveal/ab/abcd.wav": "wav",
 	})
 	p, err := pack.ReadPack(data)
 	if err != nil {
@@ -130,7 +131,7 @@ func TestReadPack(t *testing.T) {
 	if currencies := itemsOf[walletadmin.CurrencyPack](p.Content(pack.PackCurrencies)); len(currencies) != 1 || currencies[0].Code != "chip" || p.Content(pack.PackItems) != nil {
 		t.Errorf("currencies = %+v, items = %v", currencies, p.Content(pack.PackItems))
 	}
-	if !p.HasImage("images/item/ab/abcd.webp") || len(p.Digest()) != 64 {
+	if !p.HasAsset("audio/reveal/ab/abcd.wav") || !p.HasAsset("images/item/ab/abcd.webp") || len(p.Digest()) != 64 {
 		t.Errorf("image missing or digest = %q", p.Digest())
 	}
 }
@@ -149,6 +150,7 @@ func TestReadPackInvalid(t *testing.T) {
 		{"unknown section", map[string]string{manifest: manifestJSON(pack.PackVersion, "no_such_section")}, fmt.Sprintf(pack.PackSectionInvalid, "no_such_section")},
 		{"missing file", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackItems)}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
 		{"unknown field", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackItems), "items.json": `[{"id":1,"price":3}]`}, fmt.Sprintf(pack.PackFileInvalid, "items.json")},
+		{"bad audio path", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackSettings), "settings.json": `{}`, "audio/../a.wav": "x"}, fmt.Sprintf(pack.PackFileInvalid, "audio/../a.wav")},
 		{"bad image path", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackSettings), "settings.json": `{}`, "images/../a.webp": "x"}, fmt.Sprintf(pack.PackFileInvalid, "images/../a.webp")},
 		{"too many", map[string]string{manifest: manifestJSON(pack.PackVersion, pack.PackLeaderboards), "leaderboards.json": "[" + strings.Repeat("{},", pack.MaxPackEntries) + "{}]"},
 			fmt.Sprintf(pack.PackTooMany, pack.SectionLabel(pack.PackLeaderboards), pack.MaxPackEntries)},
@@ -188,20 +190,26 @@ func TestCompareStatus(t *testing.T) {
 		t.Errorf("changed: %s", got)
 	}
 	// 条件参数中的字段顺序不影响比较
-	x := venueadmin.VenueRequest{Requirements: []condition.Condition{{Type: "stat", Params: json.RawMessage(`{"metric":"wins","scope":"all"}`)}}}
-	y := venueadmin.VenueRequest{Requirements: []condition.Condition{{Type: "stat", Params: json.RawMessage(`{"scope": "all", "metric": "wins"}`)}}}
+	x := venueadmin.VenueRequest{Requirements: parseRule(t, `{"fact":"stats.wins","operator":"gte","value":3}`)}
+	y := venueadmin.VenueRequest{Requirements: parseRule(t, `{"value":3,"operator":"gte","fact":"stats.wins"}`)}
 	if got := pack.CompareStatus(true, x, y); got != pack.PackStatusSame {
 		t.Errorf("params order: %s", got)
 	}
 }
 
-func TestChooseActions(t *testing.T) {
-	stat := func(scope string) condition.Condition {
-		return condition.Condition{Type: condition.TypeMinStat, Params: json.RawMessage(`{"metric":"wins","scope":"` + scope + `","count":3}`)}
+func parseRule(t *testing.T, raw string) condition.Rule {
+	t.Helper()
+	var rule condition.Rule
+	if err := json.Unmarshal([]byte(raw), &rule); err != nil {
+		t.Fatal(err)
 	}
-	// 条件组里的条件: 统计范围中的地图和集齐的收集组
-	group := condition.Condition{Type: condition.TypeAnyOf, Params: json.RawMessage(
-		`{"count":1,"conditions":[{"type":"min_stat","params":{"metric":"wins","scope":"venue:dock","count":1}},{"type":"codex_set","params":{"set":"relics"}},{"type":"codex_set","params":{"set":"coins"}}]}`)}
+	return rule
+}
+func TestChooseActions(t *testing.T) {
+	const stat = `{"fact":"stats.wins","params":{"venue":"dock","mode":"pve"},"operator":"gte","value":3}`
+	const group = `{"op":"or","children":[{"fact":"stats.wins","params":{"venue":"dock"},"operator":"gte","value":1},{"fact":"codex.completed","params":{"set":"relics"},"operator":"eq","value":true},{"fact":"codex.completed","params":{"set":"coins"},"operator":"eq","value":true}]}`
+	nested := `{"op":"and","children":[` + stat + "," + group + "]}"
+	pair := `{"op":"and","children":[` + stat + "," + strings.Replace(stat, "dock", "docks", 1) + "]}"
 	newPack := func() (*pack.Run, []*pack.Entry) {
 		r := newRun(t, map[string]pack.Content{
 			pack.PackCurrencies: contentOf(t, pack.PackCurrencies, walletadmin.CurrencyPack{Code: "chip"}),
@@ -215,13 +223,13 @@ func TestChooseActions(t *testing.T) {
 			pack.PackVenues: contentOf(t, pack.PackVenues, venueadmin.VenueRequest{
 				Code:         "dock",
 				Lots:         venue.LotRule{Tiers: []venue.Tier{{Depot: venue.DepotRule{Slots: []venue.Slot{{Pool: "crate"}, {Pool: "box"}}}}}},
-				Requirements: []condition.Condition{stat("venue:dock:pve"), group},
+				Requirements: parseRule(t, nested),
 			}),
 			pack.PackShopItems: contentOf(t, pack.PackShopItems,
-				shopadmin.ShopItemRequest{Code: "pass", Requirements: []condition.Condition{stat("venue:dock"), stat("venue:docks")}}),
+				shopadmin.ShopItemRequest{Code: "pass", Requirements: parseRule(t, pair)}),
 			pack.PackLeaderboards: contentOf(t, pack.PackLeaderboards, leaderboardadmin.LeaderboardRequest{Code: "wins", Scope: "venue:dock"}),
 			missionadmin.PackMissions: contentOf(t, missionadmin.PackMissions,
-				missionadmin.MissionRequest{Code: "regular", Scope: "venue:dock:pve", Requirements: []condition.Condition{group}}),
+				missionadmin.MissionRequest{Code: "regular", Scope: "venue:dock:pve", Requirements: parseRule(t, group)}),
 		})
 		entries, err := r.Entries()
 		if err != nil {
@@ -245,17 +253,22 @@ func TestChooseActions(t *testing.T) {
 		t.Errorf("chosen = %d, want 4", chosen)
 	}
 	// 条件组里引用的地图和收集组跟着改名, 没有改名的收集组不变
-	const renamedGroup = `{"conditions":[{"type":"min_stat","params":{"count":1,"metric":"wins","scope":"venue:pier"}},{"type":"codex_set","params":{"set":"relics_2"}},{"type":"codex_set","params":{"set":"coins"}}],"count":1}`
+	checkRule := func(got condition.Rule, expected string) {
+		t.Helper()
+		want := parseRule(t, expected)
+		if pack.CompareStatus(true, got, want) != pack.PackStatusSame {
+			raw, _ := json.Marshal(got)
+			t.Fatalf("got %s, want %s", raw, expected)
+		}
+	}
+	rename := func(raw string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(raw, `"dock"`, `"pier"`), `"relics"`, `"relics_2"`)
+	}
 	v := itemsOf[venueadmin.VenueRequest](r.Content(pack.PackVenues))[0]
 	if v.Code != "pier" || v.Lots.Tiers[0].Depot.Slots[0].Pool != "crate_2" || v.Lots.Tiers[0].Depot.Slots[1].Pool != "box" {
 		t.Errorf("venue = %+v", v)
 	}
-	if !strings.Contains(string(v.Requirements[0].Params), `"venue:pier:pve"`) {
-		t.Errorf("requirement params = %s", v.Requirements[0].Params)
-	}
-	if got := string(v.Requirements[1].Params); got != renamedGroup {
-		t.Errorf("group params = %s", got)
-	}
+	checkRule(v.Requirements, rename(nested))
 	// 箱子的掉落池跟着掉落池一起改名
 	if crates := itemsOf[itemadmin.ItemPack](r.Content(pack.PackItems)); crates[0].EffectParams["pool"] != "crate_2" || crates[1].EffectParams["pool"] != "box" {
 		t.Errorf("crate pools = %v, %v", crates[0].EffectParams, crates[1].EffectParams)
@@ -271,16 +284,12 @@ func TestChooseActions(t *testing.T) {
 	}
 	// 代码只是前缀相同的地图不受影响, 没有改动的条件保持原来的写法
 	item := itemsOf[shopadmin.ShopItemRequest](r.Content(pack.PackShopItems))[0]
-	if !strings.Contains(string(item.Requirements[0].Params), `"venue:pier"`) {
-		t.Errorf("shop item params = %s", item.Requirements[0].Params)
+	checkRule(item.Requirements, rename(pair))
+	m := itemsOf[missionadmin.MissionRequest](r.Content(missionadmin.PackMissions))[0]
+	if m.Scope != "venue:pier:pve" {
+		t.Fatal(m.Scope)
 	}
-	if got, want := string(item.Requirements[1].Params), string(stat("venue:docks").Params); got != want {
-		t.Errorf("untouched params = %s, want %s", got, want)
-	}
-	if m := itemsOf[missionadmin.MissionRequest](r.Content(missionadmin.PackMissions))[0]; m.Scope != "venue:pier:pve" || string(m.Requirements[0].Params) != renamedGroup {
-		t.Errorf("mission scope = %s, params = %s", m.Scope, m.Requirements[0].Params)
-	}
-
+	checkRule(m.Requirements, rename(group))
 	for _, c := range []struct {
 		name   string
 		action pack.PackAction
@@ -303,7 +312,7 @@ func TestChooseActions(t *testing.T) {
 
 func TestPackEntriesDuplicate(t *testing.T) {
 	r := newRun(t, map[string]pack.Content{
-		pack.PackVenues: contentOf(t, pack.PackVenues, venueadmin.VenueRequest{Code: "dock"}, venueadmin.VenueRequest{Code: "dock"}),
+		pack.PackVenues: contentOf(t, pack.PackVenues, venueadmin.VenueRequest{Code: "dock", Requirements: condition.Open()}, venueadmin.VenueRequest{Code: "dock", Requirements: condition.Open()}),
 	})
 	if _, err := r.Entries(); err == nil || err.Error() != fmt.Sprintf(pack.PackKeyDuplicate, pack.SectionLabel(pack.PackVenues), "dock") {
 		t.Errorf("err = %v", err)
@@ -311,7 +320,7 @@ func TestPackEntriesDuplicate(t *testing.T) {
 }
 
 func TestPackFailure(t *testing.T) {
-	if !pack.PackFailure(fault.Conflict(pack.PackConflicts)) || !pack.PackFailure(&venue.InvalidError{}) || !pack.PackFailure(pack.PackErrorf(pack.PackImageMissing, "a")) {
+	if !pack.PackFailure(fault.Conflict(pack.PackConflicts)) || !pack.PackFailure(&venue.InvalidError{}) || !pack.PackFailure(pack.PackErrorf(pack.PackAssetMissing, "a")) {
 		t.Error("validation errors should be failures")
 	}
 	if pack.PackFailure(errors.New("conn reset")) || pack.PackFailure(fmt.Errorf("query: %w", errors.New("conn reset"))) {

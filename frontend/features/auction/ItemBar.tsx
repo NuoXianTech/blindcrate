@@ -24,7 +24,8 @@ import {toErrorMessage} from '@/lib/services/core';
  * 道具栏: 背包中这张地图允许的道具, 点击确认后使用, 每次消耗 1 个
  * 只在出价阶段可用; 练习局、次数用完、加轮中不能出价时置灰
  */
-export function ItemBar({view, lot, onUse}: {
+export function ItemBar({shared, view, lot, onUse}: {
+  shared: boolean;
   view: AuctionView;
   /** 当前拍品, 道具只作用于它 */
   lot: LotView;
@@ -61,7 +62,7 @@ export function ItemBar({view, lot, onUse}: {
 
   const handleConfirm = submit(async () => {
     if (!confirming) return;
-    onUse(await AuctionService.activateItem({match_id: matchId, round: view.round, item_id: confirming.item_id}));
+    onUse(await AuctionService.activateItem({shared_control: shared, match_id: matchId, round: view.round, item_id: confirming.item_id}));
     toast.success(`已使用 ${confirming.name}`);
     setConfirming(null);
     await load();

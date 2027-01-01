@@ -128,7 +128,7 @@ type ListMailsResponseData struct {
 // ListMails
 // @Tags admin
 // @Summary 查询邮件
-// @Description 从新到旧, 包括已删除的邮件, 带上收件人的用户名
+// @Description 按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。
 // @Produce json
 // @Param request query ListMailsRequest true "request query"
 // @Success 200 {object} reply.Response{data=ListMailsResponseData}
@@ -151,57 +151,18 @@ func ListMails(c *gin.Context) {
 	reply.OK(c, ListMailsResponseData{Total: total, Mails: mails})
 }
 
-// ListBroadcastsRequest 全服邮件查询参数
-type ListBroadcastsRequest struct {
-	Current int    `json:"current" form:"current" binding:"min=1"`
-	Size    int    `json:"size" form:"size" binding:"min=1,max=100"`
-	Keyword string `json:"keyword" form:"keyword" binding:"max=64"` // 按标题搜索, 不区分大小写
-}
-
-// ListBroadcastsResponseData 全服邮件分页结果
-type ListBroadcastsResponseData struct {
-	Total      int64           `json:"total"`
-	Broadcasts []BroadcastItem `json:"broadcasts"`
-}
-
-// ListMailBroadcasts
-// @Tags admin
-// @Summary 获取全服邮件列表
-// @Description 从新到旧, 带上已放进信箱和已领取附件的人数
-// @Produce json
-// @Param request query ListBroadcastsRequest true "request query"
-// @Success 200 {object} reply.Response{data=ListBroadcastsResponseData}
-// @Failure 400 {object} reply.Response
-// @Failure 401 {object} reply.Response
-// @Failure 403 {object} reply.Response
-// @Failure 500 {object} reply.Response
-// @Router /api/v1/admin/mail-broadcasts [get]
-func ListMailBroadcasts(c *gin.Context) {
-	ctx := c.Request.Context()
-	req := &ListBroadcastsRequest{}
-	if !reply.Query(c, req) {
-		return
-	}
-	total, items, err := QueryBroadcasts(ctx, req)
-	if err != nil {
-		reply.Fail(c, err, "[ListMailBroadcasts] query failed")
-		return
-	}
-	reply.OK(c, ListBroadcastsResponseData{Total: total, Broadcasts: items})
-}
-
 // BroadcastRequest 发送全服邮件的请求体
 //
-// 附件和收件条件不在这里校验, 由 mailbox.ValidateLetter 和 condition.Validate 校验, 提示更具体。
+// 附件和收件条件不在这里校验, 由 mailbox.ValidateLetter 和 规则校验器校验, 提示更具体。
 type BroadcastRequest struct {
-	Sender          string                `json:"sender" binding:"max=32"` // 为空时为 "系统"
-	Title           string                `json:"title" binding:"required,max=64"`
-	Content         string                `json:"content" binding:"max=2000"`
-	Attachments     reward.Bundle         `json:"attachments" binding:"-"`
-	Requirements    []condition.Condition `json:"requirements" binding:"-"`                             // 收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到
-	IncludeNewUsers bool                  `json:"include_new_users"`                                    // 发送之后注册的用户也能收到, 默认只发给已注册的用户
-	ExpireDays      int                   `json:"expire_days" binding:"min=0,max=365"`                  // 有效期, 0 表示使用默认有效期
-	IdempotencyKey  string                `json:"idempotency_key" binding:"required,max=64,printascii"` // 每次打开发送框生成一个, 重复提交只发送一次
+	Sender          string         `json:"sender" binding:"max=32"` // 为空时为 "系统"
+	Title           string         `json:"title" binding:"required,max=64"`
+	Content         string         `json:"content" binding:"max=2000"`
+	Attachments     reward.Bundle  `json:"attachments" binding:"-"`
+	Requirements    condition.Rule `json:"requirements" binding:"-" swaggertype:"object"`        // 收件条件表达式; 玩家打开信箱时检查, 之后满足的也能收到
+	IncludeNewUsers bool           `json:"include_new_users"`                                    // 发送之后注册的用户也能收到, 默认只发给已注册的用户
+	ExpireDays      int            `json:"expire_days" binding:"min=0,max=365"`                  // 有效期, 0 表示使用默认有效期
+	IdempotencyKey  string         `json:"idempotency_key" binding:"required,max=64,printascii"` // 每次打开发送框生成一个, 重复提交只发送一次
 }
 
 // CreateMailBroadcast

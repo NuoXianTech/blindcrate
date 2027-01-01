@@ -13,7 +13,8 @@ import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {ShopAdminService} from '@/lib/services/shop/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import {emptyCatalog} from '@/features/admin/editors';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminShopItem} from '@/lib/services/shop';
 import {ShopItemDialog, type ShopItemOptions, type ShopItemTarget} from './ShopItemDialog';
@@ -54,7 +55,7 @@ export function ShopItemsMain() {
   );
 
   const catalog = useAdminCatalog();
-  const [types, setTypes] = useState<ConditionType[] | null>(null);
+  const [types, setTypes] = useState<ConditionCatalog | null>(null);
 
   const [editing, setEditing] = useState<ShopItemTarget | null>(null);
   const [deleting, setDeleting] = useState<AdminShopItem | null>(null);
@@ -62,8 +63,8 @@ export function ShopItemsMain() {
   // 条件类型只在编辑购买条件时用到, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
-    ConditionAdminService.listConditionTypes()
-        .then((typeData) => setTypes(typeData.types))
+    ConditionAdminService.catalog('shop.purchase')
+        .then((typeData) => setTypes(typeData))
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);
 
@@ -71,7 +72,7 @@ export function ShopItemsMain() {
   const options = useMemo<ShopItemOptions>(() => ({
     items: catalog.items,
     currencies: catalog.currencies,
-    types: types ?? [],
+    types: types ?? emptyCatalog,
     tabs: tabs ?? [],
     loaded: catalog.loaded && types !== null,
   }), [catalog.items, catalog.currencies, catalog.loaded, types, tabs]);

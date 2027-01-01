@@ -91,8 +91,6 @@ export interface MatchView {
   phase_ends_at: string | null;
   /** 越大越新, 只采用 version 更大的推送 */
   version: number;
-  /** 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放 */
-  released_at: string | null;
   /** 按座位号排序 */
   players: MatchPlayer[];
   created_at: string;
@@ -163,8 +161,6 @@ export interface AdminMatch {
   /** 当前阶段的截止时间, 不限时或已结束时为空 */
   phase_ends_at: string | null;
   version: number;
-  /** 玩家可以离开的时间, 为空表示还没释放 */
-  released_at: string | null;
   created_at: string;
   updated_at: string;
   finished_at: string | null;
@@ -184,6 +180,7 @@ export interface ListAdminMatchesParams extends PageParams {
   user_id?: number;
   /** 只看该用户也参与的对局, 与 user_id 一起用于查看两个人一起打的对局 */
   other_id?: number;
+  agent_only?: boolean;
 }
 
 export interface ListAdminMatchesData {

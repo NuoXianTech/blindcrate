@@ -79,7 +79,7 @@
         },
         "/api/v1/admin/audit-logs": {
             "get": {
-                "description": "包含用户和管理员的操作",
+                "description": "包含用户、智能体和管理员的操作",
                 "produces": [
                     "application/json"
                 ],
@@ -114,7 +114,8 @@
                     {
                         "enum": [
                             "user",
-                            "admin"
+                            "admin",
+                            "agent"
                         ],
                         "type": "string",
                         "name": "scope",
@@ -1301,6 +1302,76 @@
                 }
             }
         },
+        "/api/v1/admin/conditions/simulate": {
+            "post": {
+                "description": "expression 直接传分组或单个条件。手填当前值用 values，指定玩家用字符串 user_id，两者仅选一项。\nvalues 以叶子的 JSON Pointer 为键，根叶子用空字符串，第一项用 /children/0。相同事实和参数的值须一致。\n金额按最小单位，胜率按基点，超出 JavaScript 安全整数范围的整数使用十进制字符串。",
+                "tags": [
+                    "admin"
+                ],
+                "summary": "检查条件草稿，传入各叶子的模拟值或指定玩家",
+                "parameters": [
+                    {
+                        "description": "检查参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/conditionadmin.SimulationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/engine.Report"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/conditions/types": {
             "get": {
                 "description": "包含每种条件的参数表单描述, 用于条件编辑器; 下拉框和输入建议的可选值(货币、物品、统计范围等)已经填好",
@@ -1311,6 +1382,14 @@
                     "admin"
                 ],
                 "summary": "获取全部条件类型",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "使用场景",
+                        "name": "scene",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -2913,82 +2992,6 @@
             }
         },
         "/api/v1/admin/mail-broadcasts": {
-            "get": {
-                "description": "从新到旧, 带上已放进信箱和已领取附件的人数",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "admin"
-                ],
-                "summary": "获取全服邮件列表",
-                "parameters": [
-                    {
-                        "minimum": 1,
-                        "type": "integer",
-                        "name": "current",
-                        "in": "query"
-                    },
-                    {
-                        "maxLength": 64,
-                        "type": "string",
-                        "description": "按标题搜索, 不区分大小写",
-                        "name": "keyword",
-                        "in": "query"
-                    },
-                    {
-                        "maximum": 100,
-                        "minimum": 1,
-                        "type": "integer",
-                        "name": "size",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/reply.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/mailboxadmin.ListBroadcastsResponseData"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/reply.Response"
-                        }
-                    }
-                }
-            },
             "post": {
                 "description": "只写一条记录, 玩家打开信箱时放进信箱; 发送后不能修改, 只能撤回。幂等键相同的重复提交返回已有的全服邮件, 内容与已发送的不同时返回 409",
                 "consumes": [
@@ -3143,7 +3146,7 @@
         },
         "/api/v1/admin/mails": {
             "get": {
-                "description": "从新到旧, 包括已删除的邮件, 带上收件人的用户名",
+                "description": "按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。",
                 "produces": [
                     "application/json"
                 ],
@@ -3359,6 +3362,12 @@
                 ],
                 "summary": "获取对局列表",
                 "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "仅智能体参与的对局",
+                        "name": "agent_only",
+                        "in": "query"
+                    },
                     {
                         "minimum": 1,
                         "type": "integer",
@@ -3902,9 +3911,91 @@
                 }
             }
         },
+        "/api/v1/admin/options/{source}/query": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "搜索或批量回显资源选项",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "资源来源",
+                        "name": "source",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "分页检索或按值查询",
+                        "name": "query",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/options.Query"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/options.Page-options_Code"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/packs/export": {
             "post": {
-                "description": "zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下引用到的本站图片;\n已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段",
+                "description": "zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下的图片和 audio/ 下的品质音效;\n已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段",
                 "consumes": [
                     "application/json"
                 ],
@@ -8106,7 +8197,7 @@
                 "tags": [
                     "agent"
                 ],
-                "summary": "查看智能体接入设置和自己的有效密钥",
+                "summary": "查看智能体接入设置和自己未过期的密钥（含已暂停）",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -8175,6 +8266,25 @@
                 }
             }
         },
+        "/api/v1/agent-tokens/skill": {
+            "get": {
+                "produces": [
+                    "application/zip"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "下载随当前服务发布的 Blindcrate Skill",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/agent-tokens/{id}": {
             "delete": {
                 "tags": [
@@ -8193,6 +8303,96 @@
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "传入当前 revision，permissions 与 paused 二选一。提交完整权限不改变暂停状态、密钥及有效期。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "修改自己的密钥权限或暂停、恢复密钥",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "密钥编号",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "权限或状态",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/agent.UpdateRequest"
+                        }
+                    },
+                    {
+                        "type": "string",
+                        "description": "编辑和恢复时的匹配或排位验证",
+                        "name": "X-Captcha-Token",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/agent.Token"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/reply.Response"
                         }
@@ -10594,7 +10794,7 @@
         },
         "/api/v1/matches/current": {
             "get": {
-                "description": "没有进行中的对局时 data 为 null; 已释放(玩家已结算、可以离开)的对局不算; 断线重连后用它恢复对局",
+                "description": "没有进行中的对局时 data 为 null; 断线重连后用它恢复对局",
                 "produces": [
                     "application/json"
                 ],
@@ -11073,6 +11273,88 @@
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/options/{source}/query": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "venue"
+                ],
+                "summary": "查询智能体授权资源或个人战绩地图",
+                "parameters": [
+                    {
+                        "enum": [
+                            "venue",
+                            "history_venue",
+                            "currency",
+                            "match_item"
+                        ],
+                        "type": "string",
+                        "description": "资源来源",
+                        "name": "source",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "分页检索或按值查询",
+                        "name": "query",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/options.Query"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/reply.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/options.Page-options_Code"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/reply.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/reply.Response"
                         }
@@ -11879,7 +12161,7 @@
         },
         "/api/v1/uploads": {
             "post": {
-                "description": "multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片(管理员);\n按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload",
+                "description": "multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片、reveal 品质音效(管理员);\n音效支持 5 秒以内的 16 位 PCM WAV, 上限 1 MiB; 图片按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -11889,14 +12171,15 @@
                 "tags": [
                     "upload"
                 ],
-                "summary": "上传图片",
+                "summary": "上传图片或品质音效",
                 "parameters": [
                     {
                         "enum": [
                             "avatar",
                             "item",
                             "venue",
-                            "shop"
+                            "shop",
+                            "reveal"
                         ],
                         "type": "string",
                         "description": "用途",
@@ -11906,7 +12189,7 @@
                     },
                     {
                         "type": "file",
-                        "description": "图片",
+                        "description": "图片或音效",
                         "name": "file",
                         "in": "formData",
                         "required": true
@@ -12313,6 +12596,79 @@
         }
     },
     "definitions": {
+        "agent.Limits": {
+            "type": "object",
+            "required": [
+                "venues"
+            ],
+            "properties": {
+                "buy_shop": {
+                    "type": "boolean"
+                },
+                "checkin": {
+                    "type": "boolean"
+                },
+                "claim_mail": {
+                    "type": "boolean"
+                },
+                "claim_missions": {
+                    "type": "boolean"
+                },
+                "daily_games": {
+                    "type": "integer"
+                },
+                "daily_spend": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                },
+                "disable_pve": {
+                    "type": "boolean"
+                },
+                "history": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "max_carry": {
+                    "type": "integer"
+                },
+                "sell_collectibles": {
+                    "type": "boolean"
+                },
+                "venues": {
+                    "$ref": "#/definitions/options.ScopeData-options_Code"
+                }
+            }
+        },
+        "agent.Permissions": {
+            "type": "object",
+            "required": [
+                "limits",
+                "name"
+            ],
+            "properties": {
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 48
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "use_items": {
+                    "type": "boolean"
+                }
+            }
+        },
         "agent.Token": {
             "type": "object",
             "properties": {
@@ -12328,11 +12684,38 @@
                 "last_used_at": {
                     "type": "string"
                 },
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
+                },
                 "name": {
                     "type": "string"
                 },
+                "paused": {
+                    "type": "boolean"
+                },
                 "ranked": {
                     "type": "boolean"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "use_items": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "agent.UpdateRequest": {
+            "type": "object",
+            "properties": {
+                "paused": {
+                    "type": "boolean"
+                },
+                "permissions": {
+                    "$ref": "#/definitions/agent.Permissions"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -12340,13 +12723,60 @@
             "type": "object",
             "properties": {
                 "settings": {
-                    "$ref": "#/definitions/settings.AgentSettings"
+                    "$ref": "#/definitions/agentapi.AccessSettings"
                 },
                 "tokens": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/agent.Token"
                     }
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "agentapi.AccessSettings": {
+            "type": "object",
+            "properties": {
+                "buy_shop": {
+                    "type": "boolean"
+                },
+                "checkin": {
+                    "type": "boolean"
+                },
+                "checkin_requires_captcha": {
+                    "type": "boolean"
+                },
+                "claim_mail": {
+                    "type": "boolean"
+                },
+                "claim_missions": {
+                    "type": "boolean"
+                },
+                "daily_limit": {
+                    "type": "integer"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "mission_requires_captcha": {
+                    "type": "boolean"
+                },
+                "pve": {
+                    "type": "boolean"
+                },
+                "ranked": {
+                    "type": "boolean"
+                },
+                "sell_collectibles": {
+                    "type": "boolean"
+                },
+                "shop_requires_captcha": {
+                    "type": "boolean"
+                },
+                "venue_mode": {
+                    "$ref": "#/definitions/options.Mode"
                 }
             }
         },
@@ -12365,11 +12795,17 @@
                         90
                     ]
                 },
+                "limits": {
+                    "$ref": "#/definitions/agent.Limits"
+                },
                 "name": {
                     "type": "string",
                     "maxLength": 48
                 },
                 "ranked": {
+                    "type": "boolean"
+                },
+                "use_items": {
                     "type": "boolean"
                 }
             }
@@ -13476,6 +13912,10 @@
                     "description": "再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率扫出轮廓",
                     "type": "integer"
                 },
+                "round_seconds": {
+                    "description": "每轮出价时长，秒",
+                    "type": "integer"
+                },
                 "rounds": {
                     "description": "每个拍品的轮数",
                     "type": "integer"
@@ -14445,71 +14885,55 @@
                 }
             }
         },
-        "condition.Condition": {
-            "type": "object",
-            "properties": {
-                "params": {
-                    "description": "参数, 结构由条件类型决定",
-                    "type": "object"
-                },
-                "type": {
-                    "description": "条件类型, 见 constants.go",
-                    "type": "string"
-                }
-            }
-        },
-        "condition.Progress": {
-            "type": "object",
-            "properties": {
-                "current": {
-                    "description": "当前值, 如已玩局数; 没有进度的条件为 0",
-                    "type": "integer"
-                },
-                "met": {
-                    "type": "boolean"
-                },
-                "target": {
-                    "description": "目标值; 没有进度的条件为 0",
-                    "type": "integer"
-                },
-                "text": {
-                    "description": "展示给玩家的描述, 如 \"完成 10 局排位(3/10)\"",
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
-        "condition.TypeView": {
-            "type": "object",
-            "properties": {
-                "description": {
-                    "type": "string"
-                },
-                "fields": {
-                    "description": "参数的表单描述",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/params.Field"
-                    }
-                },
-                "label": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
         "conditionadmin.ListConditionTypesResponseData": {
             "type": "object",
             "properties": {
-                "types": {
+                "facts": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/condition.TypeView"
+                        "$ref": "#/definitions/engine.Metadata"
                     }
+                },
+                "max_bytes": {
+                    "type": "integer"
+                },
+                "max_children": {
+                    "type": "integer"
+                },
+                "max_depth": {
+                    "type": "integer"
+                },
+                "max_nodes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "conditionadmin.SimulationRequest": {
+            "type": "object",
+            "required": [
+                "expression",
+                "scene"
+            ],
+            "properties": {
+                "expression": {
+                    "type": "object"
+                },
+                "scene": {
+                    "type": "string",
+                    "enum": [
+                        "venue.entry",
+                        "shop.purchase",
+                        "mission.claim",
+                        "redeem.use",
+                        "mailbox.receive"
+                    ]
+                },
+                "user_id": {
+                    "type": "string",
+                    "maxLength": 19
+                },
+                "values": {
+                    "type": "object"
                 }
             }
         },
@@ -14676,6 +15100,194 @@
                 "summary": {
                     "description": "一句话说明使用后会发生什么",
                     "type": "string"
+                }
+            }
+        },
+        "engine.Kind": {
+            "type": "string",
+            "enum": [
+                "integer",
+                "money",
+                "boolean",
+                "string",
+                "enum",
+                "timestamp",
+                "set"
+            ],
+            "x-enum-varnames": [
+                "Integer",
+                "Money",
+                "Boolean",
+                "String",
+                "Enum",
+                "Timestamp",
+                "Set"
+            ]
+        },
+        "engine.Metadata": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/params.Field"
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "$ref": "#/definitions/engine.Kind"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "operators": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.Operator"
+                    }
+                },
+                "scenes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "engine.Operator": {
+            "type": "string",
+            "enum": [
+                "eq",
+                "ne",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "between",
+                "in",
+                "not_in",
+                "before",
+                "after",
+                "contains",
+                "contains_any",
+                "contains_all"
+            ],
+            "x-enum-varnames": [
+                "Eq",
+                "Ne",
+                "Gt",
+                "Gte",
+                "Lt",
+                "Lte",
+                "Between",
+                "In",
+                "NotIn",
+                "Before",
+                "After",
+                "Contains",
+                "ContainsAny",
+                "ContainsAll"
+            ]
+        },
+        "engine.ReadTrace": {
+            "type": "object",
+            "properties": {
+                "cached": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "engine.Report": {
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.TraceEntry"
+                    }
+                },
+                "result": {
+                    "$ref": "#/definitions/engine.Result"
+                }
+            }
+        },
+        "engine.Result": {
+            "type": "object",
+            "properties": {
+                "children": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.Result"
+                    }
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "current": {},
+                "fact": {
+                    "type": "string"
+                },
+                "matched": {
+                    "type": "integer"
+                },
+                "met": {
+                    "type": "boolean"
+                },
+                "op": {
+                    "type": "string"
+                },
+                "operator": {
+                    "$ref": "#/definitions/engine.Operator"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "value": {}
+            }
+        },
+        "engine.TraceEntry": {
+            "type": "object",
+            "properties": {
+                "cached": {
+                    "type": "boolean"
+                },
+                "elapsed_ns": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "reads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/engine.ReadTrace"
+                    }
                 }
             }
         },
@@ -15266,6 +15878,10 @@
                 "name": {
                     "type": "string"
                 },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string"
+                },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒",
                     "type": "integer"
@@ -15316,6 +15932,11 @@
                 "name": {
                     "type": "string",
                     "maxLength": 32
+                },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string",
+                    "maxLength": 512
                 },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久",
@@ -15564,6 +16185,10 @@
                 "name": {
                     "type": "string"
                 },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string"
+                },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒",
                     "type": "integer"
@@ -15601,6 +16226,11 @@
                 "name": {
                     "type": "string",
                     "maxLength": 32
+                },
+                "reveal_url": {
+                    "description": "揭晓音效, 空时使用默认音效",
+                    "type": "string",
+                    "maxLength": 512
                 },
                 "scan_ms": {
                     "description": "开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久",
@@ -16188,11 +16818,8 @@
                     "type": "string"
                 },
                 "requirements": {
-                    "description": "收件条件, 需要全部满足, 展开时检查",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "收件条件表达式, 展开时检查",
+                    "type": "object"
                 },
                 "revoked_at": {
                     "type": "string"
@@ -16312,67 +16939,6 @@
                 }
             }
         },
-        "mailboxadmin.BroadcastItem": {
-            "type": "object",
-            "properties": {
-                "attachments": {
-                    "$ref": "#/definitions/reward.Bundle"
-                },
-                "claimed": {
-                    "description": "已领取附件的人数",
-                    "type": "integer"
-                },
-                "content": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "created_by": {
-                    "type": "integer"
-                },
-                "created_username": {
-                    "type": "string"
-                },
-                "expanded": {
-                    "description": "已放进信箱的人数, 包括之后删除的",
-                    "type": "integer"
-                },
-                "expires_at": {
-                    "description": "展开的邮件同时过期",
-                    "type": "string"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "registered_before": {
-                    "description": "只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到",
-                    "type": "string"
-                },
-                "requirements": {
-                    "description": "收件条件, 需要全部满足, 展开时检查",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
-                },
-                "revoked_at": {
-                    "type": "string"
-                },
-                "revoked_by": {
-                    "type": "integer"
-                },
-                "revoked_username": {
-                    "type": "string"
-                },
-                "sender": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                }
-            }
-        },
         "mailboxadmin.BroadcastRequest": {
             "type": "object",
             "required": [
@@ -16403,11 +16969,8 @@
                     "type": "boolean"
                 },
                 "requirements": {
-                    "description": "收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "收件条件表达式; 玩家打开信箱时检查, 之后满足的也能收到",
+                    "type": "object"
                 },
                 "sender": {
                     "description": "为空时为 \"系统\"",
@@ -16420,17 +16983,35 @@
                 }
             }
         },
-        "mailboxadmin.ListBroadcastsResponseData": {
+        "mailboxadmin.BroadcastSummary": {
             "type": "object",
             "properties": {
-                "broadcasts": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/mailboxadmin.BroadcastItem"
-                    }
-                },
-                "total": {
+                "claimed": {
                     "type": "integer"
+                },
+                "created_by": {
+                    "type": "integer"
+                },
+                "created_username": {
+                    "type": "string"
+                },
+                "expanded": {
+                    "type": "integer"
+                },
+                "registered_before": {
+                    "type": "string"
+                },
+                "requirements": {
+                    "type": "object"
+                },
+                "revoked_at": {
+                    "type": "string"
+                },
+                "revoked_by": {
+                    "type": "integer"
+                },
+                "revoked_username": {
+                    "type": "string"
                 }
             }
         },
@@ -16464,6 +17045,14 @@
             "properties": {
                 "attachments": {
                     "$ref": "#/definitions/reward.Bundle"
+                },
+                "broadcast": {
+                    "description": "只在全服发送记录中返回",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/mailboxadmin.BroadcastSummary"
+                        }
+                    ]
                 },
                 "claimed_at": {
                     "description": "领取附件的时间, 没有附件时始终为空",
@@ -16621,7 +17210,7 @@
                     "type": "string"
                 },
                 "phase": {
-                    "description": "当前阶段, 由玩法定义; 结束后保留最后一个阶段",
+                    "description": "当前阶段, 由玩法定义; 正常结束后为空",
                     "type": "string"
                 },
                 "phase_ends_at": {
@@ -16630,10 +17219,6 @@
                 },
                 "public_id": {
                     "description": "玩家看到的 22 位对局编号",
-                    "type": "string"
-                },
-                "released_at": {
-                    "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
                 },
                 "round": {
@@ -16671,7 +17256,7 @@
                     "type": "string"
                 },
                 "phase": {
-                    "description": "当前阶段, 由玩法定义; 结束后保留最后一个阶段",
+                    "description": "当前阶段, 由玩法定义; 正常结束后为空",
                     "type": "string"
                 },
                 "phase_ends_at": {
@@ -16686,10 +17271,6 @@
                 },
                 "public_id": {
                     "description": "玩家看到的 22 位对局编号",
-                    "type": "string"
-                },
-                "released_at": {
-                    "description": "玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放",
                     "type": "string"
                 },
                 "round": {
@@ -16738,10 +17319,6 @@
                     "items": {
                         "$ref": "#/definitions/match.PlayerView"
                     }
-                },
-                "released_at": {
-                    "description": "玩家可以离开的时间, 为空表示还没释放",
-                    "type": "string"
                 },
                 "round": {
                     "type": "integer"
@@ -16985,11 +17562,8 @@
                     "type": "string"
                 },
                 "requirements": {
-                    "description": "领取条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "领取条件表达式",
+                    "type": "object"
                 },
                 "reward": {
                     "description": "数量为正数, 不能为空",
@@ -17045,7 +17619,7 @@
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部任务条件",
+                    "description": "满足任务条件",
                     "type": "boolean"
                 },
                 "name": {
@@ -17057,10 +17631,11 @@
                 },
                 "requirements": {
                     "description": "每个任务条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "reward": {
                     "type": "array",
@@ -17156,11 +17731,8 @@
                     "maxLength": 64
                 },
                 "requirements": {
-                    "description": "领取条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "领取条件表达式",
+                    "type": "object"
                 },
                 "reward": {
                     "description": "数量为正数, 不能为空",
@@ -17182,6 +17754,121 @@
                 "target": {
                     "description": "1-1000000000000",
                     "type": "integer"
+                }
+            }
+        },
+        "options.Choice": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "quality": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "options.Mode": {
+            "type": "string",
+            "enum": [
+                "all",
+                "none",
+                "include",
+                "exclude"
+            ],
+            "x-enum-varnames": [
+                "All",
+                "None",
+                "Include",
+                "Exclude"
+            ]
+        },
+        "options.Option-options_Code": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "quality": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "options.Page-options_Code": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/options.Option-options_Code"
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "options.Query": {
+            "type": "object",
+            "properties": {
+                "cursor": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 1
+                },
+                "search": {
+                    "type": "string"
+                },
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "options.ScopeData-options_Code": {
+            "type": "object",
+            "required": [
+                "mode"
+            ],
+            "properties": {
+                "mode": {
+                    "$ref": "#/definitions/options.Mode"
+                },
+                "values": {
+                    "description": "仅 include 和 exclude 模式使用，至少一项",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -17389,7 +18076,7 @@
                     "type": "string"
                 },
                 "input": {
-                    "description": "text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
+                    "description": "text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
                     "type": "string"
                 },
                 "key": {
@@ -17402,7 +18089,7 @@
                     "description": "下拉框、多选和输入建议的可选值",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/params.Option"
+                        "$ref": "#/definitions/options.Choice"
                     }
                 },
                 "required": {
@@ -17410,34 +18097,11 @@
                     "type": "boolean"
                 },
                 "type": {
-                    "description": "string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型",
+                    "description": "string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型",
                     "type": "string"
                 },
                 "unit": {
                     "description": "整数的单位: bp / second / millisecond",
-                    "type": "string"
-                }
-            }
-        },
-        "params.Option": {
-            "type": "object",
-            "properties": {
-                "disabled": {
-                    "description": "不能新选, 已经选了的照常展示, 如已下架的物品",
-                    "type": "boolean"
-                },
-                "hint": {
-                    "description": "次要的说明, 如代码",
-                    "type": "string"
-                },
-                "label": {
-                    "type": "string"
-                },
-                "quality": {
-                    "description": "按这个品质的颜色展示, 0 为不着色",
-                    "type": "integer"
-                },
-                "value": {
                     "type": "string"
                 }
             }
@@ -17698,11 +18362,8 @@
                     "type": "string"
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "使用条件表达式",
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -17810,11 +18471,8 @@
                     "type": "integer"
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "使用条件表达式",
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -17857,11 +18515,8 @@
                     "maxLength": 64
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "使用条件表达式",
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -17916,11 +18571,8 @@
                     "maxLength": 64
                 },
                 "requirements": {
-                    "description": "使用条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "使用条件表达式",
+                    "type": "object"
                 },
                 "reward": {
                     "description": "兑换一次得到的奖励, 数量为正数, 不能为空",
@@ -18292,37 +18944,6 @@
                 }
             }
         },
-        "settings.AgentSettings": {
-            "type": "object",
-            "properties": {
-                "ai": {
-                    "type": "boolean"
-                },
-                "daily_limit": {
-                    "type": "integer",
-                    "maximum": 10000,
-                    "minimum": 1
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
-                "pve": {
-                    "type": "boolean"
-                },
-                "ranked": {
-                    "type": "boolean"
-                },
-                "round_seconds": {
-                    "type": "integer",
-                    "maximum": 120,
-                    "minimum": 5
-                },
-                "venues": {
-                    "type": "string",
-                    "maxLength": 2048
-                }
-            }
-        },
         "settings.Category": {
             "type": "object",
             "properties": {
@@ -18345,7 +18966,7 @@
                     "type": "string"
                 },
                 "input": {
-                    "description": "text / textarea / datetime / password / select / suggest / multiselect / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
+                    "description": "text / textarea / datetime / password / select / suggest / multiselect / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称",
                     "type": "string"
                 },
                 "key": {
@@ -18358,16 +18979,12 @@
                     "description": "下拉框、多选和输入建议的可选值",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/params.Option"
+                        "$ref": "#/definitions/options.Choice"
                     }
                 },
                 "public": {
                     "description": "可以公开给前端",
                     "type": "boolean"
-                },
-                "ref": {
-                    "description": "引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成",
-                    "type": "string"
                 },
                 "required": {
                     "description": "binding 规则中有 required: 字符串不能为空, 列表不能为空",
@@ -18377,8 +18994,12 @@
                     "description": "密钥, 加密保存, 后台不回显",
                     "type": "boolean"
                 },
+                "source": {
+                    "description": "动态选项来源，管理端按需查询",
+                    "type": "string"
+                },
                 "type": {
-                    "description": "string / bool / int / int_list / string_list, 或 RegisterKind 登记的类型",
+                    "description": "string / bool / int / int_list / string_list / scope, 或 RegisterKind 登记的类型",
                     "type": "string"
                 },
                 "unit": {
@@ -18579,11 +19200,8 @@
                     ]
                 },
                 "requirements": {
-                    "description": "购买条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "购买条件表达式",
+                    "type": "object"
                 },
                 "sold": {
                     "description": "已售出的份数, 退款时扣回",
@@ -18620,7 +19238,7 @@
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部购买条件",
+                    "description": "满足购买条件",
                     "type": "boolean"
                 },
                 "ends_at": {
@@ -18667,10 +19285,11 @@
                 },
                 "requirements": {
                     "description": "每个购买条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "stock": {
                     "description": "全服剩余库存, 为空时不限",
@@ -18927,10 +19546,7 @@
                     ]
                 },
                 "requirements": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "sort_order": {
                     "description": "商城中从小到大排列",
@@ -19136,12 +19752,6 @@
                 "rescan_rate": {
                     "description": "再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率公开占的格子",
                     "type": "integer"
-                },
-                "reveal_seconds": {
-                    "description": "最后一个拍品扫描完后的停留秒数，其他拍品只等 gap_seconds",
-                    "type": "integer",
-                    "maximum": 60,
-                    "minimum": 3
                 },
                 "round_seconds": {
                     "type": "integer",
@@ -19984,11 +20594,8 @@
                     "type": "boolean"
                 },
                 "requirements": {
-                    "description": "入场条件, 需要全部满足",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "description": "入场条件表达式",
+                    "type": "object"
                 },
                 "simulation": {
                     "description": "保存时的模拟结果, 掉落池或物品改动后需要重新保存才会更新",
@@ -20023,7 +20630,7 @@
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部入场条件",
+                    "description": "满足入场条件",
                     "type": "boolean"
                 },
                 "entry_cost": {
@@ -20073,10 +20680,11 @@
                 },
                 "requirements": {
                     "description": "每个入场条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "value_range": {
                     "description": "排位模式单个拍品的价值区间, 保存地图时模拟",
@@ -20104,7 +20712,7 @@
                     "type": "string"
                 },
                 "eligible": {
-                    "description": "满足全部入场条件",
+                    "description": "满足入场条件",
                     "type": "boolean"
                 },
                 "entry_cost": {
@@ -20147,10 +20755,11 @@
                 },
                 "requirements": {
                     "description": "每个入场条件的达成情况",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Progress"
-                    }
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/engine.Result"
+                        }
+                    ]
                 },
                 "value_range": {
                     "description": "排位模式单个拍品的价值区间, 保存地图时模拟",
@@ -20309,10 +20918,7 @@
                     "type": "boolean"
                 },
                 "requirements": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/condition.Condition"
-                    }
+                    "type": "object"
                 },
                 "sort_order": {
                     "description": "大厅中从小到大排列",

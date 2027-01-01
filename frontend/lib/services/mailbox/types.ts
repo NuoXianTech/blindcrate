@@ -59,6 +59,13 @@ export interface ClaimMailsResult {
 
 /** 后台查到的邮件, 对应后端 mailboxadmin.MailItem */
 export interface AdminMail {
+  /** 总列表中的全服邮件。按用户查询时返回该用户的投递记录。 */
+  broadcast?: Pick<MailBroadcast, 'registered_before' | 'requirements' | 'created_by' | 'revoked_at' | 'revoked_by'> & {
+    created_username: string;
+    revoked_username: string;
+    expanded: number;
+    claimed: number;
+  };
   id: number;
   user_id: number;
   /** 用户已不存在时为空 */
@@ -113,37 +120,22 @@ export interface SendMailsData {
   sent: number;
 }
 
-/** 全服邮件, 对应后端 mailboxadmin.BroadcastItem */
+/** 全服邮件, 对应后端 mailbox.Broadcast */
 export interface MailBroadcast {
   id: number;
   sender: string;
   title: string;
   content: string;
   attachments: Bundle;
-  /** 收件条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 收件条件表达式 */
+  requirements: Condition;
   /** 只发给这个时间之前注册的用户, 为空时之后注册的也能收到 */
   registered_before: string | null;
   expires_at: string;
   created_by: number;
-  created_username: string;
   revoked_at: string | null;
   revoked_by: number;
-  revoked_username: string;
   created_at: string;
-  /** 已放进信箱的人数, 包括之后删除的 */
-  expanded: number;
-  /** 已领取附件的人数 */
-  claimed: number;
-}
-
-export interface ListMailBroadcastsParams extends PageParams {
-  keyword?: string;
-}
-
-export interface ListMailBroadcastsData {
-  total: number;
-  broadcasts: MailBroadcast[];
 }
 
 /** 发送全服邮件 */
@@ -152,7 +144,7 @@ export interface MailBroadcastRequest {
   title: string;
   content: string;
   attachments: Bundle;
-  requirements: Condition[];
+  requirements: Condition;
   /** 发送之后注册的用户也能收到 */
   include_new_users: boolean;
   expire_days: number;
@@ -162,7 +154,7 @@ export interface MailBroadcastRequest {
 
 export interface RevokeMailBroadcastData {
   /** 撤回后的全服邮件, 不带统计 */
-  broadcast: Omit<MailBroadcast, 'created_username' | 'revoked_username' | 'expanded' | 'claimed'>;
+  broadcast: MailBroadcast;
   /** 移出信箱的封数, 已领取附件的邮件保留 */
   removed: number;
 }

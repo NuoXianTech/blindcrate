@@ -17,8 +17,8 @@ export interface RedeemBatch {
   name: string;
   /** 兑换一次得到的奖励 */
   reward: Bundle;
-  /** 使用条件, 需要全部满足 */
-  requirements: Condition[];
+  /** 使用条件表达式 */
+  requirements: Condition;
   /** 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限 */
   max_uses: number;
   /** 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限 */

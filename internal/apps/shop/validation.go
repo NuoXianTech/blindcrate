@@ -30,6 +30,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"gorm.io/gorm"
@@ -37,6 +38,8 @@ import (
 
 // codePattern 商品代码, 小写字母、数字和下划线; 拼上前缀后不能超过 stats.metric 的长度
 var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+
+func ValidCode(code string) bool { return codePattern.MatchString(code) }
 
 // Metric 商品的限购计数指标, 如 shop_buy:potion; 范围为 stats.ScopeAll
 func Metric(code string) string {
@@ -47,7 +50,7 @@ func Metric(code string) string {
 //
 // 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
 func Validate(tx *gorm.DB, it *Item) error {
-	if !codePattern.MatchString(it.Code) {
+	if !ValidCode(it.Code) {
 		return fault.Invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(it.Name); n < 1 || n > 64 {
@@ -80,11 +83,8 @@ func Validate(tx *gorm.DB, it *Item) error {
 	if it.StartsAt != nil && it.EndsAt != nil && !it.EndsAt.After(*it.StartsAt) {
 		return fault.Invalid(TimeInvalid)
 	}
-	if it.Requirements == nil {
-		it.Requirements = []condition.Condition{}
-	}
-	if err := condition.Validate(tx, it.Requirements); err != nil {
-		var conditionErr *condition.InvalidError
+	if err := it.Requirements.Validate(tx, condition.Purchase); err != nil {
+		var conditionErr *engine.Problem
 		if errors.As(err, &conditionErr) {
 			return fault.Invalid(RequirementInvalid, conditionErr.Error())
 		}

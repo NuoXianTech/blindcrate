@@ -71,6 +71,16 @@ func handleUse(ctx context.Context, client *ws.Client, data json.RawMessage) (in
 	return view, nil
 }
 
+// MCP 的请求回复不会送到同账号的网页，复用提交后的个人视角单独推送。
+func syncAgentView(ctx context.Context, uid, tokenID uint64, view *AuctionView, err error) (*AuctionView, error) {
+	if err == nil && tokenID != 0 && view != nil {
+		if sendErr := ws.SendToUser(ctx, uid, MessageUpdated, view); sendErr != nil {
+			logger.ErrorF(ctx, "[Auction] push agent view to %d failed: %v", uid, sendErr)
+		}
+	}
+	return view, err
+}
+
 // pushViews 把暗拍推送给对局中的每个真人, 每人看到自己的视角; 需要在事务提交后调用, 失败只记录日志
 func pushViews(ctx context.Context, matchID uint64) {
 	pushViewsExcept(ctx, matchID, 0)

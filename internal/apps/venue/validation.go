@@ -34,6 +34,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/effect"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
@@ -49,7 +50,6 @@ var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,24}$`)
 // modeNames 模式的展示名称
 var modeNames = map[string]string{
 	ModePve:    "人机",
-	ModeAI:     "AI",
 	ModeRanked: "排位",
 }
 
@@ -92,11 +92,8 @@ func validateConfig(tx *gorm.DB, v *Venue) (*Lineup, error) {
 	if err := validateEntryCost(tx, v); err != nil {
 		return nil, err
 	}
-	if v.Requirements == nil {
-		v.Requirements = []condition.Condition{}
-	}
-	if err := condition.Validate(tx, v.Requirements); err != nil {
-		var conditionErr *condition.InvalidError
+	if err := v.Requirements.Validate(tx, condition.Entry); err != nil {
+		var conditionErr *engine.Problem
 		if errors.As(err, &conditionErr) {
 			return nil, invalid(RequirementInvalid, conditionErr.Error())
 		}

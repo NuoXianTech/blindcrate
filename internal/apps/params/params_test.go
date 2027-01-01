@@ -29,6 +29,8 @@ import (
 	"reflect"
 	"testing"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"gorm.io/gorm"
 )
 
@@ -49,7 +51,7 @@ func describe[P any](v Vocabulary) []Field {
 func TestDescribe(t *testing.T) {
 	want := []Field{
 		{Key: "name", Label: "名称", Type: "string", Input: "text"},
-		{Key: "kind", Label: "类型", Help: "选一种", Type: "string", Input: "select", Options: []Option{{Value: "a", Label: "甲"}, {Value: "b", Label: "乙"}}},
+		{Key: "kind", Label: "类型", Help: "选一种", Type: "string", Input: "select", Options: []resource.Choice{{Value: "a", Label: "甲"}, {Value: "b", Label: "乙"}}},
 		{Key: "item", Label: "物品", Type: "int", Input: "item"},
 		{Key: "rate", Label: "比例", Type: "int", Input: "number", Unit: UnitBasisPoints},
 		{Key: "count", Label: "数量", Type: "int", Input: "number"},
@@ -65,9 +67,9 @@ func TestDescribe(t *testing.T) {
 		Days   []int32 `json:"days" label:"天数" unit:"second"`
 		Wait   int     `json:"wait" label:"等待" unit:"millisecond"`
 		Token  string  `json:"token" label:"密钥" secret:"true"`
-		Target string  `json:"target" label:"货币" ref:"currency" public:"true"`
+		Target string  `json:"target" label:"货币" source:"currency" public:"true"`
 	}
-	vocabulary := Vocabulary{Units: []string{UnitSecond, UnitMillisecond}, IntLists: true, Tags: []string{"ref", "secret", "public"}}
+	vocabulary := Vocabulary{Units: []string{UnitSecond, UnitMillisecond}, IntLists: true, Tags: []string{"source", "secret", "public"}}
 	want = []Field{
 		{Key: "days", Label: "天数", Type: "int_list", Input: "list", Unit: UnitSecond},
 		{Key: "wait", Label: "等待", Type: "int", Input: "number", Unit: UnitMillisecond},
@@ -101,8 +103,8 @@ func TestDescribePanics(t *testing.T) {
 	type list struct {
 		Days []int32 `json:"days"`
 	}
-	type ref struct {
-		Currency string `json:"currency" ref:"currency"`
+	type source struct {
+		Currency string `json:"currency" source:"currency"`
 	}
 	type secret struct {
 		Token string `json:"token" secret:"true"`
@@ -116,7 +118,7 @@ func TestDescribePanics(t *testing.T) {
 		"unknown unit":  func() { describe[unknownUnit](Plain) },
 		"other unit":    func() { describe[otherUnit](Plain) },
 		"int list":      func() { describe[list](Plain) },
-		"ref tag":       func() { describe[ref](Plain) },
+		"source tag":    func() { describe[source](Plain) },
 		"secret tag":    func() { describe[secret](Plain) },
 		"string slices": func() { describe[struct{ Names []string }](Vocabulary{IntLists: true}) },
 	}
@@ -216,12 +218,18 @@ type pair struct {
 }
 
 func TestResolve(t *testing.T) {
+	old := resource.Default
+	resource.Default = resource.Registry{}
+	t.Cleanup(func() {
+		resource.Default = old
+		delete(kinds, reflect.TypeFor[pair]())
+	})
 	RegisterKind[pair]("pair")
-	RegisterSource("test_color", Source{First: true, Options: func(_ *gorm.DB) ([]Option, error) {
-		return []Option{{Value: "red", Label: "红"}, {Value: "blue", Label: "蓝"}}, nil
+	resource.Register(&resource.Default, "test_color", resource.Source[resource.Code]{First: true, List: func(_ *gorm.DB) ([]resource.Choice, error) {
+		return []resource.Choice{{Value: "red", Label: "红"}, {Value: "blue", Label: "蓝"}}, nil
 	}})
-	RegisterSource("test_tag", Source{Free: true, Default: "all", Options: func(_ *gorm.DB) ([]Option, error) {
-		return []Option{{Value: "all", Label: "全部"}}, nil
+	resource.Register(&resource.Default, "test_tag", resource.Source[resource.Code]{Free: true, Default: "all", List: func(_ *gorm.DB) ([]resource.Choice, error) {
+		return []resource.Choice{{Value: "all", Label: "全部"}}, nil
 	}})
 	type sourced struct {
 		Color string   `json:"color" label:"颜色" input:"test_color"`
@@ -237,10 +245,10 @@ func TestResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Field{
-		{Key: "color", Label: "颜色", Type: "string", Input: "select", Default: "red", Options: []Option{{Value: "red", Label: "红"}, {Value: "blue", Label: "蓝"}}},
-		{Key: "tag", Label: "标签", Type: "string", Input: "suggest", Default: "all", Options: []Option{{Value: "all", Label: "全部"}}},
-		{Key: "days", Label: "星期", Type: "int_list", Input: "multiselect", Options: []Option{{Value: "1", Label: "周一"}, {Value: "2", Label: "周二"}}},
-		{Key: "kinds", Label: "种类", Type: "string_list", Input: "multiselect", Options: []Option{{Value: "a", Label: "甲"}, {Value: "b", Label: "乙"}}},
+		{Key: "color", Label: "颜色", Type: "string", Input: "select", Default: "red", Options: []resource.Choice{{Value: "red", Label: "红"}, {Value: "blue", Label: "蓝"}}},
+		{Key: "tag", Label: "标签", Type: "string", Input: "suggest", Default: "all", Options: []resource.Choice{{Value: "all", Label: "全部"}}},
+		{Key: "days", Label: "星期", Type: "int_list", Input: "multiselect", Options: []resource.Choice{{Value: "1", Label: "周一"}, {Value: "2", Label: "周二"}}},
+		{Key: "kinds", Label: "种类", Type: "string_list", Input: "multiselect", Options: []resource.Choice{{Value: "a", Label: "甲"}, {Value: "b", Label: "乙"}}},
 		{Key: "pair", Label: "一对", Type: "pair", Input: "pair"},
 		{Key: "name", Label: "名称", Type: "string", Input: "text"},
 	}

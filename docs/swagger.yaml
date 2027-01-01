@@ -1,4 +1,53 @@
 definitions:
+  agent.Limits:
+    properties:
+      buy_shop:
+        type: boolean
+      checkin:
+        type: boolean
+      claim_mail:
+        type: boolean
+      claim_missions:
+        type: boolean
+      daily_games:
+        type: integer
+      daily_spend:
+        additionalProperties:
+          format: int64
+          type: integer
+        type: object
+      disable_pve:
+        type: boolean
+      history:
+        type: boolean
+      items:
+        items:
+          type: integer
+        type: array
+      max_carry:
+        type: integer
+      sell_collectibles:
+        type: boolean
+      venues:
+        $ref: '#/definitions/options.ScopeData-options_Code'
+    required:
+    - venues
+    type: object
+  agent.Permissions:
+    properties:
+      limits:
+        $ref: '#/definitions/agent.Limits'
+      name:
+        maxLength: 48
+        type: string
+      ranked:
+        type: boolean
+      use_items:
+        type: boolean
+    required:
+    - limits
+    - name
+    type: object
   agent.Token:
     properties:
       created_at:
@@ -9,19 +58,68 @@ definitions:
         type: integer
       last_used_at:
         type: string
+      limits:
+        $ref: '#/definitions/agent.Limits'
       name:
         type: string
+      paused:
+        type: boolean
       ranked:
         type: boolean
+      revision:
+        type: integer
+      use_items:
+        type: boolean
+    type: object
+  agent.UpdateRequest:
+    properties:
+      paused:
+        type: boolean
+      permissions:
+        $ref: '#/definitions/agent.Permissions'
+      revision:
+        minimum: 1
+        type: integer
     type: object
   agentapi.Access:
     properties:
       settings:
-        $ref: '#/definitions/settings.AgentSettings'
+        $ref: '#/definitions/agentapi.AccessSettings'
       tokens:
         items:
           $ref: '#/definitions/agent.Token'
         type: array
+      version:
+        type: string
+    type: object
+  agentapi.AccessSettings:
+    properties:
+      buy_shop:
+        type: boolean
+      checkin:
+        type: boolean
+      checkin_requires_captcha:
+        type: boolean
+      claim_mail:
+        type: boolean
+      claim_missions:
+        type: boolean
+      daily_limit:
+        type: integer
+      enabled:
+        type: boolean
+      mission_requires_captcha:
+        type: boolean
+      pve:
+        type: boolean
+      ranked:
+        type: boolean
+      sell_collectibles:
+        type: boolean
+      shop_requires_captcha:
+        type: boolean
+      venue_mode:
+        $ref: '#/definitions/options.Mode'
     type: object
   agentapi.CreateRequest:
     properties:
@@ -32,10 +130,14 @@ definitions:
         - 30
         - 90
         type: integer
+      limits:
+        $ref: '#/definitions/agent.Limits'
       name:
         maxLength: 48
         type: string
       ranked:
+        type: boolean
+      use_items:
         type: boolean
     required:
     - name
@@ -792,6 +894,9 @@ definitions:
       rescan_rate:
         description: '再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率扫出轮廓'
         type: integer
+      round_seconds:
+        description: 每轮出价时长，秒
+        type: integer
       rounds:
         description: 每个拍品的轮数
         type: integer
@@ -1447,51 +1552,41 @@ definitions:
     - code
     - name
     type: object
-  condition.Condition:
-    properties:
-      params:
-        description: 参数, 结构由条件类型决定
-        type: object
-      type:
-        description: 条件类型, 见 constants.go
-        type: string
-    type: object
-  condition.Progress:
-    properties:
-      current:
-        description: 当前值, 如已玩局数; 没有进度的条件为 0
-        type: integer
-      met:
-        type: boolean
-      target:
-        description: 目标值; 没有进度的条件为 0
-        type: integer
-      text:
-        description: 展示给玩家的描述, 如 "完成 10 局排位(3/10)"
-        type: string
-      type:
-        type: string
-    type: object
-  condition.TypeView:
-    properties:
-      description:
-        type: string
-      fields:
-        description: 参数的表单描述
-        items:
-          $ref: '#/definitions/params.Field'
-        type: array
-      label:
-        type: string
-      type:
-        type: string
-    type: object
   conditionadmin.ListConditionTypesResponseData:
     properties:
-      types:
+      facts:
         items:
-          $ref: '#/definitions/condition.TypeView'
+          $ref: '#/definitions/engine.Metadata'
         type: array
+      max_bytes:
+        type: integer
+      max_children:
+        type: integer
+      max_depth:
+        type: integer
+      max_nodes:
+        type: integer
+    type: object
+  conditionadmin.SimulationRequest:
+    properties:
+      expression:
+        type: object
+      scene:
+        enum:
+        - venue.entry
+        - shop.purchase
+        - mission.claim
+        - redeem.use
+        - mailbox.receive
+        type: string
+      user_id:
+        maxLength: 19
+        type: string
+      values:
+        type: object
+    required:
+    - expression
+    - scene
     type: object
   effect.Input:
     properties:
@@ -1607,6 +1702,143 @@ definitions:
       summary:
         description: 一句话说明使用后会发生什么
         type: string
+    type: object
+  engine.Kind:
+    enum:
+    - integer
+    - money
+    - boolean
+    - string
+    - enum
+    - timestamp
+    - set
+    type: string
+    x-enum-varnames:
+    - Integer
+    - Money
+    - Boolean
+    - String
+    - Enum
+    - Timestamp
+    - Set
+  engine.Metadata:
+    properties:
+      category:
+        type: string
+      choices:
+        items:
+          type: string
+        type: array
+      description:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/params.Field'
+        type: array
+      key:
+        type: string
+      kind:
+        $ref: '#/definitions/engine.Kind'
+      label:
+        type: string
+      operators:
+        items:
+          $ref: '#/definitions/engine.Operator'
+        type: array
+      scenes:
+        items:
+          type: string
+        type: array
+    type: object
+  engine.Operator:
+    enum:
+    - eq
+    - ne
+    - gt
+    - gte
+    - lt
+    - lte
+    - between
+    - in
+    - not_in
+    - before
+    - after
+    - contains
+    - contains_any
+    - contains_all
+    type: string
+    x-enum-varnames:
+    - Eq
+    - Ne
+    - Gt
+    - Gte
+    - Lt
+    - Lte
+    - Between
+    - In
+    - NotIn
+    - Before
+    - After
+    - Contains
+    - ContainsAny
+    - ContainsAll
+  engine.ReadTrace:
+    properties:
+      cached:
+        type: boolean
+      source:
+        type: string
+    type: object
+  engine.Report:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/engine.TraceEntry'
+        type: array
+      result:
+        $ref: '#/definitions/engine.Result'
+    type: object
+  engine.Result:
+    properties:
+      children:
+        items:
+          $ref: '#/definitions/engine.Result'
+        type: array
+      count:
+        type: integer
+      current: {}
+      fact:
+        type: string
+      matched:
+        type: integer
+      met:
+        type: boolean
+      op:
+        type: string
+      operator:
+        $ref: '#/definitions/engine.Operator'
+      path:
+        type: string
+      text:
+        type: string
+      total:
+        type: integer
+      value: {}
+    type: object
+  engine.TraceEntry:
+    properties:
+      cached:
+        type: boolean
+      elapsed_ns:
+        type: integer
+      failed:
+        type: boolean
+      path:
+        type: string
+      reads:
+        items:
+          $ref: '#/definitions/engine.ReadTrace'
+        type: array
     type: object
   github_com_NuoXianTech_blindcrate_internal_apps_stats.Metric:
     properties:
@@ -2014,6 +2246,9 @@ definitions:
         type: integer
       name:
         type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒
         type: integer
@@ -2047,6 +2282,10 @@ definitions:
         type: integer
       name:
         maxLength: 32
+        type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        maxLength: 512
         type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久
@@ -2232,6 +2471,9 @@ definitions:
         type: integer
       name:
         type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒
         type: integer
@@ -2256,6 +2498,10 @@ definitions:
         type: boolean
       name:
         maxLength: 32
+        type: string
+      reveal_url:
+        description: 揭晓音效, 空时使用默认音效
+        maxLength: 512
         type: string
       scan_ms:
         description: 开箱时扫描这一品质藏品的时长, 毫秒; 品质越高可以扫得越久
@@ -2673,10 +2919,8 @@ definitions:
         description: 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
         type: string
       requirements:
-        description: 收件条件, 需要全部满足, 展开时检查
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 收件条件表达式, 展开时检查
+        type: object
       revoked_at:
         type: string
       revoked_by:
@@ -2755,48 +2999,6 @@ definitions:
         description: 后台展示的名称, 如 "全服邮件"
         type: string
     type: object
-  mailboxadmin.BroadcastItem:
-    properties:
-      attachments:
-        $ref: '#/definitions/reward.Bundle'
-      claimed:
-        description: 已领取附件的人数
-        type: integer
-      content:
-        type: string
-      created_at:
-        type: string
-      created_by:
-        type: integer
-      created_username:
-        type: string
-      expanded:
-        description: 已放进信箱的人数, 包括之后删除的
-        type: integer
-      expires_at:
-        description: 展开的邮件同时过期
-        type: string
-      id:
-        type: integer
-      registered_before:
-        description: 只发给这个时间之前注册的用户, 为空时之后注册的用户也能收到
-        type: string
-      requirements:
-        description: 收件条件, 需要全部满足, 展开时检查
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
-      revoked_at:
-        type: string
-      revoked_by:
-        type: integer
-      revoked_username:
-        type: string
-      sender:
-        type: string
-      title:
-        type: string
-    type: object
   mailboxadmin.BroadcastRequest:
     properties:
       attachments:
@@ -2817,10 +3019,8 @@ definitions:
         description: 发送之后注册的用户也能收到, 默认只发给已注册的用户
         type: boolean
       requirements:
-        description: 收件条件, 需要全部满足; 玩家打开信箱时检查, 之后满足的也能收到
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 收件条件表达式; 玩家打开信箱时检查, 之后满足的也能收到
+        type: object
       sender:
         description: 为空时为 "系统"
         maxLength: 32
@@ -2832,14 +3032,26 @@ definitions:
     - idempotency_key
     - title
     type: object
-  mailboxadmin.ListBroadcastsResponseData:
+  mailboxadmin.BroadcastSummary:
     properties:
-      broadcasts:
-        items:
-          $ref: '#/definitions/mailboxadmin.BroadcastItem'
-        type: array
-      total:
+      claimed:
         type: integer
+      created_by:
+        type: integer
+      created_username:
+        type: string
+      expanded:
+        type: integer
+      registered_before:
+        type: string
+      requirements:
+        type: object
+      revoked_at:
+        type: string
+      revoked_by:
+        type: integer
+      revoked_username:
+        type: string
     type: object
   mailboxadmin.ListMailSourcesResponseData:
     properties:
@@ -2861,6 +3073,10 @@ definitions:
     properties:
       attachments:
         $ref: '#/definitions/reward.Bundle'
+      broadcast:
+        allOf:
+        - $ref: '#/definitions/mailboxadmin.BroadcastSummary'
+        description: 只在全服发送记录中返回
       claimed_at:
         description: 领取附件的时间, 没有附件时始终为空
         type: string
@@ -2971,16 +3187,13 @@ definitions:
         description: 玩法代码
         type: string
       phase:
-        description: 当前阶段, 由玩法定义; 结束后保留最后一个阶段
+        description: 当前阶段, 由玩法定义; 正常结束后为空
         type: string
       phase_ends_at:
         description: 当前阶段的截止时间, 不限时或已结束时为空
         type: string
       public_id:
         description: 玩家看到的 22 位对局编号
-        type: string
-      released_at:
-        description: 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放
         type: string
       round:
         description: 当前轮次, 由玩法定义
@@ -3007,7 +3220,7 @@ definitions:
         description: 玩法代码
         type: string
       phase:
-        description: 当前阶段, 由玩法定义; 结束后保留最后一个阶段
+        description: 当前阶段, 由玩法定义; 正常结束后为空
         type: string
       phase_ends_at:
         description: 当前阶段的截止时间, 不限时或已结束时为空
@@ -3018,9 +3231,6 @@ definitions:
         type: array
       public_id:
         description: 玩家看到的 22 位对局编号
-        type: string
-      released_at:
-        description: 玩家可以离开的时间, 之后不再算作进行中的对局; 为空表示还没释放
         type: string
       round:
         description: 当前轮次, 由玩法定义
@@ -3055,9 +3265,6 @@ definitions:
         items:
           $ref: '#/definitions/match.PlayerView'
         type: array
-      released_at:
-        description: 玩家可以离开的时间, 为空表示还没释放
-        type: string
       round:
         type: integer
       status:
@@ -3223,10 +3430,8 @@ definitions:
       name:
         type: string
       requirements:
-        description: 领取条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 领取条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3264,7 +3469,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部任务条件
+        description: 满足任务条件
         type: boolean
       name:
         type: string
@@ -3272,10 +3477,9 @@ definitions:
         description: 当前周期的指标值, 净收益可以为负
         type: integer
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个任务条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       reward:
         items:
           $ref: '#/definitions/reward.Line'
@@ -3336,10 +3540,8 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 领取条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 领取条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3360,6 +3562,84 @@ definitions:
     - metric
     - name
     - scope
+    type: object
+  options.Choice:
+    properties:
+      disabled:
+        type: boolean
+      hint:
+        type: string
+      image:
+        type: string
+      label:
+        type: string
+      quality:
+        type: integer
+      value:
+        type: string
+    type: object
+  options.Mode:
+    enum:
+    - all
+    - none
+    - include
+    - exclude
+    type: string
+    x-enum-varnames:
+    - All
+    - None
+    - Include
+    - Exclude
+  options.Option-options_Code:
+    properties:
+      disabled:
+        type: boolean
+      hint:
+        type: string
+      image:
+        type: string
+      label:
+        type: string
+      quality:
+        type: integer
+      value:
+        type: string
+    type: object
+  options.Page-options_Code:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/options.Option-options_Code'
+        type: array
+      next_cursor:
+        type: string
+    type: object
+  options.Query:
+    properties:
+      cursor:
+        type: string
+      limit:
+        maximum: 100
+        minimum: 1
+        type: integer
+      search:
+        type: string
+      values:
+        items:
+          type: string
+        type: array
+    type: object
+  options.ScopeData-options_Code:
+    properties:
+      mode:
+        $ref: '#/definitions/options.Mode'
+      values:
+        description: 仅 include 和 exclude 模式使用，至少一项
+        items:
+          type: string
+        type: array
+    required:
+    - mode
     type: object
   pack.ExportPackRequest:
     properties:
@@ -3505,7 +3785,7 @@ definitions:
         type: string
       input:
         description: text / textarea / datetime / password / select / suggest / multiselect
-          / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+          / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
         type: string
       key:
         type: string
@@ -3514,33 +3794,17 @@ definitions:
       options:
         description: 下拉框、多选和输入建议的可选值
         items:
-          $ref: '#/definitions/params.Option'
+          $ref: '#/definitions/options.Choice'
         type: array
       required:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'
         type: boolean
       type:
-        description: string / bool / int / int_list / string_list, 或 RegisterKind
+        description: string / bool / int / int_list / string_list / scope, 或 RegisterKind
           登记的类型
         type: string
       unit:
         description: '整数的单位: bp / second / millisecond'
-        type: string
-    type: object
-  params.Option:
-    properties:
-      disabled:
-        description: 不能新选, 已经选了的照常展示, 如已下架的物品
-        type: boolean
-      hint:
-        description: 次要的说明, 如代码
-        type: string
-      label:
-        type: string
-      quality:
-        description: 按这个品质的颜色展示, 0 为不着色
-        type: integer
-      value:
         type: string
     type: object
   playersettings.Settings:
@@ -3717,10 +3981,8 @@ definitions:
         description: 兑换成功后展示给玩家, 也是奖励邮件的标题
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3794,10 +4056,8 @@ definitions:
         description: 批次中全部兑换码已兑换的次数
         type: integer
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3824,10 +4084,8 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -3865,10 +4123,8 @@ definitions:
         maxLength: 64
         type: string
       requirements:
-        description: 使用条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 使用条件表达式
+        type: object
       reward:
         allOf:
         - $ref: '#/definitions/reward.Bundle'
@@ -4120,28 +4376,6 @@ definitions:
     - name
     - starts_at
     type: object
-  settings.AgentSettings:
-    properties:
-      ai:
-        type: boolean
-      daily_limit:
-        maximum: 10000
-        minimum: 1
-        type: integer
-      enabled:
-        type: boolean
-      pve:
-        type: boolean
-      ranked:
-        type: boolean
-      round_seconds:
-        maximum: 120
-        minimum: 5
-        type: integer
-      venues:
-        maxLength: 2048
-        type: string
-    type: object
   settings.Category:
     properties:
       key:
@@ -4158,7 +4392,7 @@ definitions:
         type: string
       input:
         description: text / textarea / datetime / password / select / suggest / multiselect
-          / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
+          / scope / switch / number / list, 或 RegisterKind 登记的类型; Resolve 之前还可以是可选值来源的名称
         type: string
       key:
         type: string
@@ -4167,22 +4401,22 @@ definitions:
       options:
         description: 下拉框、多选和输入建议的可选值
         items:
-          $ref: '#/definitions/params.Option'
+          $ref: '#/definitions/options.Choice'
         type: array
       public:
         description: 可以公开给前端
         type: boolean
-      ref:
-        description: 引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成
-        type: string
       required:
         description: 'binding 规则中有 required: 字符串不能为空, 列表不能为空'
         type: boolean
       secret:
         description: 密钥, 加密保存, 后台不回显
         type: boolean
+      source:
+        description: 动态选项来源，管理端按需查询
+        type: string
       type:
-        description: string / bool / int / int_list / string_list, 或 RegisterKind
+        description: string / bool / int / int_list / string_list / scope, 或 RegisterKind
           登记的类型
         type: string
       unit:
@@ -4315,10 +4549,8 @@ definitions:
         - $ref: '#/definitions/reward.Bundle'
         description: 一份的价格, 数量为正数, 为空时免费
       requirements:
-        description: 购买条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 购买条件表达式
+        type: object
       sold:
         description: 已售出的份数, 退款时扣回
         type: integer
@@ -4344,7 +4576,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部购买条件
+        description: 满足购买条件
         type: boolean
       ends_at:
         description: 下架时间, 为空时不限
@@ -4377,10 +4609,9 @@ definitions:
           $ref: '#/definitions/reward.Line'
         type: array
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个购买条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       stock:
         description: 全服剩余库存, 为空时不限
         type: integer
@@ -4545,9 +4776,7 @@ definitions:
         - $ref: '#/definitions/reward.Bundle'
         description: 一份的价格, 数量为正数, 为空时免费
       requirements:
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        type: object
       sort_order:
         description: 商城中从小到大排列
         maximum: 1000000
@@ -4689,11 +4918,6 @@ definitions:
         type: integer
       rescan_rate:
         description: '再次扫描比例, 基点: 每次再扫描时还没扫出的每件藏品按这个概率公开占的格子'
-        type: integer
-      reveal_seconds:
-        description: 最后一个拍品扫描完后的停留秒数，其他拍品只等 gap_seconds
-        maximum: 60
-        minimum: 3
         type: integer
       round_seconds:
         maximum: 120
@@ -5278,10 +5502,8 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
-        description: 入场条件, 需要全部满足
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        description: 入场条件表达式
+        type: object
       simulation:
         allOf:
         - $ref: '#/definitions/venue.Simulation'
@@ -5303,7 +5525,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部入场条件
+        description: 满足入场条件
         type: boolean
       entry_cost:
         description: 开局时扣除的全部代价, 出价货币的入场费在前
@@ -5334,10 +5556,9 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个入场条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       value_range:
         allOf:
         - $ref: '#/definitions/venue.ValueRange'
@@ -5354,7 +5575,7 @@ definitions:
       description:
         type: string
       eligible:
-        description: 满足全部入场条件
+        description: 满足入场条件
         type: boolean
       entry_cost:
         description: 开局时扣除的全部代价, 出价货币的入场费在前
@@ -5380,10 +5601,9 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
+        allOf:
+        - $ref: '#/definitions/engine.Result'
         description: 每个入场条件的达成情况
-        items:
-          $ref: '#/definitions/condition.Progress'
-        type: array
       value_range:
         allOf:
         - $ref: '#/definitions/venue.ValueRange'
@@ -5479,9 +5699,7 @@ definitions:
       ranked_enabled:
         type: boolean
       requirements:
-        items:
-          $ref: '#/definitions/condition.Condition'
-        type: array
+        type: object
       sort_order:
         description: 大厅中从小到大排列
         maximum: 1000000
@@ -5785,7 +6003,7 @@ paths:
       - admin
   /api/v1/admin/audit-logs:
     get:
-      description: 包含用户和管理员的操作
+      description: 包含用户、智能体和管理员的操作
       parameters:
       - in: query
         maxLength: 64
@@ -5805,6 +6023,7 @@ paths:
       - enum:
         - user
         - admin
+        - agent
         in: query
         name: scope
         type: string
@@ -6551,9 +6770,60 @@ paths:
       summary: 修改收集组
       tags:
       - admin
+  /api/v1/admin/conditions/simulate:
+    post:
+      description: |-
+        expression 直接传分组或单个条件。手填当前值用 values，指定玩家用字符串 user_id，两者仅选一项。
+        values 以叶子的 JSON Pointer 为键，根叶子用空字符串，第一项用 /children/0。相同事实和参数的值须一致。
+        金额按最小单位，胜率按基点，超出 JavaScript 安全整数范围的整数使用十进制字符串。
+      parameters:
+      - description: 检查参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/conditionadmin.SimulationRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/engine.Report'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 检查条件草稿，传入各叶子的模拟值或指定玩家
+      tags:
+      - admin
   /api/v1/admin/conditions/types:
     get:
       description: 包含每种条件的参数表单描述, 用于条件编辑器; 下拉框和输入建议的可选值(货币、物品、统计范围等)已经填好
+      parameters:
+      - description: 使用场景
+        in: query
+        name: scene
+        type: string
       produces:
       - application/json
       responses:
@@ -7555,54 +7825,6 @@ paths:
       tags:
       - admin
   /api/v1/admin/mail-broadcasts:
-    get:
-      description: 从新到旧, 带上已放进信箱和已领取附件的人数
-      parameters:
-      - in: query
-        minimum: 1
-        name: current
-        type: integer
-      - description: 按标题搜索, 不区分大小写
-        in: query
-        maxLength: 64
-        name: keyword
-        type: string
-      - in: query
-        maximum: 100
-        minimum: 1
-        name: size
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/reply.Response'
-            - properties:
-                data:
-                  $ref: '#/definitions/mailboxadmin.ListBroadcastsResponseData'
-              type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/reply.Response'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/reply.Response'
-      summary: 获取全服邮件列表
-      tags:
-      - admin
     post:
       consumes:
       - application/json
@@ -7700,7 +7922,7 @@ paths:
       - admin
   /api/v1/admin/mails:
     get:
-      description: 从新到旧, 包括已删除的邮件, 带上收件人的用户名
+      description: 按发送时间倒序，全服邮件仅列一次。按用户 ID 查询时显示实际收到的邮件，含已删除记录。
       parameters:
       - in: query
         minimum: 1
@@ -7830,6 +8052,10 @@ paths:
     get:
       description: 包含每个座位是真人还是人机, 按开始时间从新到旧
       parameters:
+      - description: 仅智能体参与的对局
+        in: query
+        name: agent_only
+        type: boolean
       - in: query
         minimum: 1
         name: current
@@ -8176,12 +8402,63 @@ paths:
       summary: 获取任务可以选择的周期和指标
       tags:
       - admin
+  /api/v1/admin/options/{source}/query:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 资源来源
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 分页检索或按值查询
+        in: body
+        name: query
+        required: true
+        schema:
+          $ref: '#/definitions/options.Query'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/options.Page-options_Code'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 搜索或批量回显资源选项
+      tags:
+      - admin
   /api/v1/admin/packs/export:
     post:
       consumes:
       - application/json
       description: |-
-        zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下引用到的本站图片;
+        zip 文件, 包含 manifest.json、每种配置一个 JSON 文件, 以及 images/ 下的图片和 audio/ 下的品质音效;
         已删除的配置不导出, 掉落池中已删除物品的条目也不导出; 物品按 ID 导出, 设置只导出游戏分类且不含密钥字段
       parameters:
       - description: request body
@@ -10845,7 +11122,7 @@ paths:
                 data:
                   $ref: '#/definitions/agentapi.Access'
               type: object
-      summary: 查看智能体接入设置和自己的有效密钥
+      summary: 查看智能体接入设置和自己未过期的密钥（含已暂停）
       tags:
       - agent
     post:
@@ -10889,6 +11166,75 @@ paths:
           schema:
             $ref: '#/definitions/reply.Response'
       summary: 撤销自己的智能体密钥
+      tags:
+      - agent
+    patch:
+      consumes:
+      - application/json
+      description: 传入当前 revision，permissions 与 paused 二选一。提交完整权限不改变暂停状态、密钥及有效期。
+      parameters:
+      - description: 密钥编号
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 权限或状态
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/agent.UpdateRequest'
+      - description: 编辑和恢复时的匹配或排位验证
+        in: header
+        name: X-Captcha-Token
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/agent.Token'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 修改自己的密钥权限或暂停、恢复密钥
+      tags:
+      - agent
+  /api/v1/agent-tokens/skill:
+    get:
+      produces:
+      - application/zip
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      summary: 下载随当前服务发布的 Blindcrate Skill
       tags:
       - agent
   /api/v1/auctions/{match_id}:
@@ -12437,7 +12783,7 @@ paths:
       - match
   /api/v1/matches/current:
     get:
-      description: 没有进行中的对局时 data 为 null; 已释放(玩家已结算、可以离开)的对局不算; 断线重连后用它恢复对局
+      description: 没有进行中的对局时 data 为 null; 断线重连后用它恢复对局
       produces:
       - application/json
       responses:
@@ -12700,6 +13046,58 @@ paths:
       summary: 一键领取全部可领任务奖励
       tags:
       - mission
+  /api/v1/options/{source}/query:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 资源来源
+        enum:
+        - venue
+        - history_venue
+        - currency
+        - match_item
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 分页检索或按值查询
+        in: body
+        name: query
+        required: true
+        schema:
+          $ref: '#/definitions/options.Query'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/options.Page-options_Code'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 查询智能体授权资源或个人战绩地图
+      tags:
+      - venue
   /api/v1/player-settings:
     get:
       produces:
@@ -13190,8 +13588,8 @@ paths:
       consumes:
       - multipart/form-data
       description: |-
-        multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片(管理员);
-        按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload
+        multipart 表单, purpose 为用途: avatar 头像(登录用户), item 物品图片、venue 地图封面、shop 商品图片、reveal 品质音效(管理员);
+        音效支持 5 秒以内的 16 位 PCM WAV, 上限 1 MiB; 图片按内容识别格式, 按用途缩小尺寸并重新编码后保存, 返回的地址保存到头像、物品等的图片地址中; 大小上限和允许的格式见公开设置 upload
       parameters:
       - description: 用途
         enum:
@@ -13199,11 +13597,12 @@ paths:
         - item
         - venue
         - shop
+        - reveal
         in: formData
         name: purpose
         required: true
         type: string
-      - description: 图片
+      - description: 图片或音效
         in: formData
         name: file
         required: true
@@ -13244,7 +13643,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/reply.Response'
-      summary: 上传图片
+      summary: 上传图片或品质音效
       tags:
       - upload
   /api/v1/venues:

@@ -13,7 +13,6 @@ export interface ScanProgress {
 
 /**
  * 按开始扫描后过去的毫秒算出进度, durations 为按扫描顺序的每件扫描时长
- * 没有扫描时长的旧对局视为一开始就全部扫完
  */
 export function scanProgress(durations: number[], elapsed: number): ScanProgress {
   let start = 0;
@@ -23,4 +22,9 @@ export function scanProgress(durations: number[], elapsed: number): ScanProgress
     start = end;
   }
   return {done: durations.length, fraction: 1};
+}
+
+/** 竞拍期间扫描时钟停走，重连首帧至少推进到快照到达的时刻。 */
+export function scanProgressAt(durations: number[], start: number, now: number, receivedAt: number) {
+  return scanProgress(durations, Math.max(now, receivedAt) - start);
 }

@@ -31,7 +31,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/task/schedule"
 	"gorm.io/gorm"
 )
@@ -96,7 +97,7 @@ func TestNamedPeriods(t *testing.T) {
 
 	// 后台的下拉框: 内置的在前, 注册的按注册顺序排在后面, 默认选累计
 	options, err := periodOptions(nil)
-	want := []params.Option{{Value: "total", Label: "累计"}, {Value: "day", Label: "今天"}, {Value: "week", Label: "本周"}, {Value: "era", Label: "本纪元"}}
+	want := []resource.Choice{{Value: "total", Label: "累计"}, {Value: "day", Label: "今天"}, {Value: "week", Label: "本周"}, {Value: "era", Label: "本纪元"}}
 	if err != nil || len(options) < len(want) || !reflect.DeepEqual(options[:3], want[:3]) || options[len(options)-1] != want[3] {
 		t.Errorf("options = %+v, %v", options, err)
 	}
@@ -171,16 +172,17 @@ func TestStatRowsForMatch(t *testing.T) {
 	at := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	values := map[uint64]Values{
 		11: {MetricMatches: 1, MetricWins: 0, MetricProfit("chip"): -7},
-		3:  {MetricWins: 1},
+		3:  {MetricMatches: 1, MetricWins: 1},
 		4:  {MetricMatches: 0},
 	}
-	rows, err := statRows(nil, values, []string{"mode:ranked", "all", "all"}, at)
+	scopes := append(MatchScopes("dock", "ranked"), "all")
+	rows, err := statRows(nil, values, scopes, at)
 	if err != nil || calls != 1 {
 		t.Fatalf("build rows: err=%v, period calls=%d", err, calls)
 	}
 	var want []Stat
 	for _, id := range []uint64{3, 11} {
-		for _, scope := range []string{"all", "mode:ranked"} {
+		for _, scope := range []string{"all", "mode:ranked", "venue:dock", "venue:dock:ranked"} {
 			for _, period := range []string{"day:2026-11-23", "season:s1", "total", "week:2026-W48"} {
 				for _, metric := range []string{MetricMatches, MetricProfit("chip"), MetricWins} {
 					if value := values[id][metric]; value != 0 {

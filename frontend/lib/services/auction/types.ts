@@ -6,7 +6,7 @@ import type {Grid} from '../venue';
 export const AUCTION_PHASE = {
   /** 出价, round 为仓库内的第几轮, 整场连续编号, 加轮时继续递增 */
   bidding: 'bidding',
-  /** 当前拍品开箱, 已结算; 不是最后一个拍品时之后开拍下一个 */
+  /** 两个拍品之间的开箱阶段，到期后开拍下一件 */
   reveal: 'reveal',
 } as const;
 
@@ -82,6 +82,8 @@ export interface AuctionVenue {
   bid_currency: string;
   /** 每个拍品的轮数 */
   rounds: number;
+  /** 每轮出价时长，秒 */
+  round_seconds: number;
   /** 前 rounds-1 轮的速胜倍率, 基点 */
   quick_win: number[];
   max_extra_rounds: number;
@@ -465,6 +467,7 @@ export interface AuctionUse extends UseView {
 
 /** 出价请求 */
 export interface BidRequest {
+  shared_control?: boolean;
   match_id: string;
   /** 出价的轮次, 与当前轮次不一致时被拒绝 */
   round: number;
@@ -474,6 +477,7 @@ export interface BidRequest {
 
 /** 使用道具 */
 export interface UseRequest {
+  shared_control?: boolean;
   match_id: string;
   /** 使用时的轮次, 与当前轮次不一致时被拒绝 */
   round: number;

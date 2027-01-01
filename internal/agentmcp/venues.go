@@ -26,10 +26,16 @@ package agentmcp
 
 import (
 	"context"
+	"slices"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
+	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
+	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 )
 
 type venueInfo struct {
@@ -48,7 +54,23 @@ type venueInput struct {
 	Venue string `json:"venue" jsonschema:"地图代码"`
 }
 
+type admission struct {
+	Eligible  bool             `json:"eligible"`
+	Practice  bool             `json:"practice"`
+	GamesLeft int64            `json:"games_left"`
+	Missing   []venue.CostLine `json:"missing_costs,omitempty"`
+	Reasons   []string         `json:"reasons,omitempty"`
+}
+
 type venueDetail struct {
+	Admission  map[string]admission `json:"admission"`
+	Budget     map[string]int64     `json:"budget_left,omitempty"`
+	ProfitLeft map[string]int64     `json:"profit_left,omitempty"`
+
+	Carry             int64             `json:"carry"`
+	Required          int64             `json:"required_bid_currency"`
+	Funded            bool              `json:"has_bid_funds"`
+	RankedSeconds     int32             `json:"ranked_round_seconds"`
 	Venue             venueInfo         `json:"venue"`
 	Rules             venue.AuctionRule `json:"rules"`
 	AgentRoundSeconds int32             `json:"agent_round_seconds"`
@@ -62,10 +84,10 @@ type venueDetail struct {
 
 func info(c caller, v venue.VenueView) venueInfo {
 	out := venueInfo{Code: v.Code, Name: v.Name, Eligible: v.Eligible, Currency: v.BidCurrency}
-	if !agent.AllowsVenue(c.cfg, v.Code) {
+	if !c.token.AllowsVenue(c.cfg, v.Code) {
 		return out
 	}
-	for _, kind := range []string{venue.ModePve, venue.ModeAI, venue.ModeRanked} {
+	for _, kind := range []string{venue.ModePve, venue.ModeRanked} {
 		enabled := v.PveEnabled
 		if kind == venue.ModeRanked {
 			enabled = v.RankedEnabled
@@ -78,8 +100,11 @@ func info(c caller, v venue.VenueView) venueInfo {
 }
 
 func listVenues(ctx context.Context, c caller, _ struct{}) (venueList, error) {
-	views, err := venue.QueryVenues(ctx, c.token.UserID)
 	result := venueList{Venues: []venueInfo{}}
+	if c.token.VenueScope(c.cfg).Mode() == options.None {
+		return result, nil
+	}
+	views, err := venue.QueryVenues(ctx, c.token.UserID)
 	if err != nil {
 		return result, err
 	}
@@ -88,12 +113,13 @@ func listVenues(ctx context.Context, c caller, _ struct{}) (venueList, error) {
 			result.Venues = append(result.Venues, row)
 		}
 	}
-	return result, nil
+
+	return result, err
 }
 
 func getVenue(ctx context.Context, c caller, in venueInput) (venueDetail, error) {
 	var result venueDetail
-	if len(in.Venue) > 32 || !agent.AllowsVenue(c.cfg, in.Venue) {
+	if len(in.Venue) > 32 || !c.token.AllowsVenue(c.cfg, in.Venue) {
 		return result, fault.NotFound(venue.VenueNotFound)
 	}
 	v, err := venue.QueryVenue(ctx, c.token.UserID, in.Venue)
@@ -106,10 +132,88 @@ func getVenue(ctx context.Context, c caller, in venueInput) (venueDetail, error)
 	}
 	result.Rules = v.Auction
 	result.AgentRoundSeconds = max(v.Auction.RoundSeconds, c.cfg.RoundSeconds)
+	result.RankedSeconds = v.Auction.RoundSeconds
+	tx := db.DB(ctx)
+	result.Carry, err = auction.CarryOf(tx, c.token.UserID, &venue.Venue{Code: v.Code, Auction: v.Auction})
+	if err != nil {
+		return result, err
+	}
+	result.Required = result.Carry + v.Auction.EntryFee
+
 	result.Entry = v.EntryCost
 	result.PVE = v.Pve
 	result.NonRankedPractice = venue.PracticeOnly(v.Pve.PracticeOnly, v.Pve.ProfitCaps)
 	result.Lots, result.Odds = v.Lots, v.LotSlots
 	result.RankedValue = v.ValueRange
-	return result, nil
+	err = result.preview(ctx, c)
+	return result, err
+}
+
+// preview 仅供选图，真正准入时在账号锁内重新核对。
+func (v *venueDetail) preview(ctx context.Context, c caller) error {
+	tx := db.DB(ctx)
+	uid := c.token.UserID
+	left, err := match.AgentGamesLeft(tx, c.token, c.cfg)
+	if err != nil {
+		return err
+	}
+	st, err := match.QueryMatchmakingStatus(ctx, uid)
+	if err != nil {
+		return err
+	}
+	v.Budget, err = auction.AgentBudget(tx, c.token)
+	if err != nil {
+		return err
+	}
+	v.ProfitLeft = map[string]int64{}
+	for _, cap := range v.PVE.ProfitCaps {
+		v.ProfitLeft[cap.Scope] = max(0, cap.Limit-cap.Profit)
+	}
+	var cost reward.Bundle
+	for _, line := range v.Entry {
+		if line.Currency != "" {
+			cost.Currencies = append(cost.Currencies, reward.CurrencyLine{Currency: line.Currency, Amount: line.Amount})
+		}
+	}
+	check, err := auction.CheckEntryCost(tx, uid, v.Venue.Currency, v.Carry, v.Entry)
+	if err != nil {
+		return err
+	}
+	v.Funded = check.Funded
+	v.Admission = map[string]admission{}
+	for _, mode := range []string{venue.ModePve, venue.ModeRanked} {
+		a := admission{GamesLeft: left, Practice: mode == venue.ModePve && v.NonRankedPractice}
+		if !slices.Contains(v.Venue.Modes, mode) {
+			a.Reasons = append(a.Reasons, "未开放或未授权该模式")
+		} else if mode == venue.ModeRanked {
+			reason, err := ranked.AfkBanReason(ctx, uid)
+			if err != nil {
+				return err
+			}
+			if reason != "" {
+				a.Reasons = append(a.Reasons, reason)
+			}
+		}
+		if !v.Venue.Eligible {
+			a.Reasons = append(a.Reasons, "未满足地图入场条件")
+		}
+		if left == 0 {
+			a.Reasons = append(a.Reasons, "今日智能体对局已达上限")
+		}
+		if st.MatchID != nil || st.Queue != nil {
+			a.Reasons = append(a.Reasons, "账号正在排队或对局")
+		}
+		if !a.Practice {
+			a.Missing = check.Missing
+			if len(a.Missing) > 0 {
+				a.Reasons = append(a.Reasons, "带入资金或入场代价不足")
+			}
+			if reason := auction.BudgetReason(c.token.Limits, v.Budget, v.Venue.Currency, v.Carry, cost); reason != "" {
+				a.Reasons = append(a.Reasons, reason)
+			}
+		}
+		a.Eligible = len(a.Reasons) == 0
+		v.Admission[mode] = a
+	}
+	return nil
 }

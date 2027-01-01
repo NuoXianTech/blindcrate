@@ -40,8 +40,7 @@ type Phase struct {
 	Round    int32         // 第几轮, 没有轮次时为 0
 	Duration time.Duration // 从切换阶段开始的时长，与 EndsAt 都为零时不限时
 	EndsAt   time.Time     // 已知的精确截止时间，与 Duration 互斥，已过期时提交后立即推进
-	Release  bool          // 玩家已结算, 从这个阶段起可以离开并加入新的队列, 之后的阶段只用于展示(如开箱动画); 释放后不能撤销
-	Finish   bool          // 对局结束, 为 true 时忽略其他字段
+	Finish   bool          // 正常结束对局，只保留最终轮次
 }
 
 // Mode 一种对战玩法
@@ -63,7 +62,7 @@ type Mode interface {
 	//
 	// 返回 Reject 的错误时该玩家不参加这一局, 其写入被撤销, 推送 MessageMatchmakingRejected 并移出队列;
 	// 剩下的真人不够 MinHumans 时不开局, 剩下的人回到队列中。返回其他错误时这一批排队的玩家都被移出队列。
-	Admit(tx *gorm.DB, m *Match, userID uint64) error
+	Admit(tx *gorm.DB, m *Match, userID uint64, ticket *AgentTicket) error
 	// Start 对局创建后初始化, 返回第一个阶段, 不能为 nil; 返回错误时这一批排队的玩家都被移出队列
 	Start(tx *gorm.DB, m *Match, players []Player) (*Phase, error)
 	// OnTimeout 当前阶段到期, 返回下一个阶段, 不能为 nil
@@ -80,6 +79,7 @@ type JoinChecker interface {
 
 // RejectedError 玩家不满足玩法的条件, Reason 展示给玩家
 type RejectedError struct {
+	Code   string `json:"-"`
 	Reason string
 }
 

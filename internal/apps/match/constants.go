@@ -35,7 +35,7 @@
 //   - 玩法自己的数据(出价、手牌等)放在玩法自己的表中, 按 match_id 关联; 入场费和奖励在钩子中调用 reward.Apply
 //
 // 阶段切换后推送 MessageUpdated 给对局中的真人玩家; 玩家看到的对局不区分真人和人机。
-// 玩法可以在玩家结算后释放对局(Phase.Release), 之后的阶段只用于展示, 玩家可以离开并加入新的队列。
+// 玩法完成结算时结束对局，客户端自行展示结果。
 // 客户端断线重连后调用 GET /matches/current 恢复当前对局。
 package match
 
@@ -47,9 +47,6 @@ const (
 	StatusFinished  = "finished"  // 正常结束
 	StatusCancelled = "cancelled" // 被管理员取消
 )
-
-// TypeNoActiveMatch 条件类型: 现在没有进行中的对局, 已经可以离开的对局不算
-const TypeNoActiveMatch = "no_active_match"
 
 // 取消对局通知邮件
 const (

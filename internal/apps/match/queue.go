@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
@@ -66,6 +67,14 @@ type queuedUser struct {
 
 // Leave 离开匹配队列, 不在队列中时什么都不做
 func Leave(ctx context.Context, userID uint64) error {
+	ticket, err := queuedTicket(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if ticket != nil {
+		_, err = AgentQueue(ctx, &agent.Token{ID: ticket.TokenID, UserID: userID}, ticket.RequestID, true)
+		return err
+	}
 	return leaveQueue(ctx, userID, nil)
 }
 
@@ -208,7 +217,7 @@ func queuedUserIDs(users []queuedUser) []uint64 {
 
 // requeue 把用户按原来的加入时间放回队列
 //
-// 用户在取出后到放回前离开队列时, 离开不会生效, 仍会被放回队列。
+// 智能体在组局期间取消、失去授权或排队超时，不再回队。
 func requeue(ctx context.Context, modeCode string, users []queuedUser) error {
 	return db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		ids := queuedUserIDs(users)
@@ -225,6 +234,16 @@ func requeue(ctx context.Context, modeCode string, users []queuedUser) error {
 			// 人数不足的组局事务结束后, 该账号可能已由另一请求进入对局。
 			state := states[user.UserID]
 			if state.Active == 0 && state.Latest == user.MatchID {
+				if user.Agent != nil {
+					if err := checkAgentEntry(tx, modeCode, user); err != nil {
+						var rejected *RejectedError
+						if !errors.As(err, &rejected) {
+							return err
+						}
+						rejectAgent(ctx, user, rejected.Reason)
+						continue
+					}
+				}
 				args = append(args, user.UserID, user.JoinedAt, user.Origin)
 			}
 		}

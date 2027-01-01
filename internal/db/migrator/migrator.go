@@ -26,8 +26,10 @@ package migrator
 
 import (
 	"context"
+
 	"embed"
 	"errors"
+
 	"log"
 
 	"github.com/NuoXianTech/blindcrate/internal/config"

@@ -32,6 +32,7 @@ import (
 )
 
 func init() {
+	pack.RegisterReference(pack.PackVenues, "venue")
 	pack.RegisterTable(pack.Table[venue.Venue, VenueRequest]{
 		Code: pack.PackVenues, Label: "地图", Hint: "按代码对应, 带上地图图片", Order: pack.OrderVenues,
 		Query: pack.OrderBy("sort_order, id"),
@@ -63,7 +64,7 @@ func init() {
 		Renamed: venueRenamed,
 		Find:    pack.FindByCode[venue.Venue](func(req *VenueRequest) string { return req.Code }, true),
 		Deleted: func(v *venue.Venue) bool { return v.DeletedAt.Valid },
-		Image:   func(req *VenueRequest) (string, *string) { return venue.ImagePurpose, &req.ImageURL },
+		Asset:   func(req *VenueRequest) (string, *string) { return venue.ImagePurpose, &req.ImageURL },
 		Lock:    func(tx *gorm.DB, current *venue.Venue) error { return LockVenue(tx, current, current.ID) },
 		Save: pack.SaveApplied(func(tx *gorm.DB, target *venue.Venue, req *VenueRequest) error {
 			ApplyVenue(target, req)
@@ -93,5 +94,5 @@ func venueRenamed(req *VenueRequest, section, old, next string) {
 			}
 		}
 	}
-	pack.RenameConditions(req.Requirements, section, old, next)
+	req.Requirements = pack.RenameConditions(req.Requirements, section, old, next)
 }

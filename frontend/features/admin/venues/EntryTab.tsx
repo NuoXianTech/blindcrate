@@ -1,11 +1,11 @@
 'use client';
 
 import {BundleEditor, ConditionEditor} from '@/features/admin/editors';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {AdminItem} from '@/lib/services/item';
 import type {Currency} from '@/lib/services/wallet';
 import {FieldGroup} from './Fields';
-import {MAX_ENTRY_COST_LINES, MAX_REQUIREMENTS} from './constants';
+import {MAX_ENTRY_COST_LINES} from './constants';
 import type {FormTabProps} from './form';
 
 /**
@@ -14,7 +14,7 @@ import type {FormTabProps} from './form';
 export function EntryTab({form, onChange, disabled, items, currencies, types}: FormTabProps & {
   items: AdminItem[];
   currencies: Currency[];
-  types: ConditionType[];
+  types: ConditionCatalog;
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -32,14 +32,13 @@ export function EntryTab({form, onChange, disabled, items, currencies, types}: F
           disabled={disabled}
         />
       </FieldGroup>
-      <FieldGroup title="入场条件" help={`需要全部满足才能加入队列; 最多 ${MAX_REQUIREMENTS} 个`}>
+      <FieldGroup title="入场条件" help="留空表示不限制。可组合多个条件，也可直接编辑 JSON。">
         <ConditionEditor
-          drafts={form.requirements}
+          draft={form.requirements}
           onChange={(requirements) => onChange({requirements})}
-          types={types}
+          catalog={types}
           items={items}
           currencies={currencies}
-          max={MAX_REQUIREMENTS}
           empty="没有入场条件, 所有玩家都能加入"
           disabled={disabled}
         />

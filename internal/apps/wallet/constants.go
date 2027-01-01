@@ -24,7 +24,7 @@
 
 package wallet
 
-// SourceCurrency 可选值来源: 全部启用的货币, 值为货币代码; 参数字段用 input:"currency" 引用, 设置组用 ref:"currency"
+// SourceCurrency 可选值来源: 全部启用的货币, 值为货币代码; 参数字段用 input:"currency" 引用, 设置组用 source:"currency"
 const SourceCurrency = "currency"
 
 // 业务类型, 本模块自身产生的流水类型; 其他模块在各自的 constants.go 中定义并在 init 中登记

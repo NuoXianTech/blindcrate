@@ -67,6 +67,9 @@ func userLockKey(userID uint64) string {
 
 // PurchaseRequest 一次购买
 type PurchaseRequest struct {
+	AgentTokenID   uint64
+	Version        string
+	Guard          func(tx *gorm.DB, order *Order, replay bool) error
 	Code           string
 	Quantity       int64          // 份数, 1 到 MaxQuantity
 	Price          *reward.Bundle // 玩家看到的一份的价格, 不为空时与当前价格不一致则拒绝
@@ -78,6 +81,9 @@ type PurchaseRequest struct {
 // 一个事务内检查上架时间、库存、购买条件和限购, 扣价格、发商品、写订单、累加限购计数、扣库存, 任何一步失败整体回滚;
 // 不能购买时返回 fault.KindForbidden 错误, 余额或物品不足时返回 wallet.InsufficientBalance 或 inventory.InsufficientQuantity。
 func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderView, bool, error) {
+	if req.AgentTokenID != 0 && (req.Guard == nil || req.Price == nil || req.Version == "") {
+		return nil, false, fault.Invalid(fault.InvalidParams)
+	}
 	if req.Quantity < 1 || req.Quantity > MaxQuantity {
 		return nil, false, fault.Invalid(QuantityInvalid)
 	}
@@ -95,10 +101,13 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 			return err
 		}
 		if order.ID != 0 {
-			if order.ItemCode != req.Code || order.Quantity != req.Quantity {
+			if !order.matchesPurchase(req) {
 				return fault.Conflict(IdempotencyConflict)
 			}
 			replayed = true
+			if req.Guard != nil {
+				return req.Guard(tx, &order, true)
+			}
 			return nil
 		}
 
@@ -117,6 +126,21 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 	return &views[0], replayed, nil
 }
 
+func (order *Order) matchesPurchase(req *PurchaseRequest) bool {
+	if order.AgentTokenID != req.AgentTokenID || order.ItemCode != req.Code || order.Quantity != req.Quantity {
+		return false
+	}
+	if req.AgentTokenID == 0 {
+		return true
+	}
+	// 智能体必须按原单价重试。比较订单快照，不读取可能已调整的商店价格。
+	if req.Price == nil {
+		return false
+	}
+	unit, err := req.Price.Normalize()
+	return err == nil && reflect.DeepEqual(scale(unit, req.Quantity), order.Price)
+}
+
 // purchase 在已加锁的事务中完成一次购买, 把订单写入 order, 返回扣价格和发商品的结果, 用于提交后推送
 //
 // 不在事务开头锁定商品行, 而是先完成无锁校验、建单和用户资产变动, 最后在提交前通过带版本与库存条件的原子 UPDATE 扣减库存;
@@ -133,6 +157,9 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	if !it.OnShelf(now) {
 		return nil, fault.Forbidden(OffShelf)
 	}
+	if req.Version != "" && req.Version != it.UpdatedAt.UTC().Format(time.RFC3339Nano) {
+		return nil, fault.Conflict(PriceChanged)
+	}
 	if req.Price != nil {
 		seen, err := req.Price.Normalize()
 		if err != nil || !reflect.DeepEqual(seen, it.Price) {
@@ -142,18 +169,19 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	if it.Stock != nil && *it.Stock < req.Quantity {
 		return nil, fault.Forbidden(SoldOut)
 	}
-	unmet, err := condition.FirstUnmet(tx, userID, it.Requirements)
+	decision, err := it.Requirements.Check(tx, userID, condition.Purchase, now)
 	if err != nil {
 		return nil, err
 	}
-	if unmet != nil {
-		return nil, fault.Forbidden(RequirementUnmet, unmet.Text)
+	if !decision.Met {
+		return nil, fault.Forbidden(RequirementUnmet, decision.Failure.Text)
 	}
 	if err := checkLimits(tx, userID, &it, req.Quantity, now); err != nil {
 		return nil, err
 	}
 
 	*order = Order{
+		AgentTokenID:   req.AgentTokenID,
 		UserID:         userID,
 		IdempotencyKey: req.IdempotencyKey,
 		ShopItemID:     it.ID,
@@ -163,6 +191,11 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 		Price:          scale(it.Price, req.Quantity),
 		Goods:          scale(it.Goods, req.Quantity),
 		Status:         StatusPaid,
+	}
+	if req.Guard != nil {
+		if err := req.Guard(tx, order, false); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Create(order).Error; err != nil {
 		// 咨询锁之外的兜底, 正常不会走到

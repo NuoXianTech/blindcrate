@@ -31,7 +31,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -41,23 +40,7 @@ import (
 )
 
 func init() {
-	condition.Register(TypeNoActiveMatch, "不在对局中", "现在没有进行中的对局, 已经可以离开的对局不算; 用于不想让玩家在对局中途做的事, 如购买某些商品、领取活动奖励", checkNoActiveMatch)
 	mailbox.RegisterSource(SourceMatchCancel, "对局取消")
-}
-
-type activeMatchMemoKey struct{}
-
-// noActiveMatchParams 不在对局中没有参数
-type noActiveMatchParams struct{}
-
-func checkNoActiveMatch(tx *gorm.DB, userID uint64, _ *noActiveMatchParams) (*condition.Progress, error) {
-	matchID, err := condition.Memo(tx, userID, activeMatchMemoKey{}, func() (uint64, error) {
-		return activeMatchID(tx, userID)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &condition.Progress{Met: matchID == 0, Text: "不在对局中"}, nil
 }
 
 // AdvanceFunc 在锁定对局的事务内执行, 返回非 nil 的阶段时切换到该阶段
@@ -247,10 +230,11 @@ func enterPhase(tx *gorm.DB, m *Match, phase *Phase) error {
 	updates := map[string]interface{}{"version": m.Version}
 	if phase.Finish {
 		m.Status = StatusFinished
+		m.Phase = ""
+		m.Round = phase.Round
 		m.PhaseEndsAt = nil
 		m.FinishedAt = &now
 		updates["status"] = m.Status
-		updates["phase_ends_at"] = nil
 		updates["finished_at"] = now
 	} else {
 		if phase.Name == "" || len(phase.Name) > 32 || phase.Duration < 0 || (phase.Duration > 0 && !phase.EndsAt.IsZero()) {
@@ -268,14 +252,10 @@ func enterPhase(tx *gorm.DB, m *Match, phase *Phase) error {
 			endsAt := now.Add(phase.Duration)
 			m.PhaseEndsAt = &endsAt
 		}
-		updates["phase"] = m.Phase
-		updates["round"] = m.Round
-		updates["phase_ends_at"] = m.PhaseEndsAt
-		if phase.Release && m.ReleasedAt == nil {
-			m.ReleasedAt = &now
-			updates["released_at"] = now
-		}
 	}
+	updates["phase"] = m.Phase
+	updates["round"] = m.Round
+	updates["phase_ends_at"] = m.PhaseEndsAt
 	return tx.Model(m).Updates(updates).Error
 }
 
@@ -288,6 +268,11 @@ func afterChange(ctx context.Context, previous, m *Match, players []Player) {
 	if m.Status == StatusPlaying && m.PhaseEndsAt != nil {
 		if err := enqueuePhaseTimeout(ctx, m); err != nil {
 			logger.ErrorF(ctx, "[Match] enqueue phase timeout of match %d failed: %v", m.ID, err)
+		}
+	}
+	for _, p := range players {
+		if p.AgentTokenID != 0 {
+			db.Redis.Publish(ctx, AgentEvents(p.AgentTokenID), "changed")
 		}
 	}
 	pushUpdate(ctx, m, players)

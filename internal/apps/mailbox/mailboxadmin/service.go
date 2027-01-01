@@ -36,6 +36,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auth"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -149,43 +150,116 @@ func doSendMails(ctx context.Context, req *SendMailsRequest) (int64, *mailbox.Le
 	return sent.Count, &letter, nil
 }
 
-// MailItem 后台展示的邮件, 带上收件人的用户名和删除时间
+// MailItem 全服邮件在总列表只展示一次，按用户查询时展示实际投递记录。
 type MailItem struct {
 	mailbox.Mail
-	Username  string     `json:"username"`   // 用户已不存在时为空
-	RemovedAt *time.Time `json:"removed_at"` // 玩家删除或超出保留封数被移出信箱的时间, 在信箱中时为空
+	Username  string            `json:"username"`                     // 用户已不存在时为空
+	RemovedAt *time.Time        `json:"removed_at"`                   // 玩家删除或超出保留封数被移出信箱的时间, 在信箱中时为空
+	Broadcast *BroadcastSummary `gorm:"-" json:"broadcast,omitempty"` // 只在全服发送记录中返回
 }
 
-// QueryMails 获取邮件列表, 从新到旧, 包括已删除的
-func QueryMails(ctx context.Context, req *ListMailsRequest) (int64, []MailItem, error) {
-	offset := (req.Current - 1) * req.Size
+type BroadcastSummary struct {
+	RegisteredBefore *time.Time     `json:"registered_before"`
+	Requirements     condition.Rule `json:"requirements" swaggertype:"object"`
+	CreatedBy        uint64         `json:"created_by"`
+	CreatedUsername  string         `json:"created_username"`
+	RevokedAt        *time.Time     `json:"revoked_at"`
+	RevokedBy        uint64         `json:"revoked_by"`
+	RevokedUsername  string         `json:"revoked_username"`
+	Expanded         int64          `json:"expanded"`
+	Claimed          int64          `json:"claimed"`
+}
 
-	query := db.DB(ctx).Unscoped().Model(&mailbox.Mail{})
-	if req.UserID != nil {
-		query = query.Where("mails.user_id = ?", *req.UserID)
-	}
+type mailKey struct {
+	ID          uint64
+	IsBroadcast bool
+}
+
+// 先合并两类邮件的索引再分页，正文、附件和投递统计只读取当前页。
+func mailIndex(tx *gorm.DB, req *ListMailsRequest) *gorm.DB {
+	tx = tx.Session(&gorm.Session{})
+	personal := db.WhereKeyword(tx.Unscoped().Model(&mailbox.Mail{}), req.Keyword, "title").Select("id, created_at, FALSE AS is_broadcast")
 	if req.Source != "" {
-		query = query.Where("mails.source = ?", req.Source)
+		personal = personal.Where("source = ?", req.Source)
 	}
-	query = db.WhereKeyword(query, req.Keyword, "mails.title")
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
+	if req.UserID != nil {
+		return personal.Where("user_id = ?", *req.UserID)
 	}
-	mails := []MailItem{}
-	if err := query.
-		Select("mails.*, mails.deleted_at AS removed_at, COALESCE(users.username, '') AS username").
-		Joins("LEFT JOIN users ON users.id = mails.user_id").
-		Order("mails.id DESC").Offset(offset).Limit(req.Size).
-		Find(&mails).Error; err != nil {
-		return 0, nil, err
+	if req.Source != "" && req.Source != mailbox.SourceBroadcast {
+		return personal
 	}
-	return total, mails, nil
+	broadcasts := db.WhereKeyword(tx.Model(&mailbox.Broadcast{}), req.Keyword, "title").Select("id, created_at, TRUE AS is_broadcast")
+	if req.Source == mailbox.SourceBroadcast {
+		return broadcasts
+	}
+	return tx.Raw("? UNION ALL ?", personal.Where("source <> ?", mailbox.SourceBroadcast), broadcasts)
 }
 
-// BroadcastItem 后台展示的全服邮件, 带上发送人的用户名、已放进信箱和已领取附件的人数
-type BroadcastItem struct {
+func QueryMails(ctx context.Context, req *ListMailsRequest) (int64, []MailItem, error) {
+	tx := db.DB(ctx)
+	// 排序字段在子查询中统一命名，两张表的 ID 可以相同。
+	index := tx.Table("(?) AS entries", mailIndex(tx, req))
+	total, keys, err := db.Paginate[mailKey](index, req.Current, req.Size, "created_at DESC, id DESC, is_broadcast DESC")
+	if err != nil {
+		return 0, nil, err
+	}
+	var ids, broadcastIDs []uint64
+	for _, key := range keys {
+		if key.IsBroadcast {
+			broadcastIDs = append(broadcastIDs, key.ID)
+		} else {
+			ids = append(ids, key.ID)
+		}
+	}
+	rows := make(map[mailKey]MailItem, len(keys))
+	if len(ids) > 0 {
+		var mails []MailItem
+		err = tx.Unscoped().Model(&mailbox.Mail{}).
+			Select("mails.*, mails.deleted_at AS removed_at, COALESCE(users.username, '') AS username").
+			Joins("LEFT JOIN users ON users.id = mails.user_id").Where("mails.id IN ?", ids).Find(&mails).Error
+		if err != nil {
+			return 0, nil, err
+		}
+		for _, mail := range mails {
+			rows[mailKey{ID: mail.ID}] = mail
+		}
+	}
+	if len(broadcastIDs) > 0 {
+		broadcasts, err := loadBroadcasts(tx.Model(&mailbox.Broadcast{}).Where("mail_broadcasts.id IN ?", broadcastIDs))
+		if err != nil {
+			return 0, nil, err
+		}
+		for _, b := range broadcasts {
+			rows[mailKey{ID: b.ID, IsBroadcast: true}] = b.mailItem()
+		}
+	}
+	items := make([]MailItem, 0, len(keys))
+	for _, key := range keys {
+		if item, ok := rows[key]; ok {
+			items = append(items, item)
+		}
+	}
+	return total, items, nil
+}
+
+func (b broadcastItem) mailItem() MailItem {
+	return MailItem{
+		Mail: mailbox.Mail{
+			ID: b.ID, Source: mailbox.SourceBroadcast, SourceID: strconv.FormatUint(b.ID, 10),
+			Sender: b.Sender, Title: b.Title, Content: b.Content, Attachments: b.Attachments,
+			ExpiresAt: b.ExpiresAt, CreatedAt: b.CreatedAt,
+		},
+		Broadcast: &BroadcastSummary{
+			RegisteredBefore: b.RegisteredBefore, Requirements: b.Requirements,
+			CreatedBy: b.CreatedBy, CreatedUsername: b.CreatedUsername,
+			RevokedAt: b.RevokedAt, RevokedBy: b.RevokedBy, RevokedUsername: b.RevokedUsername,
+			Expanded: b.Expanded, Claimed: b.Claimed,
+		},
+	}
+}
+
+// broadcastItem 后台展示的全服邮件, 带上发送人的用户名、已放进信箱和已领取附件的人数
+type broadcastItem struct {
 	mailbox.Broadcast
 	CreatedUsername string `json:"created_username"`
 	RevokedUsername string `json:"revoked_username"`
@@ -193,30 +267,21 @@ type BroadcastItem struct {
 	Claimed         int64  `json:"claimed"`  // 已领取附件的人数
 }
 
-// QueryBroadcasts 获取全服邮件列表, 从新到旧
-func QueryBroadcasts(ctx context.Context, req *ListBroadcastsRequest) (int64, []BroadcastItem, error) {
-	offset := (req.Current - 1) * req.Size
-
-	query := db.WhereKeyword(db.DB(ctx).Model(&mailbox.Broadcast{}), req.Keyword, "mail_broadcasts.title")
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return 0, nil, err
-	}
+func loadBroadcasts(query *gorm.DB) ([]broadcastItem, error) {
 	// 统计走 mails 的来源唯一索引
 	const mailsOf = "FROM mails WHERE mails.source = @source AND mails.source_id = CAST(mail_broadcasts.id AS VARCHAR)"
-	items := []BroadcastItem{}
+	items := []broadcastItem{}
 	if err := query.
 		Select("mail_broadcasts.*, COALESCE(creators.username, '') AS created_username, COALESCE(revokers.username, '') AS revoked_username, "+
-			"(SELECT COUNT(*) "+mailsOf+") AS expanded, (SELECT COUNT(*) "+mailsOf+" AND mails.claimed_at IS NOT NULL) AS claimed",
+			"mail_broadcasts.archived_expanded + (SELECT COUNT(*) "+mailsOf+") AS expanded, "+
+			"mail_broadcasts.archived_claimed + (SELECT COUNT(*) "+mailsOf+" AND mails.claimed_at IS NOT NULL) AS claimed",
 			map[string]any{"source": mailbox.SourceBroadcast}).
 		Joins("LEFT JOIN users AS creators ON creators.id = mail_broadcasts.created_by").
 		Joins("LEFT JOIN users AS revokers ON revokers.id = mail_broadcasts.revoked_by").
-		Order("mail_broadcasts.id DESC").Offset(offset).Limit(req.Size).
 		Find(&items).Error; err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	return total, items, nil
+	return items, nil
 }
 
 // broadcastFields 全服邮件发送时确定的内容, 用于判断重复提交的是不是同一封; 过期时间按提交的时刻计算, 不比较
@@ -241,9 +306,6 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 	}
 	letter := mailbox.Letter{Sender: req.Sender, Title: req.Title, Content: req.Content, Attachments: req.Attachments}
 	target := &mailbox.Broadcast{Requirements: req.Requirements, ExpiresAt: expiresAt, IdempotencyKey: req.IdempotencyKey, CreatedBy: operatorID}
-	if target.Requirements == nil {
-		target.Requirements = []condition.Condition{}
-	}
 	if !req.IncludeNewUsers {
 		now := time.Now()
 		target.RegisteredBefore = &now
@@ -252,8 +314,8 @@ func doCreateBroadcast(ctx context.Context, operatorID uint64, req *BroadcastReq
 		if err := mailbox.ValidateLetter(tx, &letter); err != nil {
 			return err
 		}
-		if err := condition.Validate(tx, target.Requirements); err != nil {
-			var invalid *condition.InvalidError
+		if err := target.Requirements.Validate(tx, condition.Receive); err != nil {
+			var invalid *engine.Problem
 			if errors.As(err, &invalid) {
 				return fault.Invalid(mailbox.RequirementInvalid, invalid.Error())
 			}
@@ -293,7 +355,7 @@ func doRevokeBroadcast(ctx context.Context, operatorID, broadcastID uint64) (*ma
 		now := time.Now()
 		target.RevokedAt = &now
 		target.RevokedBy = operatorID
-		if err := tx.Save(&target).Error; err != nil {
+		if err := tx.Select("revoked_at", "revoked_by").Updates(&target).Error; err != nil {
 			return err
 		}
 		result := tx.Where("source = ? AND source_id = ? AND claimed_at IS NULL", mailbox.SourceBroadcast, strconv.FormatUint(target.ID, 10)).

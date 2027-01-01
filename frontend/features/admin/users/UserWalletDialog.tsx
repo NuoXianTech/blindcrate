@@ -11,7 +11,7 @@ import {Button} from '@/components/ui/button';
 import {DialogFooter} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
+import {CurrencySelect} from '@/features/admin/editors/CurrencySelect';
 import {Skeleton} from '@/components/ui/skeleton';
 import {SubmitButton} from '@/components/form';
 import {CurrencyIcon} from '@/features/wallet';
@@ -128,22 +128,8 @@ function WalletPanel({user}: { user: AdminUser }) {
         <div className="grid grid-cols-[8rem_1fr] gap-3">
           <div className="flex flex-col gap-2">
             <Label>货币</Label>
-            <Select value={currency} onValueChange={setCurrency} disabled={pending}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="选择货币" />
-              </SelectTrigger>
-              <SelectContent>
-                {/* 已停用的货币不能调账 */}
-                {balances
-                    ?.filter((b) => b.is_enabled)
-                    .map((b) => (
-                      <SelectItem key={b.currency} value={b.currency}>
-                        <CurrencyIcon currency={b.currency} />
-                        {b.name}
-                      </SelectItem>
-                    ))}
-              </SelectContent>
-            </Select>
+            <CurrencySelect value={currency} onChange={setCurrency} disabled={pending}
+              currencies={balances?.filter((b) => b.is_enabled).map((b) => ({code: b.currency, name: b.name, is_enabled: b.is_enabled})) ?? []} />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="adjust-amount">金额</Label>

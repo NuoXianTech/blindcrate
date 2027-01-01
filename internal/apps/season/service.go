@@ -33,10 +33,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
@@ -60,8 +60,7 @@ func init() {
 		}
 		return Period(current.Code), nil
 	})
-	params.RegisterSource(SourceSeason, params.Source{Options: seasonOptions, Default: AnySeason})
-	condition.Register(TypeSeasonActive, "赛季进行中", "现在有进行中的赛季, 或者进行中的是指定的赛季; 用于赛季限定的地图、商品和活动", checkSeasonActive)
+	resource.Register(&resource.Default, SourceSeason, resource.Source[resource.Code]{Namespace: cache.NamespaceSeasons, List: seasonOptions, Default: AnySeason})
 }
 
 // checkSeasonRewardCurrency 检查任意赛季奖励档位中是否引用了指定货币
@@ -75,14 +74,14 @@ func checkSeasonRewardCurrency(tx *gorm.DB, code string) (bool, error) {
 }
 
 // seasonOptions 可以选的赛季: 任意赛季, 以及还没结束的赛季, 按开始时间
-func seasonOptions(tx *gorm.DB) ([]params.Option, error) {
+func seasonOptions(tx *gorm.DB) ([]resource.Choice, error) {
 	var seasons []Season
 	if err := tx.Where("ends_at > ?", time.Now()).Order("starts_at").Find(&seasons).Error; err != nil {
 		return nil, err
 	}
-	options := []params.Option{{Value: AnySeason, Label: "任意赛季"}}
+	options := []resource.Choice{{Value: AnySeason, Label: "任意赛季"}}
 	for _, s := range seasons {
-		options = append(options, params.Option{Value: s.Code, Label: s.Name, Hint: s.Code})
+		options = append(options, resource.Choice{Value: resource.Code(s.Code), Label: s.Name, Hint: s.Code})
 	}
 	return options, nil
 }
@@ -105,29 +104,6 @@ func (p *seasonActiveParams) Validate(tx *gorm.DB) (string, error) {
 		return SeasonNotFound, nil
 	}
 	return "", nil
-}
-
-func checkSeasonActive(tx *gorm.DB, _ uint64, p *seasonActiveParams) (*condition.Progress, error) {
-	current, err := Current(tx, time.Now())
-	if err != nil {
-		return nil, err
-	}
-	if p.Season == AnySeason {
-		return &condition.Progress{Met: current != nil, Text: "赛季进行中"}, nil
-	}
-	if current != nil && current.Code == p.Season {
-		return &condition.Progress{Met: true, Text: current.Name + "进行中"}, nil
-	}
-	// 赛季被删除时按代码展示
-	name := p.Season
-	target, err := findByCode(tx, p.Season)
-	if err != nil {
-		return nil, err
-	}
-	if target != nil {
-		name = target.Name
-	}
-	return &condition.Progress{Text: name + "进行中"}, nil
 }
 
 // codePattern 赛季代码, 小写字母、数字和下划线; 拼上前缀后不能超过 stats.period 的长度
@@ -269,19 +245,6 @@ func loadSeasons(tx *gorm.DB) ([]Season, error) {
 		}
 		return rows, nil
 	})
-}
-
-func findByCode(tx *gorm.DB, code string) (*Season, error) {
-	rows, err := loadSeasons(tx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range rows {
-		if rows[i].Code == code {
-			return cloneSeason(rows[i]), nil
-		}
-	}
-	return nil, nil
 }
 
 // Current 获取 at 时进行中的赛季, 没有时返回 nil

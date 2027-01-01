@@ -27,14 +27,12 @@ package ranked
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"time"
 	"unicode/utf8"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
-	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/season"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
@@ -50,9 +48,6 @@ func init() {
 	audit.RegisterAction(ActionRankedTierUpdate, "修改段位")
 	audit.RegisterAction(ActionRankedTierDelete, "删除段位")
 	audit.RegisterAction(ActionSuspectReview, "处理可疑账号")
-	condition.Register(TypeMinRating, "段位分", "当前赛季的段位分不少于指定值, 本赛季还没打过排位时按初始分计算", checkMinRating)
-	condition.Register(TypeMaxRating, "段位分上限", "当前赛季的段位分不高于指定值, 本赛季还没打过排位时按初始分计算; 用于新手保护的地图, 不让高分玩家进场", checkMaxRating)
-	condition.Register(TypeNoAfkBan, "没有挂机禁赛", "现在没有因为排位挂机被禁赛; 排位本身总会检查, 用于其他想一并限制的地图、商品和活动", checkNoAfkBan)
 	stats.RegisterMetric(MetricAfk, "排位挂机次数")
 }
 
@@ -296,72 +291,4 @@ func deltaOf(deltas []int, rank int16) int32 {
 // apply 加减后的段位分, 扣到 0 为止
 func apply(rating, delta int32) int32 {
 	return max(0, rating+delta)
-}
-
-type (
-	ratingMemoKey struct{}
-	afkBanMemoKey struct{}
-)
-
-// currentRating 读取用户在当前条件求值上下文中的段位分, 同请求同用户只查询一次
-func currentRating(tx *gorm.DB, userID uint64) (int64, error) {
-	return condition.Memo(tx, userID, ratingMemoKey{}, func() (int64, error) {
-		snap, err := loadRating(tx, userID, condition.Now(tx))
-		if err != nil {
-			return 0, err
-		}
-		return int64(snap.rating), nil
-	})
-}
-
-// minRatingParams 段位分的参数
-type minRatingParams struct {
-	Rating int64 `json:"rating" label:"段位分" binding:"min=1,max=1000000"`
-}
-
-func checkMinRating(tx *gorm.DB, userID uint64, p *minRatingParams) (*condition.Progress, error) {
-	current, err := currentRating(tx, userID)
-	if err != nil {
-		return nil, err
-	}
-	return &condition.Progress{
-		Met:     current >= p.Rating,
-		Current: current,
-		Target:  p.Rating,
-		Text:    fmt.Sprintf("段位分达到 %d(当前 %d)", p.Rating, current),
-	}, nil
-}
-
-// maxRatingParams 段位分上限的参数
-type maxRatingParams struct {
-	Rating int64 `json:"rating" label:"段位分" help:"高于这个分数后不再满足" binding:"min=0,max=1000000"`
-}
-
-func checkMaxRating(tx *gorm.DB, userID uint64, p *maxRatingParams) (*condition.Progress, error) {
-	current, err := currentRating(tx, userID)
-	if err != nil {
-		return nil, err
-	}
-	return &condition.Progress{
-		Met:     current <= p.Rating,
-		Current: current,
-		Target:  p.Rating,
-		Text:    fmt.Sprintf("段位分不高于 %d(当前 %d)", p.Rating, current),
-	}, nil
-}
-
-// noAfkBanParams 没有挂机禁赛没有参数
-type noAfkBanParams struct{}
-
-func checkNoAfkBan(tx *gorm.DB, userID uint64, _ *noAfkBanParams) (*condition.Progress, error) {
-	remaining, err := condition.Memo(tx, userID, afkBanMemoKey{}, func() (time.Duration, error) {
-		return afkBanRemaining(db.TxContext(tx), userID)
-	})
-	if err != nil {
-		return nil, err
-	}
-	if remaining > 0 {
-		return &condition.Progress{Text: fmt.Sprintf("没有因挂机被禁赛(%s后解除)", formatRemaining(remaining))}, nil
-	}
-	return &condition.Progress{Met: true, Text: "没有因挂机被禁赛"}, nil
 }

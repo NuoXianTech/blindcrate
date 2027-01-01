@@ -36,21 +36,21 @@ import (
 //
 // 删除为软删除, 领取记录仍然对应得上; 代码在已删除的任务中也唯一。
 type Mission struct {
-	ID           uint64                `gorm:"primaryKey" json:"id"`
-	Code         string                `gorm:"size:32;not null;uniqueIndex:uniq_missions_code" json:"code"` // 自然键, 创建后不能修改
-	Name         string                `gorm:"size:64;not null" json:"name"`
-	Description  string                `gorm:"size:255;not null;default:''" json:"description"`
-	Cycle        string                `gorm:"size:16;not null" json:"cycle"`                                        // daily、weekly 或 once
-	Scope        string                `gorm:"size:64;not null" json:"scope"`                                        // 统计范围, 如 all、mode:ranked、venue:dock
-	Metric       string                `gorm:"size:64;not null" json:"metric"`                                       // 统计指标, 如 matches、profit:chip
-	Target       int64                 `gorm:"not null;check:chk_missions_target,target > 0" json:"target"`          // 指标达到这个值时完成
-	Reward       reward.Bundle         `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"reward"`       // 数量为正数, 不能为空
-	Requirements []condition.Condition `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"requirements"` // 领取条件, 需要全部满足
-	SortOrder    int32                 `gorm:"not null;default:0" json:"sort_order"`                                 // 同一周期内从小到大排列
-	IsEnabled    bool                  `gorm:"not null;default:false" json:"is_enabled"`                             // 停用后玩家看不到, 也不能领取
-	CreatedAt    time.Time             `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
-	UpdatedAt    time.Time             `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
-	DeletedAt    gorm.DeletedAt        `gorm:"index" json:"-"`
+	ID           uint64         `gorm:"primaryKey" json:"id"`
+	Code         string         `gorm:"size:32;not null;uniqueIndex:uniq_missions_code" json:"code"` // 自然键, 创建后不能修改
+	Name         string         `gorm:"size:64;not null" json:"name"`
+	Description  string         `gorm:"size:255;not null;default:''" json:"description"`
+	Cycle        string         `gorm:"size:16;not null" json:"cycle"`                                                                                                    // daily、weekly 或 once
+	Scope        string         `gorm:"size:64;not null" json:"scope"`                                                                                                    // 统计范围, 如 all、mode:ranked、venue:dock
+	Metric       string         `gorm:"size:64;not null" json:"metric"`                                                                                                   // 统计指标, 如 matches、profit:chip
+	Target       int64          `gorm:"not null;check:chk_missions_target,target > 0" json:"target"`                                                                      // 指标达到这个值时完成
+	Reward       reward.Bundle  `gorm:"type:jsonb;serializer:json;not null;default:'{}'" json:"reward"`                                                                   // 数量为正数, 不能为空
+	Requirements condition.Rule `gorm:"type:jsonb;serializer:json;not null;default:('{\"op\":\"and\",\"children\":[]}'::jsonb)" json:"requirements" swaggertype:"object"` // 领取条件表达式
+	SortOrder    int32          `gorm:"not null;default:0" json:"sort_order"`                                                                                             // 同一周期内从小到大排列
+	IsEnabled    bool           `gorm:"not null;default:false" json:"is_enabled"`                                                                                         // 停用后玩家看不到, 也不能领取
+	CreatedAt    time.Time      `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
+	UpdatedAt    time.Time      `gorm:"not null;default:now();autoUpdateTime" json:"updated_at"`
+	DeletedAt    gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 // TableName 自定义表名

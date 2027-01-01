@@ -1,5 +1,6 @@
 'use client';
 
+import {useAdminLabels} from '@/components/form/use-resource-options';
 import {useEffect, useMemo, useState} from 'react';
 import {Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
@@ -13,20 +14,18 @@ import {
   statusToEnabled,
   type StatusFilter,
 } from '@/features/admin/constants';
-import {scopeOptions} from '@/features/admin/editors';
 import {ConfirmDialog, Pagination, TableEmpty, TableSkeleton} from '@/components/common';
 import {useAdminCatalog} from '@/features/admin/hooks/use-admin-catalog';
 import {useAdminList} from '@/features/admin/hooks/use-admin-list';
 import {ConditionAdminService} from '@/lib/services/condition/admin';
 import {MissionAdminService} from '@/lib/services/mission/admin';
-import {VenueAdminService} from '@/lib/services/venue/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import {emptyCatalog} from '@/features/admin/editors';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import {toErrorMessage} from '@/lib/services/core';
 import type {AdminMission, MissionCycle, MissionOptions} from '@/lib/services/mission';
-import type {AdminVenue} from '@/lib/services/venue';
 import {MissionDialog, type MissionFormOptions, type MissionTarget} from './MissionDialog';
 import {MissionRow} from './MissionRow';
-import {ALL, VENUE_LIMIT, toRequest} from './constants';
+import {ALL, toRequest} from './constants';
 
 /**
  * 任务管理: 搜索、按周期和启用状态筛选, 新建、编辑、复制、启停、删除
@@ -58,24 +57,22 @@ export function MissionsMain() {
 
   const catalog = useAdminCatalog();
   const [choices, setChoices] = useState<MissionOptions | null>(null);
-  const [types, setTypes] = useState<ConditionType[] | null>(null);
-  const [venues, setVenues] = useState<AdminVenue[] | null>(null);
+  const [types, setTypes] = useState<ConditionCatalog | null>(null);
 
+  const scopeLabel = useAdminLabels('scope', data?.missions.map((row) => row.scope) ?? []);
   const [editing, setEditing] = useState<MissionTarget | null>(null);
   const [deleting, setDeleting] = useState<AdminMission | null>(null);
 
-  // 周期、指标、条件类型和地图在列表和编辑时都要用到, 挂载时拉取一次
+  // 周期、指标、条件类型在列表和编辑时都要用到, 挂载时拉取一次
   useEffect(() => {
     if (!isAdmin) return;
     Promise.all([
       MissionAdminService.listOptions(),
-      ConditionAdminService.listConditionTypes(),
-      VenueAdminService.listVenues({current: 1, size: VENUE_LIMIT}),
+      ConditionAdminService.catalog('mission.claim'),
     ])
-        .then(([optionData, typeData, venueData]) => {
+        .then(([optionData, typeData]) => {
           setChoices(optionData);
-          setTypes(typeData.types);
-          setVenues(venueData.venues);
+          setTypes(typeData);
         })
         .catch((err) => toast.error(toErrorMessage(err)));
   }, [isAdmin]);
@@ -85,10 +82,9 @@ export function MissionsMain() {
     currencies: catalog.currencies,
     cycles: choices?.cycles ?? [],
     metrics: choices?.metrics ?? [],
-    types: types ?? [],
-    scopes: scopeOptions(venues ?? []),
-    loaded: catalog.loaded && choices !== null && types !== null && venues !== null,
-  }), [catalog.items, catalog.currencies, catalog.loaded, choices, types, venues]);
+    types: types ?? emptyCatalog,
+    loaded: catalog.loaded && choices !== null && types !== null,
+  }), [catalog.items, catalog.currencies, catalog.loaded, choices, types]);
 
   // 启停也走修改接口, 需提交全部字段
   const toggleEnabled = async (mission: AdminMission) => {
@@ -187,7 +183,7 @@ export function MissionsMain() {
                   mission={m}
                   cycleLabel={options.cycles.find((c) => c.code === m.cycle)?.label ?? m.cycle}
                   metricLabel={options.metrics.find((x) => x.key === m.metric)?.label ?? m.metric}
-                  scopeLabel={options.scopes.find((s) => s.value === m.scope)?.label ?? m.scope}
+                  scopeLabel={scopeLabel(m.scope)}
                   items={catalog.items}
                   currencies={catalog.currencies}
                   onEdit={() => setEditing({mode: 'edit', mission: m})}

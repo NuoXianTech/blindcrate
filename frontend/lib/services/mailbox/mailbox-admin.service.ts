@@ -2,8 +2,6 @@ import {BaseService} from '../core';
 import type {
   ListAdminMailsData,
   ListAdminMailsParams,
-  ListMailBroadcastsData,
-  ListMailBroadcastsParams,
   ListMailSourcesData,
   MailBroadcast,
   MailBroadcastRequest,
@@ -29,11 +27,6 @@ export class MailboxAdminService extends BaseService {
   /** 发给指定用户, 幂等键相同的重复提交只发送一次 */
   static sendMails(body: SendMailsRequest) {
     return this.post<SendMailsData>('/mails', body);
-  }
-
-  /** 全服邮件, 从新到旧 */
-  static listBroadcasts(params: ListMailBroadcastsParams) {
-    return this.get<ListMailBroadcastsData>('/mail-broadcasts', {params});
   }
 
   /** 发送全服邮件, 发送后不能修改 */

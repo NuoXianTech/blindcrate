@@ -28,6 +28,8 @@ import (
 	"context"
 	"log"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/options/optionsapi"
+
 	"github.com/NuoXianTech/blindcrate/docs"
 	"github.com/NuoXianTech/blindcrate/internal/agentmcp"
 	"github.com/NuoXianTech/blindcrate/internal/apps/admin"
@@ -198,10 +200,13 @@ func publicRoutes(r *gin.RouterGroup) {
 
 // userRoutes 需要登录的接口, 登录校验已在外层加上
 func userRoutes(r *gin.RouterGroup) {
+	r.POST("/options/:source/query", optionsapi.Player)
 	r.GET("/settings/captcha/:scene", captcha.GetStatus)
 	r.GET("/player-settings", playersettings.GetSettings)
 	r.GET("/agent-tokens", agentapi.List)
+	r.GET("/agent-tokens/skill", agentapi.DownloadSkill)
 	r.POST("/agent-tokens", ratelimit.ByUser("agent:create", ratelimit.PerHour(20)), agentapi.Create)
+	r.PATCH("/agent-tokens/:id", ratelimit.ByUser("agent:update", ratelimit.PerMinute(30)), agentapi.Update)
 	r.DELETE("/agent-tokens/:id", agentapi.Revoke)
 	r.PATCH("/player-settings", ratelimit.ByUser("player_settings:update", ratelimit.PerMinute(60)), playersettings.UpdateSettings)
 	// Auth
@@ -339,6 +344,7 @@ func userRoutes(r *gin.RouterGroup) {
 
 // adminRoutes 管理后台的接口, 登录和管理员校验已在外层加上
 func adminRoutes(r *gin.RouterGroup) {
+	r.POST("/options/:source/query", optionsapi.Admin)
 	// User
 	userAdminRouter := r.Group("/users")
 	{
@@ -428,6 +434,7 @@ func adminRoutes(r *gin.RouterGroup) {
 	conditionAdminRouter := r.Group("/conditions")
 	{
 		conditionAdminRouter.GET("/types", conditionadmin.ListConditionTypes)
+		conditionAdminRouter.POST("/simulate", conditionadmin.Simulate)
 	}
 
 	// Match
@@ -497,7 +504,6 @@ func adminRoutes(r *gin.RouterGroup) {
 	}
 	mailBroadcastAdminRouter := r.Group("/mail-broadcasts")
 	{
-		mailBroadcastAdminRouter.GET("", mailboxadmin.ListMailBroadcasts)
 		mailBroadcastAdminRouter.POST("", mailboxadmin.CreateMailBroadcast)
 		mailBroadcastAdminRouter.POST("/:id/revoke", mailboxadmin.RevokeMailBroadcast)
 	}

@@ -43,8 +43,9 @@ type VenueInfo struct {
 	Code           string   `json:"code"`
 	Name           string   `json:"name"`
 	BidCurrency    string   `json:"bid_currency"`
-	Rounds         int32    `json:"rounds"`    // 每个拍品的轮数
-	QuickWin       []int32  `json:"quick_win"` // 前 Rounds-1 轮的速胜倍率, 基点
+	RoundSeconds   int32    `json:"round_seconds"` // 每轮出价时长，秒
+	Rounds         int32    `json:"rounds"`        // 每个拍品的轮数
+	QuickWin       []int32  `json:"quick_win"`     // 前 Rounds-1 轮的速胜倍率, 基点
 	MaxExtraRounds int32    `json:"max_extra_rounds"`
 	EntryFee       int64    `json:"entry_fee"`     // 入场费等以下字段见 venue.AuctionRule
 	MaxCarry       int64    `json:"max_carry"`     // 带入资金上限
@@ -274,6 +275,7 @@ func (st *state) publicView(items []DepotItem, uses []Use) PublicView {
 			Name:           a.Venue.Name,
 			BidCurrency:    a.Venue.BidCurrency,
 			Rounds:         rule.Rounds,
+			RoundSeconds:   rule.RoundSeconds,
 			QuickWin:       rule.QuickWin,
 			MaxExtraRounds: rule.MaxExtraRounds,
 			EntryFee:       rule.EntryFee,

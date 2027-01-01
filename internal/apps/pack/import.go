@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"gorm.io/gorm"
@@ -122,7 +123,8 @@ func (r *Run) run(tx *gorm.DB, actions []PackAction) ([]PackEntryResult, error) 
 	}
 
 	results := make([]PackEntryResult, 0, len(entries))
-	for _, e := range entries {
+	pending := make([]condition.PendingReferences, len(entries))
+	for i, e := range entries {
 		action := chosen[e]
 		if action.Action == "" {
 			action.Action = PackActionOverwrite
@@ -140,7 +142,7 @@ func (r *Run) run(tx *gorm.DB, actions []PackAction) ([]PackEntryResult, error) 
 		}
 		if action.Action != PackActionSkip && (result.Status == PackStatusNew || result.Status == PackStatusChanged) {
 			if err := db.WithSavePoint(tx, packSavePoint, func() error {
-				return e.Apply(tx, result.Status == PackStatusChanged)
+				return e.Apply(pending[i].Collect(tx), result.Status == PackStatusChanged)
 			}); err != nil {
 				if !packFailure(err) {
 					return nil, err
@@ -153,17 +155,28 @@ func (r *Run) run(tx *gorm.DB, actions []PackAction) ([]PackEntryResult, error) 
 		}
 		results = append(results, result)
 	}
+	for i, refs := range pending {
+		if results[i].Status == PackStatusConflict {
+			continue
+		}
+		if err := refs.Validate(tx); err != nil {
+			if !packFailure(err) {
+				return nil, err
+			}
+			results[i].Status, results[i].Reason = PackStatusConflict, err.Error()
+		}
+	}
 	return results, nil
 }
 
-// doPreviewPack 解析配置包并在回滚的事务中按处理方式试着导入, 返回每一项的结果; 图片只检查不保存
+// doPreviewPack 解析配置包并在回滚的事务中按处理方式试着导入, 返回每一项的结果; 资源只检查不保存
 func doPreviewPack(ctx context.Context, operatorID uint64, data []byte, actions []PackAction) (*PackPreview, error) {
 	p, err := readPack(data)
 	if err != nil {
 		return nil, err
 	}
 	bypassCtx := cache.Bypass(ctx)
-	r := &Run{ctx: bypassCtx, pack: p, operatorID: operatorID, dryRun: true, images: map[string]*packImageRef{}}
+	r := &Run{ctx: bypassCtx, pack: p, operatorID: operatorID, dryRun: true, assets: map[string]*packAssetRef{}}
 	var results []PackEntryResult
 	err = db.DB(bypassCtx).Transaction(func(tx *gorm.DB) error {
 		var err error
@@ -187,7 +200,7 @@ func doImportPack(ctx context.Context, operatorID uint64, data []byte, actions [
 		return nil, nil, err
 	}
 	bypassCtx := cache.Bypass(ctx)
-	r := &Run{ctx: bypassCtx, pack: p, operatorID: operatorID, images: map[string]*packImageRef{}}
+	r := &Run{ctx: bypassCtx, pack: p, operatorID: operatorID, assets: map[string]*packAssetRef{}}
 	var (
 		record  *Import
 		results []PackEntryResult

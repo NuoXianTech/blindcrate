@@ -28,10 +28,11 @@ import (
 	"fmt"
 	"strings"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/bot"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
@@ -62,20 +63,20 @@ func init() {
 }
 
 // scopeOptions 统计范围的候选项: 每种模式、每张地图和地图的每种模式
-func scopeOptions(tx *gorm.DB) ([]params.Option, error) {
+func scopeOptions(tx *gorm.DB) ([]resource.Choice, error) {
 	modes := []string{ModePve, ModeRanked}
-	var options []params.Option
+	var options []resource.Choice
 	for _, mode := range modes {
-		options = append(options, params.Option{Value: stats.ScopeMode(mode), Label: "全部" + modeNames[mode] + "对局"})
+		options = append(options, resource.Choice{Value: resource.Code(stats.ScopeMode(mode)), Label: "全部" + modeNames[mode] + "对局"})
 	}
 	var venues []Venue
 	if err := tx.Select("code", "name").Order("sort_order, id").Find(&venues).Error; err != nil {
 		return nil, err
 	}
 	for _, v := range venues {
-		options = append(options, params.Option{Value: stats.ScopeVenue(v.Code), Label: v.Name})
+		options = append(options, resource.Choice{Value: resource.Code(stats.ScopeVenue(v.Code)), Label: v.Name})
 		for _, mode := range modes {
-			options = append(options, params.Option{Value: stats.ScopeVenueMode(v.Code, mode), Label: v.Name + " " + modeNames[mode]})
+			options = append(options, resource.Choice{Value: resource.Code(stats.ScopeVenueMode(v.Code, mode)), Label: v.Name + " " + modeNames[mode]})
 		}
 	}
 	return options, nil

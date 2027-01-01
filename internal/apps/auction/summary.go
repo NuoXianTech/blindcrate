@@ -50,6 +50,18 @@ type Summary struct {
 
 // Summaries 实现 match.Summarizer, 为对局记录附带地图、拍品数、自己拿下的拍品数和盈亏
 func (p *provider) Summaries(ctx context.Context, viewerID uint64, matchIDs []uint64) (map[uint64]any, error) {
+	rows, err := QuerySummaries(ctx, viewerID, matchIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint64]any, len(rows))
+	for id, row := range rows {
+		out[id] = row
+	}
+	return out, nil
+}
+
+func QuerySummaries(ctx context.Context, viewerID uint64, matchIDs []uint64) (map[uint64]Summary, error) {
 	tx := db.DB(ctx)
 	var matches []Match
 	if err := tx.Select("match_id, venue, outcome, lot_count").Where("match_id IN ?", matchIDs).Find(&matches).Error; err != nil {
@@ -88,7 +100,7 @@ func (p *provider) Summaries(ctx context.Context, viewerID uint64, matchIDs []ui
 	if err != nil {
 		return nil, err
 	}
-	summaries := make(map[uint64]any, len(matches))
+	summaries := make(map[uint64]Summary, len(matches))
 	for i, m := range matches {
 		summary := Summary{
 			Venue:       m.Venue.Code,

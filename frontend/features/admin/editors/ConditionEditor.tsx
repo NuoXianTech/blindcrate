@@ -1,126 +1,229 @@
 'use client';
 
-import {Plus, Trash2} from 'lucide-react';
+import {useRef, useState} from 'react';
+import {ArrowDown, ArrowUp, ChevronDown, ChevronRight, ClipboardPaste, Copy, CopyPlus, FolderPlus, GripVertical, Plus, Trash2} from 'lucide-react';
+import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
-import type {ConditionType} from '@/lib/services/condition';
-import type {AdminItem} from '@/lib/services/item';
-import type {Currency} from '@/lib/services/wallet';
-import {MAX_PARAM_ITEMS, newConditionDraft, type ConditionDraft} from './drafts';
-import {ParamField} from './ParamField';
+import {Input} from '@/components/ui/input';
+import {Textarea} from '@/components/ui/textarea';
+import {check} from '@/hooks/use-submit';
+import type {Condition, ConditionCatalog, ConditionGroup, GroupOp} from '@/lib/services/condition';
+import {ConditionSimulation} from './ConditionSimulation';
+import {Choice, ConditionFields, type FieldOptions} from './ConditionFields';
+import {conditionCount, conditionText, counted, groups, newLeaf, validateCondition, type ConditionDraft} from './expression';
+import {depth, move, nodeCount, replace} from './condition-tree';
 
-/**
- * 条件编辑器的Props接口
- */
-interface ConditionEditorProps {
-  drafts: ConditionDraft[];
-  onChange: (drafts: ConditionDraft[]) => void;
-  /** 后端提供的条件类型, 据此生成参数表单, 下拉框的可选值已经填好 */
-  types: ConditionType[];
-  /** 物品和货币目录, 只有带奖励参数的条件用到 */
-  items: AdminItem[];
-  currencies: Currency[];
-  max: number;
-  /** 没有任何条件时的提示 */
+interface EditorProps extends FieldOptions {
+  draft: ConditionDraft;
+  onChange: (draft: ConditionDraft) => void;
   empty: string;
-  /** 嵌套在另一个条件里: 不能再选带一组条件的类型, 最多嵌套一层 */
-  nested?: boolean;
-  disabled?: boolean;
 }
 
-/**
- * 编辑一组条件, 如地图的入场条件; 参数表单由条件类型的字段描述生成
- */
-export function ConditionEditor({drafts, onChange, types: allTypes, items, currencies, max, empty, nested, disabled}: ConditionEditorProps) {
-  const types = nested ? allTypes.filter((t) => !t.fields.some((f) => f.type === 'conditions')) : allTypes;
-  const update = (key: string, patch: Partial<ConditionDraft>) =>
-    onChange(drafts.map((d) => (d.key === key ? {...d, ...patch} : d)));
-  const changeType = (draft: ConditionDraft, value: string) => {
-    const type = types.find((t) => t.type === value);
-    if (type) update(draft.key, {...newConditionDraft(type), key: draft.key});
-  };
+function inspect(draft: ConditionDraft, catalog: ConditionCatalog) {
+  try {
+    return {node: validateCondition(draft, catalog), error: null};
+  } catch (err) {
+    return {node: null, error: err instanceof Error ? err.message : '条件格式错误'};
+  }
+}
+
+export function readCondition(draft: ConditionDraft, catalog: ConditionCatalog, label: string): Condition {
+  const result = inspect(draft, catalog);
+  check(result.error && `${label} · ${result.error}`);
+  return result.node!;
+}
+
+function Action({title, click, disabled, children}: {
+  title: string; click: () => void; disabled?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <Button type="button" size="icon-xs" variant="ghost" title={title} aria-label={title} disabled={disabled} onClick={click}>
+      {children}
+    </Button>
+  );
+}
+
+const shortcuts = ['venue.matches', 'venue.wins'];
+const pretty = (node: Condition) => JSON.stringify(node, null, 2);
+
+export function ConditionEditor(props: EditorProps) {
+  const {draft, catalog, disabled, onChange, empty} = props;
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const drag = useRef<Condition | null>(null);
+  const [clip, setClip] = useState<Condition | null>(null);
+  const [backup, setBackup] = useState<Condition | null>(null);
+  const {node: valid, error} = inspect(draft, catalog);
+  const json = typeof draft === 'string';
+  const count = valid && conditionCount(valid);
+  const root = typeof draft === 'string' ? null : draft;
+
+  const remaining = catalog.max_nodes - (root ? nodeCount(root) : 0);
+
+  function edit(node: Condition, next: Condition | null, reset = false) {
+    if (!root || disabled) return;
+    if (reset) setClosed(new Set());
+    onChange(replace(root, node, next));
+  }
+
+  function render(node: Condition, path: string, level: number, parent?: ConditionGroup, index = 0): React.ReactNode {
+    const group = 'op' in node ? node : null;
+    const collapsed = closed.has(path);
+    const room = (g: ConditionGroup) => g.children.length < (g.op === 'not' ? 1 : catalog.max_children);
+    const full = remaining < 1 || !group || !room(group) || level >= catalog.max_depth;
+    const add = (child: Condition) => {
+      if (group) edit(node, {...group, children: [...group.children, child]});
+    };
+    const reorder = (offset: number) => {
+      if (!parent) return;
+      const children = [...parent.children];
+      children.splice(index, 1);
+      children.splice(index + offset, 0, node);
+      edit(parent, {...parent, children}, true);
+    };
+    const toggle = () => {
+      const next = new Set(closed);
+      if (collapsed) next.delete(path);
+      else next.add(path);
+      setClosed(next);
+    };
+    return (
+      <div key={path} className={parent ? 'min-w-0 rounded-lg border bg-background p-2' : 'min-w-0'}
+        onDragOver={(e) => {
+          if (drag.current && !disabled) {
+            e.stopPropagation(); e.preventDefault();
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const source = drag.current;
+          drag.current = null;
+          if (!root || !source || disabled || source === node) return;
+          const target = group ?? parent;
+          if (!target) return;
+          const moved = move(root, source, target, group ? group.children.length : index);
+          if (!moved || depth(moved) > catalog.max_depth || !room(target) && !target.children.includes(source)) {
+            toast.error('目标组已满、移动后超出层数或目标在原组内');
+            return;
+          }
+          onChange(moved);
+          setClosed(new Set());
+        }}>
+        <div className="flex flex-wrap items-center gap-1">
+          {parent && (
+            <span draggable={!disabled} title="拖到目标组或条件行" className="cursor-grab text-muted-foreground"
+              onDragStart={(e) => {
+                drag.current = node; e.dataTransfer.setData('text/plain', path);
+              }}
+              onDragEnd={() => {
+                drag.current = null;
+              }}>
+              <GripVertical className="size-4" />
+            </span>
+          )}
+          <Action title={collapsed ? '展开' : '折叠'} click={toggle}>{collapsed ? <ChevronRight /> : <ChevronDown />}</Action>
+          <span className="text-xs font-medium tabular-nums text-muted-foreground">{parent ? path : '规则'}</span>
+          {group && !collapsed && (
+            <>
+              <div className="min-w-28">
+                <Choice label="分组方式" labels={groups} value={group.op} disabled={disabled} change={(key) => {
+                  const op = key as GroupOp;
+                  edit(node, {op, children: group.children, ...(counted(op) && {count: group.count ?? 1})});
+                }} />
+              </div>
+              {counted(group.op) && (
+                <Input type="number" aria-label="满足数量" min={group.op === 'at_least' ? 1 : 0} max={group.children.length}
+                  className="w-16" disabled={disabled} value={group.count ?? ''}
+                  onChange={(e) => edit(node, {...group, count: e.target.value ? Number(e.target.value) : undefined})} />
+              )}
+              <span className="text-xs text-muted-foreground">{group.children.length} 项</span>
+            </>
+          )}
+          <div className="ml-auto flex items-center text-muted-foreground">
+            {parent && (
+              <>
+                <Action title="上移" disabled={disabled || !index} click={() => reorder(-1)}><ArrowUp /></Action>
+                <Action title="下移" disabled={disabled || index === parent.children.length - 1} click={() => reorder(1)}><ArrowDown /></Action>
+                <Action title="创建副本" disabled={disabled || !room(parent) || remaining < nodeCount(node)} click={() => {
+                  const children = [...parent.children];
+                  children.splice(index + 1, 0, structuredClone(node));
+                  edit(parent, {...parent, children}, true);
+                }}><CopyPlus /></Action>
+              </>
+            )}
+            <Action title="复制条件" click={() => {
+              setClip(node);
+              toast.success('已复制，可在分组内粘贴');
+            }}><Copy /></Action>
+            <Action title="包入新组" disabled={disabled || remaining < 1 || level + depth(node) > catalog.max_depth}
+              click={() => edit(node, {op: 'and', children: [node]}, true)}><FolderPlus /></Action>
+            <Action title={parent ? '删除' : '清空规则'} disabled={disabled}
+              click={() => edit(node, null, true)}><Trash2 /></Action>
+          </div>
+        </div>
+        {collapsed ? <p className="mt-1 truncate text-xs text-muted-foreground">{conditionText(node, catalog)}</p> : group ? (
+          <div className="mt-2 space-y-2 border-l-2 border-primary/25 pl-1.5 sm:pl-3">
+            {group.children.map((child, i) => render(child, parent ? `${path}.${i + 1}` : String(i + 1), level + 1, group, i))}
+            <div className="flex flex-wrap gap-1">
+              <Button type="button" size="sm" variant="outline" disabled={disabled || full} onClick={() => add(newLeaf())}>
+                <Plus />条件
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={disabled || full || remaining < 2 || level + 1 >= catalog.max_depth}
+                onClick={() => add({op: 'and', children: [newLeaf()]})}><FolderPlus />分组</Button>
+              {clip && <Button type="button" size="sm" variant="ghost" disabled={disabled || full || remaining < nodeCount(clip) || level + depth(clip) > catalog.max_depth}
+                onClick={() => add(structuredClone(clip))}><ClipboardPaste />粘贴</Button>}
+              {shortcuts.map((key) => {
+                const f = catalog.facts.find((item) => item.key === key);
+                return f && <Button key={key} type="button" size="sm" variant="link" disabled={disabled || full}
+                  onClick={() => add(newLeaf(f))}>{f.label}</Button>;
+              })}
+            </div>
+          </div>
+        ) : 'fact' in node && (
+          <div className="mt-2"><ConditionFields node={node} change={(next) => edit(node, next)} options={props} /></div>
+        )}
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-2">
-      {drafts.map((d, i) => {
-        const type = types.find((t) => t.type === d.type);
-        return (
-          <div key={d.key} className="flex flex-col gap-3 rounded-lg border p-3">
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 text-sm text-muted-foreground">{i + 1}.</span>
-              <Select value={d.type} onValueChange={(value) => changeType(d, value)} disabled={disabled}>
-                <SelectTrigger className="flex-1">
-                  <SelectValue placeholder="选择条件类型" />
-                </SelectTrigger>
-                <SelectContent>
-                  {!type && d.type && <SelectItem value={d.type}>未知类型 {d.type}</SelectItem>}
-                  {types.map((t) => (
-                    <SelectItem key={t.type} value={t.type}>
-                      {t.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                title="删除条件"
-                aria-label="删除条件"
-                className="hover:text-destructive"
-                onClick={() => onChange(drafts.filter((x) => x.key !== d.key))}
-                disabled={disabled}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-            {type?.description && <p className="text-xs text-muted-foreground">{type.description}</p>}
-            {type && type.fields.length > 0 && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {type.fields.map((field) => (
-                  <ParamField
-                    key={field.key}
-                    id={`${d.key}-${field.key}`}
-                    field={field}
-                    value={d.params[field.key]}
-                    onChange={(value) => update(d.key, {params: {...d.params, [field.key]: value}})}
-                    items={items}
-                    currencies={currencies}
-                    renderConditions={nested ? undefined : (inner, setInner) => (
-                      <ConditionEditor
-                        drafts={inner}
-                        onChange={setInner}
-                        types={allTypes}
-                        items={items}
-                        currencies={currencies}
-                        max={MAX_PARAM_ITEMS}
-                        empty="还没有条件"
-                        nested
-                        disabled={disabled}
-                      />
-                    )}
-                    disabled={disabled}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
-      {drafts.length === 0 && <p className="py-2 text-sm text-muted-foreground">{empty}</p>}
-
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => types[0] && onChange([...drafts, newConditionDraft(types[0])])}
-          disabled={disabled || drafts.length >= max || !types.length}
-        >
-          <Plus />
-          添加条件
-        </Button>
+    <div className="min-w-0 space-y-3 rounded-xl border bg-muted/20 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex rounded-md bg-muted p-0.5">
+          <Button type="button" size="xs" variant={json ? 'ghost' : 'secondary'} aria-pressed={!json} disabled={disabled || !valid}
+            onClick={() => {
+              if (valid) {
+                setClosed(new Set()); onChange(valid);
+              }
+            }}>可视化</Button>
+          <Button type="button" size="xs" variant={json ? 'secondary' : 'ghost'} aria-pressed={json} disabled={disabled}
+            onClick={() => {
+              if (root) {
+                setBackup(root); onChange(pretty(root));
+              }
+            }}>JSON</Button>
+        </div>
+        <span className="text-xs text-muted-foreground">最多 {catalog.max_depth} 层 · 每组 {catalog.max_children} 项 · 上限 {catalog.max_nodes} 个节点</span>
       </div>
+      {typeof draft === 'string' ? (
+        <>
+          <Textarea aria-label="条件 JSON" spellCheck={false} className="min-h-56 max-h-96 font-mono text-xs" value={draft}
+            disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+          <div className="flex gap-2">
+            <Button type="button" size="xs" variant="outline" disabled={disabled || !valid}
+              onClick={() => valid && onChange(pretty(valid))}>格式化</Button>
+            {backup && <Button type="button" size="xs" variant="ghost" disabled={disabled}
+              onClick={() => onChange(backup)}>撤销 JSON 编辑</Button>}
+          </div>
+        </>
+      ) : render(draft, '', 1)}
+      <div aria-live="polite" className="border-t pt-2 text-xs leading-relaxed wrap-anywhere">
+        {error ? <p className="text-destructive">{error}</p> :
+          <p><span className="mr-2 font-medium text-muted-foreground">预览 · {count} 条</span>{valid && count ? conditionText(valid, catalog) : empty}</p>}
+      </div>
+      {valid && catalog.scene && (
+        <ConditionSimulation key={JSON.stringify(valid)} node={valid} catalog={catalog} disabled={disabled} />
+      )}
     </div>
   );
 }

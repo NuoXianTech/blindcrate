@@ -33,26 +33,33 @@ import (
 	"regexp"
 	"slices"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/logger"
 	"gorm.io/gorm"
 )
 
-// Field 设置项的描述, 后台据此自动生成表单; 写法见 params 包, 另支持 ref、secret、public 三个 tag
+// Field 设置项的描述, 后台据此自动生成表单; 写法见 params 包, 另支持 source、secret、public 三个 tag
 type Field struct {
 	params.Field
-	Ref    string `json:"ref,omitempty"` // 引用其他模块的数据, 如 currency; 可选值在读取时由 params.RegisterSource 登记的来源生成
-	Secret bool   `json:"secret"`        // 密钥, 加密保存, 后台不回显
-	Public bool   `json:"public"`        // 可以公开给前端
+	Source string `json:"source,omitempty"` // 动态选项来源，管理端按需查询
+	Secret bool   `json:"secret"`           // 密钥, 加密保存, 后台不回显
+	Public bool   `json:"public"`           // 可以公开给前端
 	index  int
+}
+
+type scopeField interface {
+	Mode() resource.Mode
+	Validate(*resource.Registry, *gorm.DB, string) error
 }
 
 // vocabulary 设置组可以使用的写法
 var vocabulary = params.Vocabulary{
 	Units:    []string{params.UnitBasisPoints, params.UnitSecond, params.UnitMillisecond},
 	IntLists: true,
-	Tags:     []string{"ref", "secret", "public"},
+	Tags:     []string{"source", "secret", "public"},
 }
 
 // Category 设置组的分类
@@ -152,21 +159,25 @@ func newGroup[T any](def Group[T]) *group {
 		name := def.Key + "." + sf.Name
 		f := Field{
 			Field:  described,
-			Ref:    sf.Tag.Get("ref"),
+			Source: sf.Tag.Get("source"),
 			Secret: sf.Tag.Get("secret") == "true",
 			Public: sf.Tag.Get("public") == "true",
 			index:  i,
 		}
 		switch {
-		case f.Secret && (f.Type != "string" || len(f.Options) > 0 || f.Ref != ""):
+		case f.Secret && (f.Type != "string" || len(f.Options) > 0 || f.Source != ""):
 			panic(fmt.Sprintf("settings: %s: only plain strings can be secret", name))
-		case f.Ref != "" && f.Type != "string":
-			panic(fmt.Sprintf("settings: %s: only strings can have options", name))
-		case len(f.Options) > 0 && f.Ref != "":
-			panic(fmt.Sprintf("settings: %s: options and ref are exclusive", name))
+		case f.Source != "" && f.Type != "string" && f.Type != "string_list" && f.Type != "scope":
+			panic(fmt.Sprintf("settings: %s: resource fields must be strings, string lists or scopes", name))
+		case f.Source != "" && (len(f.Options) > 0 || sf.Tag.Get("input") != ""):
+			panic(fmt.Sprintf("settings: %s: source cannot be combined with options or input", name))
+		case f.Type == "scope":
+			if reflect.ValueOf(g.defaults()).Elem().Field(i).Interface().(scopeField).Mode() == "" {
+				panic(fmt.Sprintf("settings: %s: scope requires an explicit default", name))
+			}
 		case f.Secret:
 			f.Input = "password"
-		case f.Ref != "":
+		case f.Source != "" && f.Type == "string":
 			f.Input = "select"
 		}
 		g.fields = append(g.fields, f)
@@ -194,30 +205,14 @@ func (g *group) field(key string) *Field {
 	return nil
 }
 
-// formFields 后台表单的字段, 引用字段带上当前的可选值
-func (g *group) formFields(tx *gorm.DB) ([]Field, error) {
-	fields := slices.Clone(g.fields)
-	for i := range fields {
-		if fields[i].Ref == "" {
-			continue
-		}
-		options, err := params.SourceOptions(tx, fields[i].Ref)
-		if err != nil {
-			return nil, err
-		}
-		fields[i].Options = options
-	}
-	return fields, nil
-}
-
-// view 生成管理后台看到的设置组, fields 见 formFields
-func (g *group) view(fields []Field, row *Setting, value any, broken []string) GroupView {
+// view 只返回静态选项和动态来源名称。
+func (g *group) view(row *Setting, value any, broken []string) GroupView {
 	view := GroupView{
 		Key:           g.key,
 		Label:         g.label,
 		Description:   g.description,
 		Category:      g.category,
-		Fields:        fields,
+		Fields:        slices.Clone(g.fields),
 		Value:         g.values(value, false),
 		SecretsSet:    g.secretsSet(value),
 		SecretsBroken: broken,
@@ -235,10 +230,21 @@ func (g *group) view(fields []Field, row *Setting, value any, broken []string) G
 // broken 为当前值中无法解密的密钥字段, 这些字段必须重新填写或清空, 否则保存会把原密文覆盖为空。
 func (g *group) merge(tx *gorm.DB, cur any, broken []string, raw json.RawMessage, clearSecrets []string) (any, error) {
 	next := clone(cur)
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(next); err != nil {
+	var submitted map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &submitted); err != nil || submitted == nil {
 		return nil, fault.Invalid(ValueInvalid)
+	}
+	for key, data := range submitted {
+		f := g.field(key)
+		if f == nil || bytes.Equal(data, []byte("null")) {
+			return nil, fault.Invalid(ValueInvalid)
+		}
+		// 单独解码提交的字段，数组必须完整替换，不能复用旧切片中的元素。
+		dst := reflect.ValueOf(next).Elem().Field(f.index)
+		dst.SetZero()
+		if err := json.Unmarshal(data, dst.Addr().Interface()); err != nil {
+			return nil, fault.Invalid(ValueInvalid)
+		}
 	}
 	for _, key := range clearSecrets {
 		if f := g.field(key); f == nil || !f.Secret {
@@ -273,23 +279,57 @@ func (g *group) validate(tx *gorm.DB, v any) error {
 		return err
 	}
 	rv := reflect.ValueOf(v).Elem()
+	sources := make(map[string]map[string]bool)
 	for _, f := range g.fields {
-		if len(f.Options) == 0 && f.Ref == "" {
+		if len(f.Options) == 0 && f.Source == "" {
 			continue
 		}
-		options := f.Options
-		if f.Ref != "" {
-			var err error
-			if options, err = params.SourceOptions(tx, f.Ref); err != nil {
+		field := rv.Field(f.index)
+		if f.Type == "scope" {
+			scope := field.Interface().(scopeField)
+			if err := scope.Validate(&resource.Default, tx, f.Source); err != nil {
 				return err
 			}
-		}
-		value := rv.Field(f.index).String()
-		if f.Ref != "" && value == "" {
 			continue
 		}
-		if !slices.ContainsFunc(options, func(o params.Option) bool { return o.Value == value }) {
-			return fault.Invalid(OptionInvalid, f.Label)
+		var values []string
+		if f.Input == "multiselect" {
+			if f.Required && field.Len() == 0 {
+				return fault.Invalid(OptionInvalid, f.Label)
+			}
+			for i := 0; i < field.Len(); i++ {
+				values = append(values, fmt.Sprint(field.Index(i).Interface()))
+			}
+		} else if f.Source == "" || field.String() != "" {
+			values = []string{field.String()}
+		}
+		if len(values) == 0 {
+			continue
+		}
+		allowed := sources[f.Source]
+		if allowed == nil {
+			choices := f.Options
+			if f.Source != "" {
+				catalog, err := resource.Default.Load(tx, f.Source)
+				if err != nil {
+					return err
+				}
+				choices = catalog.Items
+			}
+			allowed = make(map[string]bool, len(choices))
+			for _, o := range choices {
+				allowed[string(o.Value)] = !o.Disabled
+			}
+			if f.Source != "" {
+				sources[f.Source] = allowed
+			}
+		}
+		seen := make(map[string]bool, len(values))
+		for _, value := range values {
+			if !allowed[value] || seen[value] {
+				return fault.Invalid(OptionInvalid, f.Label)
+			}
+			seen[value] = true
 		}
 	}
 	return nil
@@ -350,11 +390,23 @@ func (g *group) decode(ctx context.Context, row *Setting) (any, []string) {
 	if row.Key == "" {
 		return v, nil
 	}
+	// 已保存的设置若缺少授权或格式错误，不能继承可能放宽权限的默认值。
+	rv := reflect.ValueOf(v).Elem()
+	for _, f := range g.fields {
+		if f.Type != "scope" {
+			continue
+		}
+		switch scope := rv.Field(f.index).Addr().Interface().(type) {
+		case *resource.Scope[resource.Code]:
+			*scope = resource.DenyAll[resource.Code]()
+		case *resource.Scope[resource.ID]:
+			*scope = resource.DenyAll[resource.ID]()
+		}
+	}
 	if err := json.Unmarshal([]byte(row.Value), v); err != nil {
 		logger.ErrorF(ctx, "[Settings] decode %s failed: %v", g.key, err)
 	}
 	var broken []string
-	rv := reflect.ValueOf(v).Elem()
 	for _, f := range g.fields {
 		fv := rv.Field(f.index)
 		if !f.Secret || fv.String() == "" {
@@ -370,7 +422,7 @@ func (g *group) decode(ctx context.Context, row *Setting) (any, []string) {
 	return v, broken
 }
 
-// values 转为 字段名 -> 值, 密钥字段返回空字符串, 整数列表为空时返回空数组; onlyPublic 为 true 时只返回公开字段
+// values 转为 字段名 -> 值, 密钥字段返回空字符串, 列表为空时返回空数组; onlyPublic 为 true 时只返回公开字段
 func (g *group) values(v any, onlyPublic bool) map[string]interface{} {
 	result := map[string]interface{}{}
 	rv := reflect.ValueOf(v).Elem()

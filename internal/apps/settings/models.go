@@ -24,7 +24,11 @@
 
 package settings
 
-import "time"
+import (
+	"time"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
+)
 
 // 分类, 后台按分类分页展示设置组
 const (
@@ -99,8 +103,10 @@ var (
 		Label:       "智能体接入",
 		Category:    CategorySystem,
 		Sort:        23,
-		Description: "允许玩家通过 MCP 授权智能体参与对局。关闭后停止接受请求，已开局的玩家可以自行接手。",
-		Defaults:    func() *AgentSettings { return &AgentSettings{PVE: true, AI: true, DailyLimit: 20, RoundSeconds: 60} },
+		Description: "允许玩家通过 MCP 授权智能体参与对局、每日签到、领取任务和邮件奖励以及交易。关闭后停止接受请求，已开局的玩家可以自行接手。",
+		Defaults: func() *AgentSettings {
+			return &AgentSettings{Venues: options.AllowAll[options.Code](), PVE: true, DailyLimit: 20, RoundSeconds: 60}
+		},
 	})
 	Captcha = Register(Group[CaptchaSettings]{
 		Key:         KeyCaptcha,
@@ -292,10 +298,10 @@ type UploadSettings struct {
 
 // EconomySettings 经济: 基础货币、出售手续费、新手资金和人机模式的收益上限
 type EconomySettings struct {
-	BaseCurrency      string `json:"base_currency" label:"基础货币" help:"新手资金和已删除物品的回收价使用的货币, 也是新建物品和地图时默认选中的货币; 没有选择时不发放新手资金, 已删除的物品不能出售" binding:"max=32" ref:"currency" public:"true"`
+	BaseCurrency      string `json:"base_currency" label:"基础货币" help:"新手资金和已删除物品的回收价使用的货币, 也是新建物品和地图时默认选中的货币; 没有选择时不发放新手资金, 已删除的物品不能出售" binding:"max=32" source:"currency" public:"true"`
 	SellFeeRate       int    `json:"sell_fee_rate" label:"出售手续费率" help:"卖出物品时按卖出金额扣除的比例, 最高 20%" binding:"min=0,max=2000" unit:"bp" public:"true"`
 	SignupGrant       int    `json:"signup_grant" label:"新手资金" help:"新用户注册时通过系统邮件发放的基础货币, 0 表示不发放" binding:"min=0,max=1000000000" public:"true"`
-	PveDailyProfitCap int    `json:"pve_daily_profit_cap" label:"人机每日收益上限" help:"人机和 AI 模式按出价货币合计每日净收益，达到上限后转为练习局。0 表示不限制，地图可单独设置更低的上限" binding:"min=0,max=1000000000" public:"true"`
+	PveDailyProfitCap int    `json:"pve_daily_profit_cap" label:"人机每日收益上限" help:"人机模式按出价货币合计每日净收益，达到上限后转为练习局。0 表示不限制，地图可单独设置更低的上限" binding:"min=0,max=1000000000" public:"true"`
 }
 
 // BalanceSettings 玩法平衡: 推导拍卖金额的系数、对局验算的闸门和模拟的真人, 以及几条规则的开关
@@ -364,11 +370,15 @@ type RankedSettings struct {
 
 // AgentSettings 智能体只能进入已开放的地图，排位还需要玩家单独授权。
 type AgentSettings struct {
-	Enabled      bool   `json:"enabled" label:"启用智能体接入"`
-	PVE          bool   `json:"pve" label:"人机模式" help:"和玩家共用地图及全局人机收益上限，达到任一上限后转为练习局"`
-	AI           bool   `json:"ai" label:"AI 模式" help:"四名玩家的智能体同局竞拍，和人机模式共用收益上限，不足四人时继续等待"`
-	Ranked       bool   `json:"ranked" label:"排位模式" help:"与真人共用排位队列，正常扣费、发奖、计分和处罚"`
-	Venues       string `json:"venues" label:"允许的地图" help:"填写地图代码，用英文逗号分隔。留空允许所有已开放的地图" binding:"max=2048"`
-	DailyLimit   int    `json:"daily_limit" label:"每个账号每日对局上限" binding:"min=1,max=10000"`
-	RoundSeconds int32  `json:"round_seconds" label:"人机和 AI 模式每轮最短时间" unit:"second" binding:"min=5,max=120"`
+	ClaimMissions    bool                        `json:"claim_missions" label:"领取任务奖励" help:"仅允许领取已完成任务的奖励，还需玩家单独授权。"`
+	Checkin          bool                        `json:"checkin" label:"每日签到" help:"需玩家单独授权，启用签到人机验证时仍需玩家手动签到。"`
+	ClaimMail        bool                        `json:"claim_mail" label:"领取邮件奖励" help:"仅允许查看和领取邮件附件，领取后邮件标为已读，还需玩家单独授权。"`
+	BuyShop          bool                        `json:"buy_shop" label:"购买商店商品" help:"允许使用玩家余额购买商品和道具，还需玩家单独授权。"`
+	SellCollectibles bool                        `json:"sell_collectibles" label:"出售藏品" help:"需玩家单独授权，遵守玩家的收藏保护设置。关闭保护后可出售最后一件。"`
+	Enabled          bool                        `json:"enabled" label:"启用智能体接入"`
+	PVE              bool                        `json:"pve" label:"人机模式" help:"和玩家共用地图及全局人机收益上限，达到任一上限后转为练习局"`
+	Ranked           bool                        `json:"ranked" label:"排位模式" help:"与真人共用排位队列，正常扣费、发奖、计分和处罚"`
+	Venues           options.Scope[options.Code] `json:"venues" label:"允许的地图" source:"venue" help:"仅对已开放的地图生效，玩家可以在此范围内进一步限制每个密钥。"`
+	DailyLimit       int                         `json:"daily_limit" label:"每个账号每日对局上限" binding:"min=1,max=10000"`
+	RoundSeconds     int32                       `json:"round_seconds" label:"人机模式每轮最短时间" unit:"second" binding:"min=5,max=120"`
 }

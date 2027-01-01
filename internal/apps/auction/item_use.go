@@ -43,9 +43,11 @@ import (
 
 // UseRequest 使用道具
 type UseRequest struct {
-	MatchID match.PublicID `json:"match_id" swaggertype:"string"`
-	Round   int32          `json:"round"`   // 使用时的轮次, 与当前轮次不一致时拒绝
-	ItemID  uint64         `json:"item_id"` // 效果属于对局场景的物品
+	AgentTokenID  uint64         `json:"-"`
+	SharedControl bool           `json:"shared_control"`
+	MatchID       match.PublicID `json:"match_id" swaggertype:"string"`
+	Round         int32          `json:"round"`   // 使用时的轮次, 与当前轮次不一致时拒绝
+	ItemID        uint64         `json:"item_id"` // 效果属于对局场景的物品
 }
 
 // UseItem 真人在出价阶段对当前拍品使用一个道具: 扣除一个, 按效果算出情报并保存, 返回使用后自己的视角; 不影响出价和本轮的判定
@@ -54,6 +56,9 @@ type UseRequest struct {
 func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView, error) {
 	var matchItems []DepotItem
 	_, err := match.AdvanceForPlayer(ctx, userID, req.MatchID, func(tx *gorm.DB, m *match.Match, players []match.Player) (*match.Phase, error) {
+		if err := checkControl(tx, m, players, userID, req.AgentTokenID, req.SharedControl, req.ItemID); err != nil {
+			return nil, err
+		}
 		st, seat, err := loadBiddingState(tx, m, players, userID, req.Round)
 		if err != nil {
 			return nil, err
@@ -155,7 +160,8 @@ func UseItem(ctx context.Context, userID uint64, req *UseRequest) (*AuctionView,
 	if err != nil {
 		return nil, wrapBidAdvanceErr(err)
 	}
-	return queryAuctionWithItems(ctx, userID, req.MatchID, matchItems)
+	view, err := queryAuctionWithItems(ctx, userID, req.MatchID, matchItems)
+	return syncAgentView(ctx, userID, req.AgentTokenID, view, err)
 }
 
 // loadUses 一局中用掉的全部道具, 按使用顺序

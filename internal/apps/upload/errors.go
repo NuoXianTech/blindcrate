@@ -25,13 +25,13 @@
 package upload
 
 const (
-	PurposeInvalid   = "图片用途不正确"
-	FileRequired     = "请选择要上传的图片"
-	FileTooLarge     = "图片不能超过 %d KB"
+	PurposeInvalid   = "上传用途不正确"
+	FileRequired     = "请选择要上传的文件"
+	FileTooLarge     = "文件不能超过 %d KB"
 	FormatNotAllowed = "只支持 %s 格式的图片"
 	FormatDisabled   = "暂不支持上传图片"
 	ImageInvalid     = "图片已损坏或无法识别"
 	ImageTooLarge    = "图片尺寸过大, 最多 %d 万像素"
 	AvatarDisabled   = "暂不允许上传头像"
-	AdminRequired    = "只有管理员可以上传该用途的图片"
+	AdminRequired    = "只有管理员可以上传该用途的文件"
 )

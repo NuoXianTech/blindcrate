@@ -37,7 +37,7 @@ export function AuctionTab({form, onChange, disabled, currency, derived, stale, 
   return (
     <div className="flex flex-col gap-6">
       <FieldGroup title="轮次">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <InputField
             id="venue-rounds"
             label="轮数"
@@ -55,16 +55,6 @@ export function AuctionTab({form, onChange, disabled, currency, derived, stale, 
             inputMode="numeric"
             value={form.roundSeconds}
             onChange={(roundSeconds) => onChange({roundSeconds})}
-            disabled={disabled}
-          />
-          <InputField
-            id="venue-reveal-seconds"
-            label="开箱后停留时长"
-            help="最后一个拍品扫描完后展示结算结果 3-60 秒。扫描时长在品质管理中配置"
-            suffix="秒"
-            inputMode="numeric"
-            value={form.revealSeconds}
-            onChange={(revealSeconds) => onChange({revealSeconds})}
             disabled={disabled}
           />
         </div>

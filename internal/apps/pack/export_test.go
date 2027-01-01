@@ -47,8 +47,8 @@ func (p *pack) Manifest() PackManifest { return p.manifest }
 // Digest 文件的 sha256
 func (p *pack) Digest() string { return p.digest }
 
-// HasImage 包中是否有这张图片
-func (p *pack) HasImage(path string) bool { return p.images[path] != nil }
+// HasAsset 包中是否有该资源
+func (p *pack) HasAsset(path string) bool { return p.assets[path] != nil }
 
 // Content 一种配置解析后的内容, 包中没有时为 nil
 func (p *pack) Content(section string) Content { return p.contents[section] }

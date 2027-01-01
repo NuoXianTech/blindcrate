@@ -36,6 +36,7 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/condition"
+	"github.com/NuoXianTech/blindcrate/internal/apps/condition/engine"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/stats"
@@ -76,7 +77,6 @@ func loadEnabledMissions(tx *gorm.DB) (*missionsSnapshot, error) {
 // cloneMission 深拷贝任务中的引用字段, 防止调用方修改缓存快照
 func cloneMission(m Mission) Mission {
 	m.Reward = m.Reward.Clone()
-	m.Requirements = condition.Clone(m.Requirements)
 	return m
 }
 
@@ -121,6 +121,8 @@ func init() {
 // codePattern 任务代码, 小写字母、数字和下划线
 var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+func ValidCode(code string) bool { return codePattern.MatchString(code) }
+
 // Cycle 一种任务周期
 type Cycle struct {
 	Code  string `json:"code"`
@@ -141,7 +143,7 @@ func ValidCycle(cycle string) bool {
 //
 // 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
 func Validate(tx *gorm.DB, m *Mission) error {
-	if !codePattern.MatchString(m.Code) {
+	if !ValidCode(m.Code) {
 		return fault.Invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(m.Name); n < 1 || n > maxNameLength {
@@ -176,11 +178,8 @@ func Validate(tx *gorm.DB, m *Mission) error {
 		return fault.Invalid(RewardEmpty)
 	}
 	m.Reward = bundle
-	if m.Requirements == nil {
-		m.Requirements = []condition.Condition{}
-	}
-	if err := condition.Validate(tx, m.Requirements); err != nil {
-		var conditionErr *condition.InvalidError
+	if err := m.Requirements.Validate(tx, condition.Claim); err != nil {
+		var conditionErr *engine.Problem
 		if errors.As(err, &conditionErr) {
 			return fault.Invalid(RequirementInvalid, conditionErr.Error())
 		}
@@ -216,19 +215,19 @@ func ResetsAt(cycle string, now time.Time) *time.Time {
 
 // MissionView 玩家看到的任务, 带当前周期的进度和领取情况
 type MissionView struct {
-	Code         string               `json:"code"`
-	Name         string               `json:"name"`
-	Description  string               `json:"description"`
-	Cycle        string               `json:"cycle"`
-	Progress     int64                `json:"progress"` // 当前周期的指标值, 净收益可以为负
-	Target       int64                `json:"target"`
-	Currency     string               `json:"currency"` // 净收益指标的货币, 进度和目标按它的最小单位计; 计数指标为空
-	Decimals     int16                `json:"decimals"` // 货币的展示小数位, 计数指标为 0
-	Reward       []reward.Line        `json:"reward"`
-	Requirements []condition.Progress `json:"requirements"` // 每个任务条件的达成情况
-	Eligible     bool                 `json:"eligible"`     // 满足全部任务条件
-	Claimed      bool                 `json:"claimed"`      // 当前周期已领取
-	Claimable    bool                 `json:"claimable"`    // 已完成、满足条件且未领取
+	Code         string         `json:"code"`
+	Name         string         `json:"name"`
+	Description  string         `json:"description"`
+	Cycle        string         `json:"cycle"`
+	Progress     int64          `json:"progress"` // 当前周期的指标值, 净收益可以为负
+	Target       int64          `json:"target"`
+	Currency     string         `json:"currency"` // 净收益指标的货币, 进度和目标按它的最小单位计; 计数指标为空
+	Decimals     int16          `json:"decimals"` // 货币的展示小数位, 计数指标为 0
+	Reward       []reward.Line  `json:"reward"`
+	Requirements *engine.Result `json:"requirements"` // 每个任务条件的达成情况
+	Eligible     bool           `json:"eligible"`     // 满足任务条件
+	Claimed      bool           `json:"claimed"`      // 当前周期已领取
+	Claimable    bool           `json:"claimable"`    // 已完成、满足条件且未领取
 }
 
 // GroupView 一种周期的任务
@@ -269,7 +268,7 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 		return nil, err
 	}
 	bundles := make([]reward.Bundle, len(missions))
-	reqGroups := make([][]condition.Condition, len(missions))
+	reqGroups := make([]condition.Rule, len(missions))
 	for i := range missions {
 		bundles[i] = missions[i].Reward
 		reqGroups[i] = missions[i].Requirements
@@ -282,7 +281,7 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 	if err != nil {
 		return nil, err
 	}
-	evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+	batchRules, err := condition.Prepare(tx, userID, condition.Claim, now, reqGroups)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +298,7 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 		if group == nil {
 			continue
 		}
-		requirements, eligible, err := condition.EvaluateAll(evalTx, userID, m.Requirements)
+		requirements, err := batchRules.Explain(i)
 		if err != nil {
 			return nil, err
 		}
@@ -313,13 +312,13 @@ func QueryMissions(ctx context.Context, userID uint64) (*MissionsData, error) {
 			Target:       m.Target,
 			Reward:       lines[i],
 			Requirements: requirements,
-			Eligible:     eligible,
+			Eligible:     requirements.Met,
 			Claimed:      claimed[claimKey{m.ID, period}],
 		}
 		if code, ok := stats.ProfitCurrency(m.Metric); ok {
 			view.Currency, view.Decimals = code, decimals[code]
 		}
-		view.Claimable = eligible && !view.Claimed && view.Progress >= view.Target
+		view.Claimable = requirements.Met && !view.Claimed && view.Progress >= view.Target
 		if view.Claimable {
 			data.Claimable++
 		}
@@ -400,8 +399,18 @@ type ClaimResult struct {
 // 领取记录的主键防止同一周期重复领取, 发放的幂等键再兜底一次; 不对配置表加共享锁, 避免跨日刷新时触发 MultiXact 争用。
 // 奖励中已下架或已删除的物品按回收价折成货币; 货币已停用时返回 RewardUnavailable, 可以之后再领取。
 func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error) {
+	return ClaimGuarded(ctx, userID, code, nil)
+}
+
+// ClaimGuarded 在发奖事务内复查调用方的额外授权。
+func ClaimGuarded(ctx context.Context, userID uint64, code string, guard func(*gorm.DB) error) (*ClaimResult, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		m, ok, err := cachedEnabledMissionByCode(tx, code)
 		if err != nil {
 			return err
@@ -409,13 +418,14 @@ func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error
 		if !ok {
 			return fault.NotFound(MissionNotFound)
 		}
-		period := Period(m.Cycle, time.Now())
-		unmet, err := condition.FirstUnmet(tx, userID, m.Requirements)
+		now := time.Now()
+		period := Period(m.Cycle, now)
+		decision, err := m.Requirements.Check(tx, userID, condition.Claim, now)
 		if err != nil {
 			return err
 		}
-		if unmet != nil {
-			return fault.Forbidden(RequirementUnmet, unmet.Text)
+		if !decision.Met {
+			return fault.Forbidden(RequirementUnmet, decision.Failure.Text)
 		}
 		value, err := stats.Get(tx, userID, m.Scope, period, m.Metric)
 		if err != nil {
@@ -465,10 +475,20 @@ type ClaimAllResult struct {
 // 单个任务奖励暂时无法发放时通过及时释放的保存点跳过该任务继续领取其余任务; 若全部可领任务都无法发放则返回对应错误。
 // 事务内一次预处理全部奖励并按统一顺序锁齐用户背包与余额行, 提交后合并推送与名称查询。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
+	return ClaimAllGuarded(ctx, userID, nil)
+}
+
+// ClaimAllGuarded 在发奖事务内复查调用方的额外授权。
+func ClaimAllGuarded(ctx context.Context, userID uint64, guard func(*gorm.DB) error) (*ClaimAllResult, error) {
 	now := time.Now()
 	var batch *reward.BatchDelivery
 
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		missions, err := cachedEnabledMissions(tx)
 		if err != nil {
 			return err
@@ -490,7 +510,7 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 			period  string
 		}
 		candidates := make([]eligibleMission, 0, len(missions))
-		reqGroups := make([][]condition.Condition, 0, len(missions))
+		reqGroups := make([]condition.Rule, 0, len(missions))
 		for _, m := range missions {
 			period := Period(m.Cycle, now)
 			if claimed[claimKey{m.ID, period}] {
@@ -505,18 +525,18 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
 		if len(candidates) == 0 {
 			return fault.Conflict(NoClaimableMission)
 		}
-		evalTx, err := condition.Prepare(tx, userID, reqGroups...)
+		batchRules, err := condition.Prepare(tx, userID, condition.Claim, now, reqGroups)
 		if err != nil {
 			return err
 		}
 
 		items := make([]reward.BatchItem, 0, len(candidates))
-		for _, c := range candidates {
-			unmet, err := condition.FirstUnmet(evalTx, userID, c.mission.Requirements)
+		for i, c := range candidates {
+			decision, err := batchRules.Check(i)
 			if err != nil {
 				return err
 			}
-			if unmet != nil {
+			if !decision.Met {
 				continue
 			}
 			m, period := c.mission, c.period

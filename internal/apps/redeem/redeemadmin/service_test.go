@@ -39,14 +39,18 @@ import (
 
 func TestBatchChanges(t *testing.T) {
 	expiresAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	requirements := func(params string) []condition.Condition {
-		return []condition.Condition{{Type: condition.TypeMinStat, Params: json.RawMessage(params)}}
+	requirements := func(raw string) condition.Rule {
+		var rule condition.Rule
+		if err := json.Unmarshal([]byte(raw), &rule); err != nil {
+			t.Fatal(err)
+		}
+		return rule
 	}
 	old := redeem.Batch{
 		Name:   "开服礼包",
 		Reward: reward.Bundle{Currencies: []reward.CurrencyLine{{Currency: "chip", Amount: 100}}},
 		// 从数据库读出的参数, 键按 JSONB 的顺序排列, 冒号和逗号后有空格
-		Requirements: requirements(`{"count": 3, "scope": "all", "metric": "matches"}`),
+		Requirements: requirements(`{"value":3,"operator":"gte","fact":"stats.matches"}`),
 		MaxUses:      1,
 		UserLimit:    1,
 		ExpiresAt:    &expiresAt,
@@ -55,14 +59,14 @@ func TestBatchChanges(t *testing.T) {
 
 	// 请求中的参数按表单的顺序排列, 没有空格; 到期时间是同一时刻的另一个时区
 	next := old
-	next.Requirements = requirements(`{"metric":"matches","scope":"all","count":3}`)
+	next.Requirements = requirements(`{"fact":"stats.matches","operator":"gte","value":3}`)
 	local := expiresAt.In(time.FixedZone("UTC+8", 8*3600))
 	next.ExpiresAt = &local
 	if changes := audit.Changes(batchFields(&old), batchFields(&next)); len(changes) != 0 {
 		t.Errorf("same content: got %v", changes)
 	}
 
-	next.Requirements = requirements(`{"metric":"matches","scope":"all","count":5}`)
+	next.Requirements = requirements(`{"fact":"stats.matches","operator":"gte","value":5}`)
 	next.MaxUses = 0
 	next.ExpiresAt = nil
 	changed := slices.Sorted(maps.Keys(audit.Changes(batchFields(&old), batchFields(&next))))

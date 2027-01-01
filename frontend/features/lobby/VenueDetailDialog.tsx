@@ -1,5 +1,6 @@
 'use client';
 
+import {ConditionProgress} from '@/features/condition/ConditionProgress';
 import {useEffect, useState, type ReactNode} from 'react';
 import {cn} from 'cn';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
@@ -12,7 +13,7 @@ import {MODES} from '@/features/auction/mode';
 import {toErrorMessage} from '@/lib/services/core';
 import {VenueService, type OddsEntry, type SlotOdds, type Venue, type VenueDetail} from '@/lib/services/venue';
 import {formatAmount} from '@/lib/utils';
-import {EntryCost, RequirementList} from './VenueInfo';
+import {EntryCost} from './VenueInfo';
 
 /**
  * 地图详情: 拍卖规则、入场代价和条件、货仓价值区间, 以及货仓各档位的掉落概率
@@ -183,11 +184,7 @@ function DetailContent({code, decimals}: { code: string; decimals: number }) {
             <span className="shrink-0 text-muted-foreground">入场代价</span>
             <EntryCost venue={v} decimals={decimals} />
           </div>
-          {v.requirements.length > 0 ? (
-            <RequirementList venue={v} />
-          ) : (
-            <span className="text-muted-foreground">没有入场条件</span>
-          )}
+          <ConditionProgress result={v.requirements} empty="没有入场条件" />
         </div>
       </Section>
 

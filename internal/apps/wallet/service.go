@@ -33,10 +33,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	resource "github.com/NuoXianTech/blindcrate/internal/apps/options"
+
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ledger"
-	"github.com/NuoXianTech/blindcrate/internal/apps/params"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/cache"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -48,7 +49,7 @@ func init() {
 	audit.RegisterAction(ActionWalletAdjust, "调整余额")
 	audit.RegisterAction(ActionCurrencyCreate, "新建货币")
 	audit.RegisterAction(ActionCurrencyUpdate, "修改货币")
-	params.RegisterSource(SourceCurrency, params.Source{Options: currencyOptions, First: true})
+	resource.Register(&resource.Default, SourceCurrency, resource.Source[resource.Code]{KeyColumn: "code", Namespace: cache.NamespaceCurrencies, List: currencyOptions, First: true})
 	ledger.RegisterBizType(ledger.KindWallet, BizAdminAdjust, "管理员调整")
 }
 
@@ -167,14 +168,14 @@ func amountInRange(amount int64) bool {
 // currencyOptions 可以选的货币: 全部启用的货币, 按排序值排列
 //
 // 对货币加共享锁, 保存设置时货币不会被并发停用, 见 CheckDisable。
-func currencyOptions(tx *gorm.DB) ([]params.Option, error) {
+func currencyOptions(tx *gorm.DB) ([]resource.Choice, error) {
 	var currencies []Currency
 	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("is_enabled").Order("sort_order, code").Find(&currencies).Error; err != nil {
 		return nil, err
 	}
-	options := make([]params.Option, len(currencies))
+	options := make([]resource.Choice, len(currencies))
 	for i, currency := range currencies {
-		options[i] = params.Option{Value: currency.Code, Label: currency.Name, Hint: currency.Code}
+		options[i] = resource.Choice{Value: resource.Code(currency.Code), Label: currency.Name, Hint: currency.Code}
 	}
 	return options, nil
 }

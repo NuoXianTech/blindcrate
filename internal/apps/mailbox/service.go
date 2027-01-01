@@ -373,22 +373,22 @@ func Expand(ctx context.Context, user *auth.User) error {
 		return nil
 	}
 
-	reqGroups := make([][]condition.Condition, len(pending))
+	reqGroups := make([]condition.Rule, len(pending))
 	for i, b := range pending {
 		reqGroups[i] = b.Requirements
 	}
-	evalTx, err := condition.Prepare(db.DB(ctx), user.ID, reqGroups...)
+	batchRules, err := condition.Prepare(db.DB(ctx), user.ID, condition.Receive, now, reqGroups)
 	if err != nil {
 		return err
 	}
 
 	ready := make([]Broadcast, 0, len(pending))
-	for _, b := range pending {
-		unmet, err := condition.FirstUnmet(evalTx, user.ID, b.Requirements)
+	for i, b := range pending {
+		decision, err := batchRules.Check(i)
 		if err != nil {
 			return err
 		}
-		if unmet == nil {
+		if decision.Met {
 			ready = append(ready, b)
 		}
 	}
@@ -469,6 +469,44 @@ func QueryCounts(ctx context.Context, user *auth.User) (*Counts, error) {
 		return nil, err
 	}
 	return &counts, nil
+}
+
+// PendingReward 仅暴露未领取的附件，不包含邮件正文、标题和发件人。
+type PendingReward struct {
+	ID          uint64        `json:"mail_id"`
+	ExpiresAt   time.Time     `json:"expires_at"`
+	Attachments []reward.Line `json:"attachments"`
+}
+
+// PendingRewards 按一键领取的顺序查看待领附件，不标记已读。
+func PendingRewards(ctx context.Context, userID, afterID uint64) ([]PendingReward, error) {
+	tx := db.DB(ctx)
+	var user auth.User
+	if err := tx.Select("id", "created_at").First(&user, userID).Error; err != nil {
+		return nil, err
+	}
+	if err := Expand(ctx, &user); err != nil {
+		return nil, err
+	}
+	var mails []Mail
+	if err := visible(tx, userID, time.Now()).Select("id", "expires_at", "attachments").
+		Where("id > ? AND claimed_at IS NULL AND attachments <> '{}'::jsonb", afterID).
+		Order("id").Limit(maxClaimAll).Find(&mails).Error; err != nil {
+		return nil, err
+	}
+	bundles := make([]reward.Bundle, len(mails))
+	for i, m := range mails {
+		bundles[i] = m.Attachments
+	}
+	lines, err := reward.Lines(tx, bundles...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PendingReward, len(mails))
+	for i, m := range mails {
+		out[i] = PendingReward{ID: m.ID, ExpiresAt: m.ExpiresAt, Attachments: lines[i]}
+	}
+	return out, nil
 }
 
 // MailView 玩家看到的邮件, 附件带名称
@@ -584,7 +622,12 @@ type ClaimResult struct {
 //
 // 附件中已下架或已删除的物品按回收价折成货币; 货币已停用时返回 AttachmentUnavailable, 可以之后再领取。
 func Claim(ctx context.Context, userID, mailID uint64) (*ClaimResult, error) {
-	received, err := claim(ctx, userID, mailID)
+	return ClaimGuarded(ctx, userID, mailID, nil)
+}
+
+// ClaimGuarded 在发放奖励的事务内复核调用方权限。
+func ClaimGuarded(ctx context.Context, userID, mailID uint64, guard func(*gorm.DB) error) (*ClaimResult, error) {
+	received, err := claim(ctx, userID, mailID, guard)
 	if err != nil {
 		return nil, err
 	}
@@ -600,8 +643,18 @@ func Claim(ctx context.Context, userID, mailID uint64) (*ClaimResult, error) {
 // 在单个事务内按邮件 ID 顺序锁定待领邮件, 通过 reward.DeliverBatch 批量预处理、统一加锁并跳过暂时无法领取的邮件,
 // 其余邮件批量更新状态并在提交后合并推送。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
+	return ClaimAllGuarded(ctx, userID, nil)
+}
+
+// ClaimAllGuarded 在发放奖励的事务内复核调用方权限。
+func ClaimAllGuarded(ctx context.Context, userID uint64, guard func(*gorm.DB) error) (*ClaimResult, error) {
 	var batch *reward.BatchDelivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		now := time.Now()
 		var mails []Mail
 		if err := visible(tx, userID, now).
@@ -661,9 +714,14 @@ func ClaimAll(ctx context.Context, userID uint64) (*ClaimResult, error) {
 }
 
 // claim 在一个事务中领取一封邮件的附件, 返回实际发放的内容
-func claim(ctx context.Context, userID, mailID uint64) (reward.Bundle, error) {
+func claim(ctx context.Context, userID, mailID uint64, guard func(*gorm.DB) error) (reward.Bundle, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		m, err := lockMail(tx, userID, mailID)
 		if err != nil {
 			return err

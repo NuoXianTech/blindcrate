@@ -132,7 +132,6 @@ type MatchView struct {
 	Round       int32        `json:"round"`
 	PhaseEndsAt *time.Time   `json:"phase_ends_at"` // 当前阶段的截止时间, 不限时或已结束时为空
 	Version     int64        `json:"version"`       // 越大越新, 客户端只采用 version 更大的推送
-	ReleasedAt  *time.Time   `json:"released_at"`   // 玩家可以离开的时间, 为空表示还没释放
 	Players     []PlayerView `json:"players"`       // 按座位号排序
 	CreatedAt   time.Time    `json:"created_at"`
 	FinishedAt  *time.Time   `json:"finished_at"`
@@ -149,7 +148,6 @@ func (d *MatchDetail) View(viewerID uint64) MatchView {
 		Round:       d.Round,
 		PhaseEndsAt: d.PhaseEndsAt,
 		Version:     d.Version,
-		ReleasedAt:  d.ReleasedAt,
 		Players:     make([]PlayerView, len(d.Players)),
 		CreatedAt:   d.CreatedAt,
 		FinishedAt:  d.FinishedAt,

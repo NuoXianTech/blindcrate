@@ -36,13 +36,6 @@ package codex
 // BizReward 领取收集组奖励的流水业务类型, biz_id 为收集组 ID
 const BizReward = "codex_reward"
 
-// 条件类型
-const (
-	TypeCollected      = "codex_item"  // 收集过指定的物品
-	TypeSetCompleted   = "codex_set"   // 集齐指定的收集组
-	TypeCollectedCount = "codex_count" // 图鉴中已收集的藏品不少于指定的种数
-)
-
 // SourceSet 可选值来源: 全部收集组, 值为收集组代码
 const SourceSet = "codex_set"
 

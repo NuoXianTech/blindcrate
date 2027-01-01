@@ -58,6 +58,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/upload"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"gorm.io/gorm/schema"
 )
@@ -382,4 +383,43 @@ func splitTopLevelCSV(s string) []string {
 		parts = append(parts, s[start:])
 	}
 	return parts
+}
+
+func TestConditionMigration(t *testing.T) {
+	if !db.Ready() {
+		t.Skip("PostgreSQL disabled")
+	}
+	ctx := t.Context()
+	pool, err := db.DB(ctx).DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	exec := func(q string) {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := migrationFS.ReadFile("migrations/000001_init.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec("SET LOCAL search_path = pg_temp, pg_catalog")
+	for _, table := range []string{"venues", "shop_items", "missions", "mail_broadcasts", "redeem_batches"} {
+		_, body, ok := strings.Cut(string(raw), "CREATE TABLE IF NOT EXISTS "+table+"\n")
+		if !ok {
+			t.Fatal(table)
+		}
+		body, _, _ = strings.Cut(body, "\n);")
+		exec("CREATE TEMP TABLE " + table + body + "\n)")
+		var count int
+		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2 AND contype = 'c'", table, "chk_"+table+"_requirements").Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("%s requirements constraint: count=%d err=%v", table, count, err)
+		}
+	}
 }

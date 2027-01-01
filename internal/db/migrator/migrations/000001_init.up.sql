@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS agent_tokens
     token_hash   BYTEA       NOT NULL,
     device       CHAR(32)    NOT NULL,
     ranked       BOOLEAN     NOT NULL DEFAULT FALSE,
+    use_items    BOOLEAN     NOT NULL DEFAULT FALSE,
+    paused       BOOLEAN     NOT NULL DEFAULT FALSE,
+    revision     BIGINT      NOT NULL DEFAULT 1,
+    limits       JSONB       NOT NULL DEFAULT '{}',
     expires_at   TIMESTAMPTZ NOT NULL,
     last_used_at TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -164,6 +168,7 @@ CREATE TABLE IF NOT EXISTS qualities
     color           VARCHAR(7)  NOT NULL,               -- #rrggbb
     effect          VARCHAR(16) NOT NULL DEFAULT '',    -- 特效, 空表示纯色, rainbow 为流动渐变
     inspect_enabled BOOLEAN     NOT NULL DEFAULT FALSE, -- 开箱获得该品质藏品时是否自动播放检视动画
+    reveal_url      VARCHAR(512) NOT NULL DEFAULT '',   -- 揭晓音效
     scan_ms         INTEGER     NOT NULL DEFAULT 0,     -- 开箱时扫描这一品质藏品的时长, 毫秒
     sort_order      INTEGER     NOT NULL DEFAULT 0,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -249,6 +254,7 @@ CREATE TABLE IF NOT EXISTS inventory_sell_orders
     user_id              BIGINT      NOT NULL,
     idempotency_key      VARCHAR(64) NOT NULL,           -- 幂等键, 同一用户内唯一
     fee_rate             INTEGER     NOT NULL DEFAULT 0, -- 出售时的手续费率, 单位为基点
+    agent_token_id       BIGINT      NOT NULL DEFAULT 0,
     keep_one_collectible BOOLEAN     NOT NULL DEFAULT FALSE, -- 出售时的收藏保护设置
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -313,11 +319,10 @@ CREATE TABLE IF NOT EXISTS matches
     public_id     UUID NOT NULL DEFAULT gen_random_uuid(), -- 玩家端对局编号, 使用 Base64URL 编码
     mode          VARCHAR(32) NOT NULL,            -- 玩法代码
     status        VARCHAR(16) NOT NULL,            -- playing、finished 或 cancelled
-    phase         VARCHAR(32) NOT NULL DEFAULT '', -- 当前阶段, 结束后保留最后一个阶段
+    phase         VARCHAR(32) NOT NULL DEFAULT '', -- 当前阶段, 正常结束后为空
     round         INTEGER     NOT NULL DEFAULT 0,
     phase_ends_at TIMESTAMPTZ,                     -- 当前阶段的截止时间, 不限时或已结束时为空
     version       BIGINT      NOT NULL DEFAULT 0,  -- 每次切换阶段加 1
-    released_at   TIMESTAMPTZ,                     -- 玩家可以离开的时间, 之后不再算作进行中的对局
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at   TIMESTAMPTZ
@@ -328,7 +333,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_matches_public_id ON matches (public_id);
 -- 巡检到期仍未推进的对局、异常排位时间窗查询及活跃对局点查
 CREATE INDEX IF NOT EXISTS idx_matches_status_phase_ends_at ON matches (status, phase_ends_at);
 CREATE INDEX IF NOT EXISTS idx_matches_status_created_at ON matches (status, created_at DESC) INCLUDE (mode);
-CREATE INDEX IF NOT EXISTS idx_matches_active ON matches (id) WHERE status = 'playing' AND released_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_matches_active ON matches (id) WHERE status = 'playing';
 
 -- 对局中的座位, 坐的是真人或人机
 CREATE TABLE IF NOT EXISTS match_players
@@ -455,7 +460,7 @@ CREATE TABLE IF NOT EXISTS venues
     ranked_enabled BOOLEAN       NOT NULL DEFAULT FALSE,
     bid_currency   VARCHAR(32)   NOT NULL,                -- 出价和计算货仓价值的货币
     entry_cost     JSONB         NOT NULL DEFAULT '{}',   -- 入场代价 reward.Bundle, 数量为正数
-    requirements   JSONB         NOT NULL DEFAULT '[]',   -- 入场条件 []condition.Condition
+    requirements   JSONB         NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb),   -- 入场条件表达式
     lots           JSONB         NOT NULL DEFAULT '{}',   -- 仓库: 拍品数、档次、拍品间隔和带入覆盖率
     auction        JSONB         NOT NULL DEFAULT '{}',   -- 拍卖参数
     bots           JSONB         NOT NULL DEFAULT '{}',   -- 每个模式出场的人机风格和权重
@@ -465,7 +470,12 @@ CREATE TABLE IF NOT EXISTS venues
     simulation     JSONB         NOT NULL DEFAULT '{}',   -- 保存时的模拟结果
     created_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    deleted_at     TIMESTAMPTZ
+    deleted_at     TIMESTAMPTZ,
+    CONSTRAINT chk_venues_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_venues_code ON venues (code);
@@ -657,7 +667,7 @@ CREATE TABLE IF NOT EXISTS shop_items
     goods          JSONB         NOT NULL DEFAULT '{}', -- 一份商品 reward.Bundle, 数量为正数
     price          JSONB         NOT NULL DEFAULT '{}', -- 一份的价格 reward.Bundle, 数量为正数, 为空时免费
     original_price JSONB         NOT NULL DEFAULT '{}', -- 原价, 只用于展示折扣
-    requirements   JSONB         NOT NULL DEFAULT '[]', -- 购买条件 []condition.Condition
+    requirements   JSONB         NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 购买条件表达式
     limits         JSONB         NOT NULL DEFAULT '{}', -- 每人限购的份数: total、daily、season, 0 表示不限
     stock          BIGINT,                              -- 全服剩余库存, 为空时不限
     sold           BIGINT        NOT NULL DEFAULT 0,    -- 已售出的份数, 退款时扣回
@@ -667,7 +677,12 @@ CREATE TABLE IF NOT EXISTS shop_items
     created_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     deleted_at     TIMESTAMPTZ,
-    CONSTRAINT chk_shop_items_stock CHECK (stock >= 0)
+    CONSTRAINT chk_shop_items_stock CHECK (stock >= 0),
+    CONSTRAINT chk_shop_items_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_shop_items_code ON shop_items (code);
@@ -680,6 +695,7 @@ CREATE TABLE IF NOT EXISTS shop_orders
     id              BIGSERIAL PRIMARY KEY,
     user_id         BIGINT      NOT NULL,
     idempotency_key VARCHAR(64) NOT NULL,                -- 幂等键, 同一用户内唯一
+    agent_token_id  BIGINT      NOT NULL DEFAULT 0,
     shop_item_id    BIGINT      NOT NULL,
     item_code       VARCHAR(32) NOT NULL,
     name            VARCHAR(64) NOT NULL,                -- 下单时的商品名称
@@ -693,6 +709,7 @@ CREATE TABLE IF NOT EXISTS shop_orders
     CONSTRAINT chk_shop_orders_quantity CHECK (quantity > 0)
 );
 
+CREATE INDEX IF NOT EXISTS idx_shop_orders_agent_day ON shop_orders (agent_token_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_shop_orders_user_id ON shop_orders (user_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_shop_orders_idempotency_key ON shop_orders (user_id, idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_shop_orders_shop_item_id ON shop_orders (shop_item_id);
@@ -768,14 +785,21 @@ CREATE TABLE IF NOT EXISTS mail_broadcasts
     title             VARCHAR(64)   NOT NULL,
     content           VARCHAR(2000) NOT NULL DEFAULT '',
     attachments       JSONB         NOT NULL DEFAULT '{}', -- 附件 reward.Bundle
-    requirements      JSONB         NOT NULL DEFAULT '[]', -- 收件条件, 需要全部满足
+    requirements      JSONB         NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 收件条件表达式
+    archived_expanded BIGINT        NOT NULL DEFAULT 0, -- 已清理的投递记录数
+    archived_claimed  BIGINT        NOT NULL DEFAULT 0, -- 已清理的领取记录数
     registered_before TIMESTAMPTZ,                        -- 只发给这个时间之前注册的用户, 为空时不限
     expires_at        TIMESTAMPTZ   NOT NULL,             -- 展开的邮件同时过期
     idempotency_key   VARCHAR(64)   NOT NULL,             -- 幂等键, 重复提交只发送一次
     created_by        BIGINT        NOT NULL DEFAULT 0,
     revoked_at        TIMESTAMPTZ,
     revoked_by        BIGINT        NOT NULL DEFAULT 0,
-    created_at        TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    created_at        TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_mail_broadcasts_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_mail_broadcasts_expires_at ON mail_broadcasts (expires_at);
@@ -793,13 +817,18 @@ CREATE TABLE IF NOT EXISTS missions
     metric       VARCHAR(64)  NOT NULL,              -- 统计指标, 如 matches、profit:chip
     target       BIGINT       NOT NULL,              -- 指标达到这个值时完成
     reward       JSONB        NOT NULL DEFAULT '{}', -- 奖励 reward.Bundle, 数量为正数
-    requirements JSONB        NOT NULL DEFAULT '[]', -- 领取条件 []condition.Condition
+    requirements JSONB        NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 领取条件表达式
     sort_order   INTEGER      NOT NULL DEFAULT 0,    -- 同一周期内从小到大排列
     is_enabled   BOOLEAN      NOT NULL DEFAULT FALSE,
     created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     deleted_at   TIMESTAMPTZ,
-    CONSTRAINT chk_missions_target CHECK (target > 0)
+    CONSTRAINT chk_missions_target CHECK (target > 0),
+    CONSTRAINT chk_missions_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_missions_code ON missions (code);
@@ -909,7 +938,7 @@ CREATE TABLE IF NOT EXISTS redeem_batches
     id              BIGSERIAL PRIMARY KEY,
     name            VARCHAR(64) NOT NULL,              -- 兑换成功后展示给玩家, 也是流水的备注
     reward          JSONB       NOT NULL DEFAULT '{}', -- 兑换一次得到的奖励 reward.Bundle, 数量为正数
-    requirements    JSONB       NOT NULL DEFAULT '[]', -- 使用条件 []condition.Condition, 需要全部满足
+    requirements    JSONB       NOT NULL DEFAULT ('{"op":"and","children":[]}'::jsonb), -- 使用条件表达式
     max_uses        INTEGER     NOT NULL,              -- 每个兑换码可以被多少个用户兑换, 1 为单次使用, 0 表示不限
     user_limit      INTEGER     NOT NULL,              -- 每个用户最多兑换这个批次中的几个兑换码, 0 表示不限
     code_count      INTEGER     NOT NULL,              -- 兑换码的个数, 生成后不变
@@ -921,7 +950,12 @@ CREATE TABLE IF NOT EXISTS redeem_batches
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at      TIMESTAMPTZ,
     CONSTRAINT chk_redeem_batches_max_uses CHECK (max_uses >= 0),
-    CONSTRAINT chk_redeem_batches_user_limit CHECK (user_limit >= 0)
+    CONSTRAINT chk_redeem_batches_user_limit CHECK (user_limit >= 0),
+    CONSTRAINT chk_redeem_batches_requirements CHECK (
+        jsonb_typeof(requirements) = 'object' AND
+        ((requirements ? 'op') <> (requirements ? 'fact')) AND
+        NOT (requirements ?| ARRAY['root','version'])
+    )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_redeem_batches_idempotency_key ON redeem_batches (idempotency_key);

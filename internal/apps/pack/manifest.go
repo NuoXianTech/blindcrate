@@ -78,7 +78,7 @@ type pack struct {
 	digest   string
 	size     int64
 	contents map[string]Content   // 按配置种类, 只有 manifest 中列出的种类
-	images   map[string]*zip.File // 按包中的路径, 如 images/item/ab/abcd.webp
+	assets   map[string]*zip.File // 按包中的路径, 如 images/item/ab/abcd.webp
 }
 
 func packErrorf(format string, args ...any) error {

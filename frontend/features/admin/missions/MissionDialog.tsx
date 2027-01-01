@@ -1,10 +1,10 @@
 'use client';
 
-import {useId, useState} from 'react';
+import {ResourceSelect} from '@/components/form/ResourceSelect';
+import {useState} from 'react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
-import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select';
 import {Skeleton} from '@/components/ui/skeleton';
@@ -13,16 +13,15 @@ import {
   BundleEditor,
   ConditionEditor,
   fromBundleDrafts,
-  fromConditionDrafts,
+  readCondition,
+  type ConditionDraft,
   toBundleDrafts,
-  toConditionDrafts,
-  type ScopeOption,
 } from '@/features/admin/editors';
 import {FieldGroup, InputField, SwitchField} from '@/features/admin/venues/Fields';
 import {SubmitButton} from '@/components/form';
 import {check, useSubmit} from '@/hooks/use-submit';
 import {MissionAdminService} from '@/lib/services/mission/admin';
-import type {ConditionType} from '@/lib/services/condition';
+import type {ConditionCatalog} from '@/lib/services/condition';
 import type {CodeLabel} from '@/lib/services/core';
 import type {AdminItem} from '@/lib/services/item';
 import type {AdminMission, MissionCycle, MissionRequest} from '@/lib/services/mission';
@@ -33,20 +32,18 @@ import {
   CODE_PATTERN,
   DEFAULT_CYCLE,
   MAX_BUNDLE_LINES,
-  MAX_REQUIREMENTS,
   MAX_SORT_ORDER,
   MAX_TARGET,
   metricCurrency,
 } from './constants';
 
-/** 编辑任务用到的物品、货币、周期、指标、条件类型和统计范围 */
+/** 编辑任务用到的物品、货币、周期、指标和条件类型 */
 export interface MissionFormOptions {
   items: AdminItem[];
   currencies: Currency[];
   cycles: CodeLabel[];
   metrics: StatMetric[];
-  types: ConditionType[];
-  scopes: ScopeOption[];
+  types: ConditionCatalog;
   loaded: boolean;
 }
 
@@ -105,12 +102,11 @@ export function MissionDialog({target, options, onClose, onSaved}: MissionDialog
  * 任务表单
  */
 function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProps, 'target'> & { target: MissionTarget }) {
-  const scopeListID = useId();
   const {pending, submit} = useSubmit();
   // 编辑和复制时以已有任务为初始值, 复制时代码留空
   const source = target.mode === 'new' ? null : target.mission;
   const editing = target.mode === 'edit' ? target.mission : null;
-  const {items, currencies, cycles, metrics, types, scopes} = options;
+  const {items, currencies, cycles, metrics, types} = options;
 
   const [code, setCode] = useState(editing?.code ?? '');
   const [name, setName] = useState(source?.name ?? '');
@@ -123,7 +119,7 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
   const [sortOrder, setSortOrder] = useState(String(source?.sort_order ?? 0));
   const [isEnabled, setIsEnabled] = useState(source?.is_enabled ?? true);
   const [reward, setReward] = useState(() => toBundleDrafts(source?.reward ?? {}, currencies));
-  const [requirements, setRequirements] = useState(() => toConditionDrafts(source?.requirements ?? [], types, currencies));
+  const [requirements, setRequirements] = useState<ConditionDraft>(() => source?.requirements ?? {op: 'and', children: []});
 
   const currency = metricCurrency(metric, currencies);
   const unknownMetric = metric && !metrics.some((m) => m.key === metric);
@@ -143,7 +139,7 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
       metric,
       target: goal!,
       reward: fromBundleDrafts(reward, currencies, '奖励'),
-      requirements: fromConditionDrafts(requirements, types, '任务条件', currencies),
+      requirements: readCondition(requirements, types, '任务条件'),
       sort_order: sort!,
       is_enabled: isEnabled,
     };
@@ -248,23 +244,8 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-2">
             <Label htmlFor="mission-scope">统计范围</Label>
-            <Input
-              id="mission-scope"
-              list={scopeListID}
-              maxLength={64}
-              placeholder="如 all、mode:ranked"
-              className="font-mono"
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-              disabled={pending}
-            />
-            <datalist id={scopeListID}>
-              {scopes.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </datalist>
+            <ResourceSelect id="mission-scope" audience="admin" source="scope" allowCustom maxLength={64}
+              placeholder="选择或输入统计范围" value={scope} onChange={setScope} disabled={pending} />
           </div>
           <InputField
             id="mission-target"
@@ -291,14 +272,13 @@ function MissionForm({target, options, onClose, onSaved}: Omit<MissionDialogProp
         />
       </FieldGroup>
 
-      <FieldGroup title="任务条件" help={`领取时需要全部满足, 不满足时玩家能看到任务但不能领取; 最多 ${MAX_REQUIREMENTS} 个`}>
+      <FieldGroup title="任务条件" help="留空表示不限制。可组合多个条件，也可直接编辑 JSON。">
         <ConditionEditor
-          drafts={requirements}
+          draft={requirements}
           onChange={setRequirements}
-          types={types}
+          catalog={types}
           items={items}
           currencies={currencies}
-          max={MAX_REQUIREMENTS}
           empty="没有任务条件, 所有玩家都能领取"
           disabled={pending}
         />

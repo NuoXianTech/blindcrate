@@ -1,3 +1,4 @@
+import {ConditionProgress} from '@/features/condition/ConditionProgress';
 import {Bot, Info, LoaderCircle, Swords} from 'lucide-react';
 import {cn} from 'cn';
 import {Badge} from '@/components/ui/badge';
@@ -7,7 +8,7 @@ import {MODES, type ModeKind} from '@/features/auction/mode';
 import type {ProfitCap, Venue, ValueRange} from '@/lib/services/venue';
 import {formatAmount} from '@/lib/utils';
 import {CarryPicker} from './CarryPicker';
-import {EntryCost, RequirementList} from './VenueInfo';
+import {EntryCost} from './VenueInfo';
 
 /**
  * 大厅里的一张地图: 简介、入场代价、货仓价值区间、入场条件, 以及人机和排位两个入口
@@ -76,7 +77,7 @@ export function VenueCard({venue: v, carry, decimals, busy, queued, disabled, on
           </dd>
         </dl>
 
-        {v.requirements.length > 0 && <RequirementList venue={v} />}
+        <ConditionProgress result={v.requirements} />
 
         <div className="mt-auto grid gap-2 sm:grid-cols-2">
           {modes.map(({kind, enabled, range, icon: Icon}) => (
@@ -124,7 +125,7 @@ function ProfitCapLine({cap, currency, decimals}: { cap: ProfitCap; currency: st
   return (
     <span
       className={cn('flex items-center justify-between gap-2 text-xs whitespace-nowrap', reached ? 'text-quality-red' : 'text-muted-foreground')}
-      title={`${global ? '全部地图' : '这张地图'}今日人机和 AI 模式合计净收益 / 每日上限。${reached ? '已达上限，后续转为练习局' : '达到上限后转为练习局'}`}
+      title={`${global ? '全部地图' : '这张地图'}今天的人机净收益 / 每日上限; ${reached ? '已达上限, 今天的人机对局都是练习局' : '达到上限后, 今天的人机对局转为练习局'}`}
     >
       {global ? '今日收益' : '本图今日'}
       <span className="flex items-center gap-1 font-mono tabular-nums">

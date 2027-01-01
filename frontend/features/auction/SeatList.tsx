@@ -58,7 +58,7 @@ export function SeatList({view, lot, players, decimals, revealed}: {
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex items-center gap-1.5">
                 <span className="truncate text-sm font-medium" title={p.nickname}>{p.nickname}</span>
-                {p.is_agent && <Badge variant="secondary" className="px-1.5">AI</Badge>}
+                {p.is_agent && <Badge variant="secondary" className="px-1.5" title="该账号由智能体发起对局，玩家可共同操作">智能体</Badge>}
                 {p.is_self && <Badge variant="outline" className="px-1.5">我</Badge>}
               </span>
               <span className="font-mono text-xs text-muted-foreground tabular-nums">
