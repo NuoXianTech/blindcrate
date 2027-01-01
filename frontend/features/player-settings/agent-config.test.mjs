@@ -36,7 +36,7 @@ test('connection check reports only effective permissions and rejects incomplete
     checkin: false, claim_mail: false, claim_missions: true, buy_shop: false, sell_collectibles: true,
   };
   assert.deepEqual(capabilitySummary({structuredContent: {...data, checkin: true, claim_mail: true}}),
-    ['每日签到', '领取邮件奖励', '领取任务奖励', '出售藏品']);
+      ['每日签到', '领取邮件奖励', '领取任务奖励', '出售藏品']);
   assert.deepEqual(capabilitySummary({structuredContent: data}), ['领取任务奖励', '出售藏品']);
   assert.deepEqual(capabilitySummary({structuredContent: {...data, claim_missions: false, sell_collectibles: false}}), []);
   for (const invalid of [null, {}, {isError: true, structuredContent: data}, {structuredContent: {pve: true}},
