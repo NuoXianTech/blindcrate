@@ -31,6 +31,9 @@ import (
 
 // Capabilities 只描述授权，不代表满足入场条件、还有预算或当前可以操作。
 type Capabilities struct {
+	ClaimMissions  bool         `json:"claim_missions"`
+	BuyShop        bool         `json:"buy_shop"`
+	SellDuplicates bool         `json:"sell_duplicates"`
 	PVE            bool         `json:"pve"`
 	Ranked         bool         `json:"ranked"`
 	UseItems       bool         `json:"use_items"`
@@ -47,7 +50,11 @@ func (t Token) Capabilities(cfg *settings.AgentSettings) Capabilities {
 	pve, ranked := hasVenue && t.Allows(cfg, "pve"), hasVenue && t.Allows(cfg, "ranked")
 	// 不返回交集中的编码，避免向调用方披露管理员排除的地图。
 	playable := pve || ranked
+	active := cfg.Enabled && !t.Paused
 	return Capabilities{
+		ClaimMissions:  active && cfg.ClaimMissions && t.Limits.ClaimMissions,
+		BuyShop:        active && cfg.BuyShop && t.Limits.BuyShop,
+		SellDuplicates: active && cfg.SellDuplicates && t.Limits.SellDuplicates,
 		PVE:            pve,
 		Ranked:         ranked,
 		UseItems:       t.UseItems && playable,

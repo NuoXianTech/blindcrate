@@ -114,7 +114,7 @@ func newSecret() (string, []byte) {
 
 func (t *Token) validate(q *gorm.DB) error {
 	t.Name = strings.TrimSpace(t.Name)
-	if t.Name == "" || !t.Limits.valid() || t.Limits.DisablePVE && !t.Ranked || !t.UseItems && len(t.Limits.Items) > 0 {
+	if t.Name == "" || !t.Limits.valid() || !t.UseItems && len(t.Limits.Items) > 0 {
 		return fault.Invalid(fault.InvalidParams)
 	}
 	cfg, err := settings.Agent.Load(q)
@@ -126,6 +126,9 @@ func (t *Token) validate(q *gorm.DB) error {
 	}
 	if t.Ranked && !cfg.Ranked {
 		return fault.Forbidden("未开放智能体排位")
+	}
+	if err := t.Limits.validateAutomation(cfg, t.Ranked); err != nil {
+		return err
 	}
 	if err := t.Limits.validateVenues(q, cfg); err != nil {
 		return err
@@ -210,4 +213,14 @@ func Authenticate(tx *gorm.DB, raw string) (*Token, error) {
 		}
 	}
 	return t, nil
+}
+
+func (l Limits) validateAutomation(cfg *settings.AgentSettings, ranked bool) error {
+	if l.ClaimMissions && !cfg.ClaimMissions || l.BuyShop && !cfg.BuyShop || l.SellDuplicates && !cfg.SellDuplicates {
+		return fault.Forbidden("管理员未开放所选的智能体权限")
+	}
+	if l.DisablePVE && !ranked && !l.ClaimMissions && !l.BuyShop && !l.SellDuplicates {
+		return fault.Invalid("请至少选择一项智能体权限")
+	}
+	return nil
 }

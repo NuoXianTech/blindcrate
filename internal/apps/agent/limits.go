@@ -34,13 +34,16 @@ import (
 
 // 地图授权必须显式指定。设置每日预算后只允许消耗明确列出的货币。
 type Limits struct {
-	DisablePVE bool                        `json:"disable_pve"`
-	DailyGames int64                       `json:"daily_games"`
-	MaxCarry   int64                       `json:"max_carry"`
-	DailySpend map[string]int64            `json:"daily_spend,omitempty"`
-	Venues     options.Scope[options.Code] `json:"venues" binding:"required"`
-	Items      []uint64                    `json:"items,omitempty"`
-	History    bool                        `json:"history"`
+	ClaimMissions  bool                        `json:"claim_missions"`
+	BuyShop        bool                        `json:"buy_shop"`
+	SellDuplicates bool                        `json:"sell_duplicates"`
+	DisablePVE     bool                        `json:"disable_pve"`
+	DailyGames     int64                       `json:"daily_games"`
+	MaxCarry       int64                       `json:"max_carry"`
+	DailySpend     map[string]int64            `json:"daily_spend,omitempty"`
+	Venues         options.Scope[options.Code] `json:"venues" binding:"required"`
+	Items          []uint64                    `json:"items,omitempty"`
+	History        bool                        `json:"history"`
 }
 
 func (l Limits) valid() bool {

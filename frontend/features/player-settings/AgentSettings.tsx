@@ -19,6 +19,12 @@ import {formatDateTime} from '@/lib/utils';
 import {AgentGuide, ConnectionCheck} from './AgentConnection';
 import {readLimits, type BudgetRow} from './agent-config';
 
+const automationOptions = [
+  {key: 'claim_missions', label: '领取任务奖励', hint: '领取已完成任务的奖励。'},
+  {key: 'buy_shop', label: '购买商店商品', hint: '允许使用你的余额购买商品和道具。'},
+  {key: 'sell_duplicates', label: '出售重复藏品', hint: '出售后每种藏品至少保留一件。'},
+] as const;
+
 function CopyField({label, value}: { label: string; value: string }) {
   const copy = async () => {
     try {
@@ -79,6 +85,7 @@ export function AgentSettings() {
 
   const {tokens, settings} = data;
   const modes = [settings.pve && '人机', settings.ranked && '排位'].filter(Boolean);
+  const available = settings.enabled && (modes.length > 0 || automationOptions.some(({key}) => settings[key]));
   const url = `${window.location.origin}/api/v1/mcp`;
   const handleFailure = async (err: unknown) => {
     if (err instanceof CancelledError) return;
@@ -146,12 +153,12 @@ export function AgentSettings() {
 
   return (
     <div className="flex min-w-0 flex-col gap-4 text-sm">
-      {settings.enabled && modes.length > 0 ? (
+      {available ? (
         <>
           <div className="grid min-w-0 gap-2">
             <h3 className="font-medium">MCP 地址 <span className="text-xs font-normal text-muted-foreground">v{data.version}</span></h3>
             <CopyField label="MCP 地址" value={url} />
-            <p className="text-muted-foreground">开放{modes.join('、')}模式，每个账号每天最多 {settings.daily_limit} 局。</p>
+            {modes.length > 0 && <p className="text-muted-foreground">开放{modes.join('、')}模式，每个账号每天最多 {settings.daily_limit} 局。</p>}
             {settings.venue_mode === 'none' && <p className="text-muted-foreground">管理员已禁止智能体进入所有地图。</p>}
             <AgentGuide url={url} />
           </div>
@@ -189,7 +196,8 @@ export function AgentSettings() {
                   {t.paused && <span className="rounded bg-muted px-2 py-0.5 text-xs">已暂停</span>}
                 </div>
                 <div className="break-all text-xs leading-5 text-muted-foreground">
-                  <p>{[!t.limits.disable_pve && '人机', t.ranked && '排位', t.use_items && '可用道具', t.limits.history && '账号战绩'].filter(Boolean).join(' · ')}</p>
+                  <p>{[!t.limits.disable_pve && '人机', t.ranked && '排位', t.use_items && '可用道具', t.limits.history && '账号战绩',
+                    ...automationOptions.map(({key, label}) => t.limits[key] && (settings[key] ? label : label + '（管理员已关闭）'))].filter(Boolean).join(' · ')}</p>
                   {t.limits.daily_games > 0 && <p>每天最多 {t.limits.daily_games} 局</p>}
                   {t.limits.max_carry > 0 && <p>单局带入上限 {t.limits.max_carry}</p>}
                   {t.limits.daily_spend && <p>每日预算 {Object.entries(t.limits.daily_spend).map(([code, n]) => `${currencyNames.labels.get(code)?.label ?? code} ${n}`).join('、')}</p>}
@@ -206,7 +214,7 @@ export function AgentSettings() {
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" disabled={busy || !!secret || !!editing || !settings.enabled || !modes.length}
+                  <Button size="sm" variant="outline" disabled={busy || !!secret || !!editing || !available}
                     onClick={() => {
                       setConfirm(null);
                       setEditing(t);
@@ -245,6 +253,11 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
   const [useItems, setUseItems] = useState(token?.use_items ?? false);
   const [pve, setPve] = useState(!token?.limits.disable_pve);
   const [history, setHistory] = useState(token?.limits.history ?? false);
+  const [automation, setAutomation] = useState({
+    claim_missions: settings.claim_missions && !!token?.limits.claim_missions,
+    buy_shop: settings.buy_shop && !!token?.limits.buy_shop,
+    sell_duplicates: settings.sell_duplicates && !!token?.limits.sell_duplicates,
+  });
   const [ranked, setRanked] = useState(settings.ranked && !!token?.ranked);
 
   const submit = (form: FormData) => {
@@ -257,7 +270,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
       toast.error(err instanceof Error ? err.message : '请检查密钥限制');
       return;
     }
-    void save({name: name.trim(), ranked, use_items: useItems, limits}, Number(days));
+    void save({name: name.trim(), ranked, use_items: useItems, limits: {...limits, ...automation}}, Number(days));
   };
 
   return (
@@ -278,6 +291,21 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
           <SelectContent>{['1', '7', '30', '90'].map((d) => <SelectItem key={d} value={d}>{d} 天</SelectItem>)}</SelectContent>
         </Select>}
       </div>
+      <fieldset className="grid gap-3 rounded-md border p-3">
+        <legend className="px-1 font-medium">任务与交易</legend>
+        {automationOptions.map(({key, label, hint}) => (
+          <div key={key} className="flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <Label htmlFor={key}>{label}</Label>
+              <p className="text-xs text-muted-foreground" id={key + '-hint'}>
+                {settings[key] ? hint : token?.limits[key] ? '管理员已关闭，保存时将移除此授权。' : '管理员暂未开放。'}
+              </p>
+            </div>
+            <Switch id={key} aria-describedby={key + '-hint'} checked={automation[key]} disabled={busy || !settings[key]}
+              onCheckedChange={(checked) => setAutomation((prev) => ({...prev, [key]: checked}))} />
+          </div>
+        ))}
+      </fieldset>
       {settings.pve && (
         <div className="flex items-center justify-between">
           <Label htmlFor="allow-agent-pve">允许参加人机对局</Label>
@@ -341,11 +369,11 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
         </fieldset>
       </details>
       <div className="space-y-1 border-l-2 border-primary/40 pl-3 leading-6 text-muted-foreground">
-        <p>智能体可用你的账号竞拍，按地图规则支付入场代价和成交价，拍得的藏品进入你的背包。智能体可查看余额和段位。</p>
+        <p>智能体可查看余额和段位。授权对局后，智能体可用你的账号竞拍，按地图规则支付入场代价和成交价。</p>
         <p>人机模式与手动游玩共用收益额度。达到地图或全局上限后转为练习局，仍计入每日局数。</p>
         {ranked && <p className="font-medium text-foreground">排位会影响你的段位分，挂机可能导致禁赛。</p>}
       </div>
-      <Button type="submit" disabled={busy || !name.trim() || (!token && full) || (!(settings.pve && pve) && !ranked)}>
+      <Button type="submit" disabled={busy || !name.trim() || (!token && full) || (!(settings.pve && pve) && !ranked && !Object.values(automation).some(Boolean))}>
         {busy ? <LoaderCircle className="animate-spin" /> : <KeyRound />}
         {token ? '保存权限' : full ? '已达到 10 个密钥上限' : '创建密钥'}
       </Button>

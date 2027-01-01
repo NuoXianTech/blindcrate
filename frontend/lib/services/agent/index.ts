@@ -1,7 +1,13 @@
 import type {ResourceScope} from '../options';
 import {BaseService, captchaConfig} from '../core';
 
-export interface AgentLimits {
+export interface AgentAutomation {
+  claim_missions: boolean;
+  buy_shop: boolean;
+  sell_duplicates: boolean;
+}
+
+export interface AgentLimits extends AgentAutomation {
   disable_pve: boolean;
   daily_games: number;
   max_carry: number;
@@ -28,7 +34,7 @@ export interface AgentToken extends AgentPermissions {
 
 export interface AgentAccess {
   version: string;
-  settings: {
+  settings: AgentAutomation & {
     enabled: boolean;
     pve: boolean;
     ranked: boolean;

@@ -12602,6 +12602,12 @@
                 "venues"
             ],
             "properties": {
+                "buy_shop": {
+                    "type": "boolean"
+                },
+                "claim_missions": {
+                    "type": "boolean"
+                },
                 "daily_games": {
                     "type": "integer"
                 },
@@ -12626,6 +12632,9 @@
                 },
                 "max_carry": {
                     "type": "integer"
+                },
+                "sell_duplicates": {
+                    "type": "boolean"
                 },
                 "venues": {
                     "$ref": "#/definitions/options.ScopeData-options_Code"
@@ -12724,6 +12733,12 @@
         "agentapi.AccessSettings": {
             "type": "object",
             "properties": {
+                "buy_shop": {
+                    "type": "boolean"
+                },
+                "claim_missions": {
+                    "type": "boolean"
+                },
                 "daily_limit": {
                     "type": "integer"
                 },
@@ -12734,6 +12749,9 @@
                     "type": "boolean"
                 },
                 "ranked": {
+                    "type": "boolean"
+                },
+                "sell_duplicates": {
                     "type": "boolean"
                 },
                 "venue_mode": {

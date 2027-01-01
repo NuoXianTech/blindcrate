@@ -64,11 +64,14 @@ func init() {
 
 // AccessSettings 不返回管理员配置的地图编码，玩家可选范围由资源查询接口过滤。
 type AccessSettings struct {
-	Enabled    bool         `json:"enabled"`
-	PVE        bool         `json:"pve"`
-	Ranked     bool         `json:"ranked"`
-	DailyLimit int          `json:"daily_limit"`
-	VenueMode  options.Mode `json:"venue_mode"`
+	ClaimMissions  bool         `json:"claim_missions"`
+	BuyShop        bool         `json:"buy_shop"`
+	SellDuplicates bool         `json:"sell_duplicates"`
+	Enabled        bool         `json:"enabled"`
+	PVE            bool         `json:"pve"`
+	Ranked         bool         `json:"ranked"`
+	DailyLimit     int          `json:"daily_limit"`
+	VenueMode      options.Mode `json:"venue_mode"`
 }
 
 type Access struct {
@@ -110,6 +113,7 @@ func List(c *gin.Context) {
 	reply.OK(c, Access{
 		Version: agentmcp.Version, Tokens: tokens,
 		Settings: AccessSettings{
+			ClaimMissions: cfg.ClaimMissions, BuyShop: cfg.BuyShop, SellDuplicates: cfg.SellDuplicates,
 			Enabled: cfg.Enabled, PVE: cfg.PVE, Ranked: cfg.Ranked,
 			DailyLimit: cfg.DailyLimit, VenueMode: cfg.Venues.Mode(),
 		},
@@ -138,7 +142,9 @@ func Create(c *gin.Context) {
 		reply.Fail(c, err, "[Agent] create")
 		return
 	}
-	audit.Record(c, t.UserID, audit.ScopeUser, actionCreate, "agent_token", t.ID, map[string]interface{}{"ranked": t.Ranked, "use_items": t.UseItems, "days": req.Days})
+	detail := permissionFields(t)
+	detail["days"] = req.Days
+	audit.Record(c, t.UserID, audit.ScopeUser, actionCreate, "agent_token", t.ID, detail)
 	reply.OK(c, Created{Key: raw, Token: t})
 }
 

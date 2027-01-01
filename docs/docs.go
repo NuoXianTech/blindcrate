@@ -12611,6 +12611,12 @@ const docTemplate = `{
                 "venues"
             ],
             "properties": {
+                "buy_shop": {
+                    "type": "boolean"
+                },
+                "claim_missions": {
+                    "type": "boolean"
+                },
                 "daily_games": {
                     "type": "integer"
                 },
@@ -12635,6 +12641,9 @@ const docTemplate = `{
                 },
                 "max_carry": {
                     "type": "integer"
+                },
+                "sell_duplicates": {
+                    "type": "boolean"
                 },
                 "venues": {
                     "$ref": "#/definitions/options.ScopeData-options_Code"
@@ -12733,6 +12742,12 @@ const docTemplate = `{
         "agentapi.AccessSettings": {
             "type": "object",
             "properties": {
+                "buy_shop": {
+                    "type": "boolean"
+                },
+                "claim_missions": {
+                    "type": "boolean"
+                },
                 "daily_limit": {
                     "type": "integer"
                 },
@@ -12743,6 +12758,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "ranked": {
+                    "type": "boolean"
+                },
+                "sell_duplicates": {
                     "type": "boolean"
                 },
                 "venue_mode": {

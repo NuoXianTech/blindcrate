@@ -1,6 +1,10 @@
 definitions:
   agent.Limits:
     properties:
+      buy_shop:
+        type: boolean
+      claim_missions:
+        type: boolean
       daily_games:
         type: integer
       daily_spend:
@@ -18,6 +22,8 @@ definitions:
         type: array
       max_carry:
         type: integer
+      sell_duplicates:
+        type: boolean
       venues:
         $ref: '#/definitions/options.ScopeData-options_Code'
     required:
@@ -84,6 +90,10 @@ definitions:
     type: object
   agentapi.AccessSettings:
     properties:
+      buy_shop:
+        type: boolean
+      claim_missions:
+        type: boolean
       daily_limit:
         type: integer
       enabled:
@@ -91,6 +101,8 @@ definitions:
       pve:
         type: boolean
       ranked:
+        type: boolean
+      sell_duplicates:
         type: boolean
       venue_mode:
         $ref: '#/definitions/options.Mode'

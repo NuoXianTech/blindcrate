@@ -94,12 +94,7 @@ func TestSettingResourceFields(t *testing.T) {
 }
 
 func TestSettingScopes(t *testing.T) {
-	old := options.Default
-	options.Default = options.Registry{}
-	t.Cleanup(func() { options.Default = old })
-	options.Register(&options.Default, "venue", options.Source[options.Code]{List: func(*gorm.DB) ([]options.Choice, error) {
-		return []options.Choice{{Value: "dock", Label: "码头"}, {Value: "closed", Label: "停用", Disabled: true}}, nil
-	}})
+	registerTestVenues(t)
 	options.Register(&options.Default, "item", options.Source[options.ID]{List: func(*gorm.DB) ([]options.Option[options.ID], error) {
 		return []options.Option[options.ID]{{Value: ^options.ID(0), Label: "道具"}}, nil
 	}})
@@ -140,5 +135,35 @@ func TestSettingScopes(t *testing.T) {
 		if value.(*testGroup).Venues.Mode() != options.None {
 			t.Fatal("invalid stored scope granted access")
 		}
+	}
+}
+
+func registerTestVenues(t *testing.T) {
+	t.Helper()
+	old := options.Default
+	options.Default = options.Registry{}
+	t.Cleanup(func() { options.Default = old })
+	options.Register(&options.Default, "venue", options.Source[options.Code]{List: func(*gorm.DB) ([]options.Choice, error) {
+		return []options.Choice{{Value: "dock", Label: "码头"}, {Value: "closed", Label: "停用", Disabled: true}}, nil
+	}})
+}
+
+func TestAgentAutomationSettings(t *testing.T) {
+	registerTestVenues(t)
+	g := Agent.g
+	cur := g.defaults()
+	view := g.view(&Setting{}, cur, nil)
+	for _, key := range []string{"claim_missions", "buy_shop", "sell_duplicates"} {
+		if view.Value[key] != false {
+			t.Fatalf("%s must default to off", key)
+		}
+	}
+	next, err := g.merge(nil, cur, nil, json.RawMessage(`{"claim_missions":true,"buy_shop":true,"sell_duplicates":true}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := next.(*AgentSettings)
+	if !cfg.ClaimMissions || !cfg.BuyShop || !cfg.SellDuplicates || len(g.diff(cur, nil, next)) != 3 {
+		t.Fatal(cfg)
 	}
 }

@@ -1,4 +1,4 @@
-import type {AgentLimits} from '@/lib/services/agent';
+import type {AgentAutomation, AgentLimits} from '@/lib/services/agent';
 
 function amount(value: string, label: string, min = 1) {
   const n = Number(value);
@@ -9,7 +9,7 @@ function amount(value: string, label: string, min = 1) {
 export type BudgetRow = {currency: string; amount: string};
 
 export function readLimits(data: FormData, pve: boolean, history: boolean, venues: AgentLimits['venues'],
-    rows: BudgetRow[], selected: string[]): AgentLimits {
+    rows: BudgetRow[], selected: string[]): Omit<AgentLimits, keyof AgentAutomation> {
   const get = (name: string) => String(data.get(name) ?? '').trim();
   const budget = new Map<string, number>();
   if (rows.length > 64 || selected.length > 256) throw new Error('最多设置 64 种货币和 256 种道具');
