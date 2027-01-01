@@ -35,6 +35,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/captcha"
+	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
 	"gorm.io/gorm"
 )
@@ -56,8 +57,9 @@ type missionInfo struct {
 	Reward    []reward.Line `json:"reward"`
 }
 type missionList struct {
-	Missions  []missionInfo `json:"missions"`
-	Claimable int           `json:"claimable"`
+	ClaimBlocked *failure      `json:"claim_blocked,omitempty" jsonschema:"智能体无法领取的原因，claimable 仍表示玩家可领状态"`
+	Missions     []missionInfo `json:"missions"`
+	Claimable    int           `json:"claimable"`
 }
 type missionInput struct {
 	Code string `json:"code"`
@@ -78,7 +80,14 @@ func listMissions(ctx context.Context, c caller, _ struct{}) (missionList, error
 	if err != nil {
 		return missionList{}, err
 	}
+	policy, err := settings.Captcha.Load(db.DB(ctx))
+	if err != nil {
+		return missionList{}, err
+	}
 	out := missionList{Missions: []missionInfo{}, Claimable: data.Claimable}
+	if captcha.RequiresHuman(policy, captcha.SceneMission) {
+		out.ClaimBlocked = blockedBy(fault.Forbidden(manualMission))
+	}
 	for _, group := range data.Groups {
 		for _, m := range group.Missions {
 			out.Missions = append(out.Missions, missionInfo{Code: m.Code, Name: m.Name, Cycle: m.Cycle, ResetsAt: group.ResetsAt,

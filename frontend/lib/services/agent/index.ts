@@ -35,6 +35,8 @@ export interface AgentToken extends AgentPermissions {
 export interface AgentAccess {
   version: string;
   settings: AgentAutomation & {
+    mission_requires_captcha: boolean;
+    shop_requires_captcha: boolean;
     enabled: boolean;
     pve: boolean;
     ranked: boolean;

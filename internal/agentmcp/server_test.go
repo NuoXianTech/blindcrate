@@ -394,6 +394,36 @@ func TestHistoryVenueSQL(t *testing.T) {
 	}
 }
 
+func TestAutomationBlockers(t *testing.T) {
+	for _, tc := range []struct {
+		err               error
+		code, next, field string
+	}{
+		{fault.Forbidden(manualMission), "CAPTCHA_REQUIRED", "handoff", "claim_blocked"},
+		{fault.Forbidden(manualShop), "CAPTCHA_REQUIRED", "handoff", "purchase_blocked"},
+		{fault.Conflict(match.AgentPurchaseInMatch), "MATCH_IN_PROGRESS", "wait_for_match_end", "purchase_blocked"},
+	} {
+		blocked := blockedBy(tc.err)
+		if blocked.Code != tc.code || blocked.Next != tc.next || blocked.Retryable || *blocked != failureOf(tc.err) {
+			t.Fatal(blocked)
+		}
+		var data, clear any
+		if tc.field == "claim_blocked" {
+			data, clear = missionList{ClaimBlocked: blocked, Claimable: 1}, missionList{}
+		} else {
+			data, clear = catalog{PurchaseBlocked: blocked}, catalog{}
+		}
+		raw, err := json.Marshal(data)
+		if err != nil || !strings.Contains(string(raw), tc.field) || !strings.Contains(string(raw), tc.code) {
+			t.Fatal(string(raw), err)
+		}
+		raw, err = json.Marshal(clear)
+		if err != nil || strings.Contains(string(raw), tc.field) {
+			t.Fatal(string(raw), err)
+		}
+	}
+}
+
 func TestMissionTools(t *testing.T) {
 	c := caller{token: &agent.Token{Limits: agent.Limits{ClaimMissions: true, DisablePVE: true}}, cfg: &settings.AgentSettings{Enabled: true, ClaimMissions: true}}
 	if err := c.allowMissions(); err != nil {

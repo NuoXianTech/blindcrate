@@ -98,11 +98,15 @@ definitions:
         type: integer
       enabled:
         type: boolean
+      mission_requires_captcha:
+        type: boolean
       pve:
         type: boolean
       ranked:
         type: boolean
       sell_collectibles:
+        type: boolean
+      shop_requires_captcha:
         type: boolean
       venue_mode:
         $ref: '#/definitions/options.Mode'

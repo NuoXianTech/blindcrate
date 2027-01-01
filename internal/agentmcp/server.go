@@ -177,9 +177,9 @@ var tools = []func(*mcp.Server){
 	tool("get_capabilities", "查询有效授权", "查询当前密钥与管理员授权的交集。实际可用地图以 list_venues 为准，余额和剩余局数见 get_player。", true, getCapabilities, nil),
 	tool("list_collectibles", "查询藏品", "按物品 ID 分页查询藏品、可出售数量、当前收藏保护和手续费。仅供读取。", true, listCollectibles, nil),
 	tool("sell_collectibles", "出售藏品", "按玩家授权出售指定数量，遵守当前收藏保护。关闭保护可出售最后一件。仅使用 list_collectibles 返回的售价、手续费率和设置版本，重试沿用原请求编号。", false, sellCollectibles, saleAudit),
-	tool("list_shop", "查询商店商品", "查询免费或仅需货币购买的商品、道具及可购份数，预算与对局共用。", true, listShop, nil),
+	tool("list_shop", "查询商店商品", "查询免费或仅需货币购买的商品、道具及可购份数，预算与对局共用。存在 purchase_blocked 时不要下单。", true, listShop, nil),
 	tool("buy_shop_item", "购买商店商品", "仅在玩家授权后于对局外购买，传入 list_shop 的版本与每份价格。请求超时后用完全相同的参数和 request_id 重试。", false, buyShop, purchaseAudit),
-	tool("list_missions", "查询任务", "查看任务进度和可领取状态，需领取任务奖励权限。", true, listMissions, nil),
+	tool("list_missions", "查询任务", "查看任务进度和玩家可领取状态，需领取任务奖励权限。存在 claim_blocked 时交由玩家领取。", true, listMissions, nil),
 	tool("claim_mission", "领取任务奖励", "按任务代码领取当前周期奖励。结果不确定时先查询 list_missions。", false, claimMission, missionAudit),
 	tool("claim_all_missions", "一键领取任务奖励", "领取当前全部可领任务奖励，返回成功数量及实际所得。", false, claimAllMissions, allMissionsAudit),
 	tool("list_matches", "查询战绩", "按地图、模式、练习和操作来源分页列出已结束的对局，默认只查本密钥。", true, listMatches, nil),
@@ -240,6 +240,12 @@ type failure struct {
 	RetryAfterMS int    `json:"retry_after_ms,omitempty"`
 }
 
+// 操作预览与实际提交共用错误代码和后续建议。
+func blockedBy(err error) *failure {
+	f := failureOf(err)
+	return &f
+}
+
 func failureOf(err error) failure {
 	f := failure{Message: fault.Message(err), Next: "stop"}
 	switch fault.KindOf(err) {
@@ -291,6 +297,8 @@ func failureOf(err error) failure {
 		f.Code = "IDEMPOTENCY_CONFLICT"
 	case shop.PriceChanged, shop.SoldOut, shop.OffShelf:
 		f.Code, f.Next = "SHOP_CHANGED", "list_shop"
+	case match.AgentPurchaseInMatch:
+		f.Code, f.Next = "MATCH_IN_PROGRESS", "wait_for_match_end"
 	case manualMission, manualShop:
 		f.Code, f.Next = "CAPTCHA_REQUIRED", "handoff"
 	case agent.Disabled:

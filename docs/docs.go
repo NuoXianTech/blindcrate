@@ -12754,6 +12754,9 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
+                "mission_requires_captcha": {
+                    "type": "boolean"
+                },
                 "pve": {
                     "type": "boolean"
                 },
@@ -12761,6 +12764,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "sell_collectibles": {
+                    "type": "boolean"
+                },
+                "shop_requires_captcha": {
                     "type": "boolean"
                 },
                 "venue_mode": {

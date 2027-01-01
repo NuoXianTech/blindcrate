@@ -64,14 +64,16 @@ func init() {
 
 // AccessSettings 不返回管理员配置的地图编码，玩家可选范围由资源查询接口过滤。
 type AccessSettings struct {
-	ClaimMissions    bool         `json:"claim_missions"`
-	BuyShop          bool         `json:"buy_shop"`
-	SellCollectibles bool         `json:"sell_collectibles"`
-	Enabled          bool         `json:"enabled"`
-	PVE              bool         `json:"pve"`
-	Ranked           bool         `json:"ranked"`
-	DailyLimit       int          `json:"daily_limit"`
-	VenueMode        options.Mode `json:"venue_mode"`
+	MissionRequiresCaptcha bool         `json:"mission_requires_captcha"`
+	ShopRequiresCaptcha    bool         `json:"shop_requires_captcha"`
+	ClaimMissions          bool         `json:"claim_missions"`
+	BuyShop                bool         `json:"buy_shop"`
+	SellCollectibles       bool         `json:"sell_collectibles"`
+	Enabled                bool         `json:"enabled"`
+	PVE                    bool         `json:"pve"`
+	Ranked                 bool         `json:"ranked"`
+	DailyLimit             int          `json:"daily_limit"`
+	VenueMode              options.Mode `json:"venue_mode"`
 }
 
 type Access struct {
@@ -105,6 +107,11 @@ func List(c *gin.Context) {
 		reply.Fail(c, err, "[Agent] settings")
 		return
 	}
+	policy, err := settings.Captcha.Load(tx)
+	if err != nil {
+		reply.Fail(c, err, "[Agent] captcha settings")
+		return
+	}
 	var tokens []agent.Token
 	if err := tx.Where("user_id = ? AND expires_at > NOW()", auth.CurrentUser(c).ID).Order("id DESC").Find(&tokens).Error; err != nil {
 		reply.Fail(c, err, "[Agent] list")
@@ -113,7 +120,9 @@ func List(c *gin.Context) {
 	reply.OK(c, Access{
 		Version: agentmcp.Version, Tokens: tokens,
 		Settings: AccessSettings{
-			ClaimMissions: cfg.ClaimMissions, BuyShop: cfg.BuyShop, SellCollectibles: cfg.SellCollectibles,
+			MissionRequiresCaptcha: captcha.RequiresHuman(policy, captcha.SceneMission),
+			ShopRequiresCaptcha:    captcha.RequiresHuman(policy, captcha.SceneShop),
+			ClaimMissions:          cfg.ClaimMissions, BuyShop: cfg.BuyShop, SellCollectibles: cfg.SellCollectibles,
 			Enabled: cfg.Enabled, PVE: cfg.PVE, Ranked: cfg.Ranked,
 			DailyLimit: cfg.DailyLimit, VenueMode: cfg.Venues.Mode(),
 		},

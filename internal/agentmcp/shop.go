@@ -62,8 +62,9 @@ type product struct {
 }
 
 type catalog struct {
-	Products []product        `json:"products"`
-	Budget   map[string]int64 `json:"budget_left,omitempty"`
+	PurchaseBlocked *failure         `json:"purchase_blocked,omitempty" jsonschema:"智能体当前无法购买的原因，商品数量仍按库存、限购、余额和预算计算"`
+	Products        []product        `json:"products"`
+	Budget          map[string]int64 `json:"budget_left,omitempty"`
 }
 
 func shopProduct(it shop.ItemView, left map[string]int64) (product, bool) {
@@ -88,11 +89,26 @@ func listShop(ctx context.Context, c caller, _ struct{}) (catalog, error) {
 	if err != nil {
 		return catalog{}, err
 	}
-	left, err := auction.AgentBudget(db.DB(ctx), c.token)
+	tx := db.DB(ctx)
+	left, err := auction.AgentBudget(tx, c.token)
 	if err != nil {
 		return catalog{}, err
 	}
 	out := catalog{Products: []product{}, Budget: left}
+	if err := match.CheckAgentPurchase(tx, c.token.UserID); err != nil {
+		if fault.KindOf(err) != fault.KindConflict {
+			return catalog{}, err
+		}
+		out.PurchaseBlocked = blockedBy(err)
+	} else {
+		policy, err := settings.Captcha.Load(tx)
+		if err != nil {
+			return catalog{}, err
+		}
+		if captcha.RequiresHuman(policy, captcha.SceneShop) {
+			out.PurchaseBlocked = blockedBy(fault.Forbidden(manualShop))
+		}
+	}
 	for _, it := range items {
 		if p, ok := shopProduct(it, left); ok {
 			out.Products = append(out.Products, p)

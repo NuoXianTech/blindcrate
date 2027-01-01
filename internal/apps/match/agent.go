@@ -214,16 +214,20 @@ return changed
 
 // LockAgentPurchase 与建局共用用户锁，避免购买和开局同时通过预算检查。
 func LockAgentPurchase(tx *gorm.DB, uid uint64) error {
-	ids := []uint64{uid}
-	if err := lockMatchUsers(tx, ids); err != nil {
+	if err := lockMatchUsers(tx, []uint64{uid}); err != nil {
 		return err
 	}
-	states, err := queryUserMatchStates(tx, ids)
+	return CheckAgentPurchase(tx, uid)
+}
+
+// CheckAgentPurchase 供商品列表预览。下单时仍须先调用 LockAgentPurchase。
+func CheckAgentPurchase(tx *gorm.DB, uid uint64) error {
+	state, err := queryUserMatchState(tx, uid)
 	if err != nil {
 		return err
 	}
-	if states[uid].Active != 0 {
-		return fault.Conflict("请在对局结束后购买")
+	if state.Active != 0 {
+		return fault.Conflict(AgentPurchaseInMatch)
 	}
 	return nil
 }

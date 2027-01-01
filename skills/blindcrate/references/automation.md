@@ -4,13 +4,13 @@
 
 ## 领取任务
 
-用 `list_missions` 区分进度、条件和已领取状态。仅对 `claimable=true` 的任务调用 `claim_mission`，传入任务 `code`。玩家要求全部领取时才调用 `claim_all_missions`。报告实际收到的 `received` 和领取数量，不能按预览奖励推算。
+用 `list_missions` 区分进度、条件和已领取状态。若返回 `claim_blocked`，即使玩家有可领取的任务，也要停止自动领取并提示玩家手动处理。仅对 `claimable=true` 的任务调用 `claim_mission`，传入任务 `code`。玩家要求全部领取时才调用 `claim_all_missions`。报告实际收到的 `received` 和领取数量，不能按预览奖励推算。
 
 请求结果不确定或返回 `ALREADY_CLAIMED` 时重新查询。若已领取或已跨过 `resets_at`，不要重试。收到 `NO_CLAIMABLE_MISSION` 时停止领取。
 
 ## 购买商品和道具
 
-1. 在对局外用 `list_shop` 查看商品。核对 `goods` 和 `unit_price`，后者是每份价格，免费商品为空数组。只支持货币支付，不会使用背包物品抵价。
+1. 在对局外用 `list_shop` 查看商品。若返回 `purchase_blocked`，即使可购份数大于零也不要新下单。`MATCH_IN_PROGRESS` 表示要等对局结束后重新查询，`CAPTCHA_REQUIRED` 表示需要玩家手动购买。核对 `goods` 和 `unit_price`，后者是每份价格，免费商品为空数组。只支持货币支付，不会使用背包物品抵价。
 2. 每种货币的总价等于单价乘以份数，金额均为最小单位。检查玩家指定的消费上限和 `max_quantity`。商店和对局共用密钥的每日预算，未设置预算时仍要遵守玩家指定的上限。
 3. 用 `buy_shop_item` 原样提交 `code`、`version`、`unit_price`，另传 `quantity` 和新的 `request_id`。返回 `SHOP_CHANGED` 时重新查询，价格或商品内容变化时先请玩家确认。
 

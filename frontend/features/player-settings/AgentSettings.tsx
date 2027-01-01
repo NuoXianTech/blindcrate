@@ -25,6 +25,12 @@ const automationOptions = [
   {key: 'sell_collectibles', label: '出售藏品', hint: '遵守游戏设置中的收藏保护。关闭保护后可出售最后一件，智能体不能修改此设置。'},
 ] as const;
 
+function verificationHint(settings: AgentAccess['settings'], key: typeof automationOptions[number]['key']) {
+  if (key === 'claim_missions' && settings.mission_requires_captcha) return '当前需人机验证，请手动领取。若保留授权，验证关闭后智能体即可领取。';
+  if (key === 'buy_shop' && settings.shop_requires_captcha) return '当前需人机验证，请手动购买。若保留授权，验证关闭后智能体即可购买。';
+  return '';
+}
+
 function CopyField({label, value}: { label: string; value: string }) {
   const copy = async () => {
     try {
@@ -197,7 +203,11 @@ export function AgentSettings() {
                 </div>
                 <div className="break-all text-xs leading-5 text-muted-foreground">
                   <p>{[!t.limits.disable_pve && '人机', t.ranked && '排位', t.use_items && '可用道具', t.limits.history && '账号战绩',
-                    ...automationOptions.map(({key, label}) => t.limits[key] && (settings[key] ? label : label + '（管理员已关闭）'))].filter(Boolean).join(' · ')}</p>
+                    ...automationOptions.map(({key, label}) => {
+                      if (!t.limits[key]) return null;
+                      if (!settings[key]) return label + '（管理员已关闭）';
+                      return verificationHint(settings, key) ? label + '（当前仅查询）' : label;
+                    })].filter(Boolean).join(' · ')}</p>
                   {(t.ranked || !t.limits.disable_pve) && t.limits.daily_games > 0 && <p>每天最多 {t.limits.daily_games} 局</p>}
                   {(t.ranked || !t.limits.disable_pve) && t.limits.max_carry > 0 && <p>单局带入上限 {t.limits.max_carry}</p>}
                   {t.limits.daily_spend && <p>每日预算 {Object.entries(t.limits.daily_spend).map(([code, n]) => `${currencyNames.labels.get(code)?.label ?? code} ${n}`).join('、')}</p>}
@@ -308,6 +318,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
               <Label htmlFor={key}>{label}</Label>
               <p className="text-xs text-muted-foreground" id={key + '-hint'}>
                 {settings[key] ? hint : token?.limits[key] ? '管理员已关闭，保存时将移除此授权。' : '管理员暂未开放。'}
+                {settings[key] && <span className="block font-medium text-foreground">{verificationHint(settings, key)}</span>}
               </p>
             </div>
             <Switch id={key} aria-describedby={key + '-hint'} checked={automation[key]} disabled={busy || !settings[key]}
