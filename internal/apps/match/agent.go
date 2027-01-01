@@ -212,6 +212,22 @@ end
 return changed
 `)
 
+// LockAgentPurchase 与建局共用用户锁，避免购买和开局同时通过预算检查。
+func LockAgentPurchase(tx *gorm.DB, uid uint64) error {
+	ids := []uint64{uid}
+	if err := lockMatchUsers(tx, ids); err != nil {
+		return err
+	}
+	states, err := queryUserMatchStates(tx, ids)
+	if err != nil {
+		return err
+	}
+	if states[uid].Active != 0 {
+		return fault.Conflict("请在对局结束后购买")
+	}
+	return nil
+}
+
 func AgentDay() time.Time {
 	now := time.Now().In(schedule.Location)
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, schedule.Location)

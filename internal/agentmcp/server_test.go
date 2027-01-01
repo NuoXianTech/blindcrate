@@ -113,7 +113,7 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 18 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 20 {
 		t.Fatal(err, raw)
 	}
 	registered := map[string]bool{}
@@ -155,8 +155,11 @@ func TestMCPTools(t *testing.T) {
 	if len(recorded) != 2 || recorded[1] != "mcp.start_match" || fields["result"] != "failed" || fields["error_code"] != "FORBIDDEN" || fields["request_id"] != "abc" || fields["venue"] != "dock" {
 		t.Fatal(recorded, fields)
 	}
-	for _, name := range []string{"list_missions", "claim_mission", "claim_all_missions"} {
+	for _, name := range []string{"list_shop", "buy_shop_item", "list_missions", "claim_mission", "claim_all_missions"} {
 		args := "{}"
+		if name == "buy_shop_item" {
+			args = `{"request_id":"buy_1","code":"daily","version":"2026-01-01T00:00:00Z","unit_price":[],"quantity":1}`
+		}
 		if name == "claim_mission" {
 			args = `{"code":"daily_1"}`
 		}
@@ -251,7 +254,7 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 18 {
+	if err != nil || len(tools.Tools) != 20 {
 		t.Fatal(tools, err)
 	}
 	files, err := session.ListResources(t.Context(), nil)

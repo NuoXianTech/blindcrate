@@ -21,7 +21,7 @@ import {readLimits, type BudgetRow} from './agent-config';
 
 const automationOptions = [
   {key: 'claim_missions', label: '领取任务奖励', hint: '领取已完成任务的奖励。'},
-  {key: 'buy_shop', label: '购买商店商品', hint: '允许使用你的余额购买商品和道具。'},
+  {key: 'buy_shop', label: '购买商店商品', hint: '允许用余额购买商品和道具，与对局共用每日预算。不会消耗背包物品。'},
   {key: 'sell_collectibles', label: '出售藏品', hint: '遵守游戏设置中的收藏保护。关闭保护后可出售最后一件，智能体不能修改此设置。'},
 ] as const;
 
@@ -358,7 +358,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
             <Button type="button" variant="outline" size="sm" disabled={busy || budget.length >= 64}
               onClick={() => setBudget([...budget, {id: nanoid(), currency: '', amount: ''}])}>添加货币预算</Button>
           </div>
-          <p className="text-xs leading-5 text-muted-foreground">不添加则不限预算。设置后只能花费列出的货币，金额为 0 表示禁止支出。开局时须够带入资金和入场费，结算后按实际支出计入开局当天。</p>
+          <p className="text-xs leading-5 text-muted-foreground">商店购买和对局共用预算。不添加则不限预算。设置后只能花费列出的货币，金额为 0 表示禁止支出。开局时须够带入资金和入场费，结算后按实际支出计入开局当天。</p>
           {useItems && (
             <div className="grid min-w-0 gap-2">
               <Label htmlFor="agent-items">允许消耗的对局道具</Label>

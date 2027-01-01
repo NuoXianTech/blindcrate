@@ -18,7 +18,8 @@ import {ALL, PAGE_SIZE, SCOPE_LABELS} from './constants';
 
 const agentFields: Record<string, string> = {
   mission_code: '任务代码', claimed_count: '领取任务数',
-  request_id: '开局请求', match_id: '对局编号', match_status: '对局状态', round: '轮次', amount: '出价（最小单位）',
+  product_code: '商品代码', quantity: '份数', order_id: '订单编号', replayed: '重复请求',
+  request_id: '请求编号', match_id: '对局编号', match_status: '对局状态', round: '轮次', amount: '出价（最小单位）',
   item_id: '道具 ID', venue: '地图代码', mode: '模式', practice_policy: '练习策略', error_code: '错误代码',
 };
 

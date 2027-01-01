@@ -67,6 +67,9 @@ func userLockKey(userID uint64) string {
 
 // PurchaseRequest 一次购买
 type PurchaseRequest struct {
+	AgentTokenID   uint64
+	Version        string
+	Guard          func(tx *gorm.DB, order *Order, replay bool) error
 	Code           string
 	Quantity       int64          // 份数, 1 到 MaxQuantity
 	Price          *reward.Bundle // 玩家看到的一份的价格, 不为空时与当前价格不一致则拒绝
@@ -78,6 +81,9 @@ type PurchaseRequest struct {
 // 一个事务内检查上架时间、库存、购买条件和限购, 扣价格、发商品、写订单、累加限购计数、扣库存, 任何一步失败整体回滚;
 // 不能购买时返回 fault.KindForbidden 错误, 余额或物品不足时返回 wallet.InsufficientBalance 或 inventory.InsufficientQuantity。
 func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderView, bool, error) {
+	if req.AgentTokenID != 0 && (req.Guard == nil || req.Price == nil || req.Version == "") {
+		return nil, false, fault.Invalid(fault.InvalidParams)
+	}
 	if req.Quantity < 1 || req.Quantity > MaxQuantity {
 		return nil, false, fault.Invalid(QuantityInvalid)
 	}
@@ -95,10 +101,13 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 			return err
 		}
 		if order.ID != 0 {
-			if order.ItemCode != req.Code || order.Quantity != req.Quantity {
+			if order.AgentTokenID != req.AgentTokenID || order.ItemCode != req.Code || order.Quantity != req.Quantity {
 				return fault.Conflict(IdempotencyConflict)
 			}
 			replayed = true
+			if req.Guard != nil {
+				return req.Guard(tx, &order, true)
+			}
 			return nil
 		}
 
@@ -133,6 +142,9 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	if !it.OnShelf(now) {
 		return nil, fault.Forbidden(OffShelf)
 	}
+	if req.Version != "" && req.Version != it.UpdatedAt.UTC().Format(time.RFC3339Nano) {
+		return nil, fault.Conflict(PriceChanged)
+	}
 	if req.Price != nil {
 		seen, err := req.Price.Normalize()
 		if err != nil || !reflect.DeepEqual(seen, it.Price) {
@@ -154,6 +166,7 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 	}
 
 	*order = Order{
+		AgentTokenID:   req.AgentTokenID,
 		UserID:         userID,
 		IdempotencyKey: req.IdempotencyKey,
 		ShopItemID:     it.ID,
@@ -163,6 +176,11 @@ func purchase(tx *gorm.DB, userID uint64, req *PurchaseRequest, order *Order) ([
 		Price:          scale(it.Price, req.Quantity),
 		Goods:          scale(it.Goods, req.Quantity),
 		Status:         StatusPaid,
+	}
+	if req.Guard != nil {
+		if err := req.Guard(tx, order, false); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Create(order).Error; err != nil {
 		// 咨询锁之外的兜底, 正常不会走到

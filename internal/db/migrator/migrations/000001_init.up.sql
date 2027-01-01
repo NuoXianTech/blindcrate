@@ -694,6 +694,7 @@ CREATE TABLE IF NOT EXISTS shop_orders
     id              BIGSERIAL PRIMARY KEY,
     user_id         BIGINT      NOT NULL,
     idempotency_key VARCHAR(64) NOT NULL,                -- 幂等键, 同一用户内唯一
+    agent_token_id  BIGINT      NOT NULL DEFAULT 0,
     shop_item_id    BIGINT      NOT NULL,
     item_code       VARCHAR(32) NOT NULL,
     name            VARCHAR(64) NOT NULL,                -- 下单时的商品名称
@@ -707,6 +708,7 @@ CREATE TABLE IF NOT EXISTS shop_orders
     CONSTRAINT chk_shop_orders_quantity CHECK (quantity > 0)
 );
 
+CREATE INDEX IF NOT EXISTS idx_shop_orders_agent_day ON shop_orders (agent_token_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_shop_orders_user_id ON shop_orders (user_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_shop_orders_idempotency_key ON shop_orders (user_id, idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_shop_orders_shop_item_id ON shop_orders (shop_item_id);
