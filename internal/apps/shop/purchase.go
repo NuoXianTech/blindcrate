@@ -101,7 +101,7 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 			return err
 		}
 		if order.ID != 0 {
-			if order.AgentTokenID != req.AgentTokenID || order.ItemCode != req.Code || order.Quantity != req.Quantity {
+			if !order.matchesPurchase(req) {
 				return fault.Conflict(IdempotencyConflict)
 			}
 			replayed = true
@@ -124,6 +124,21 @@ func Purchase(ctx context.Context, userID uint64, req *PurchaseRequest) (*OrderV
 		return nil, false, err
 	}
 	return &views[0], replayed, nil
+}
+
+func (order *Order) matchesPurchase(req *PurchaseRequest) bool {
+	if order.AgentTokenID != req.AgentTokenID || order.ItemCode != req.Code || order.Quantity != req.Quantity {
+		return false
+	}
+	if req.AgentTokenID == 0 {
+		return true
+	}
+	// 智能体必须按原单价重试。比较订单快照，不读取可能已调整的商店价格。
+	if req.Price == nil {
+		return false
+	}
+	unit, err := req.Price.Normalize()
+	return err == nil && reflect.DeepEqual(scale(unit, req.Quantity), order.Price)
 }
 
 // purchase 在已加锁的事务中完成一次购买, 把订单写入 order, 返回扣价格和发商品的结果, 用于提交后推送

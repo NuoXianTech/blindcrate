@@ -118,3 +118,27 @@ func TestRefundMailContent(t *testing.T) {
 		t.Errorf("free refund: got %q, want %q", got, want)
 	}
 }
+
+func TestAgentPurchaseReplayPrice(t *testing.T) {
+	order := Order{AgentTokenID: 7, ItemCode: "kit", Quantity: 2, Price: reward.Bundle{Currencies: []reward.CurrencyLine{{Currency: "coin", Amount: 60}, {Currency: "gem", Amount: 4}}}}
+	req := PurchaseRequest{AgentTokenID: 7, Code: "kit", Quantity: 2, Price: &reward.Bundle{Currencies: []reward.CurrencyLine{{Currency: "gem", Amount: 2}, {Currency: "coin", Amount: 30}}}}
+	if !order.matchesPurchase(&req) {
+		t.Fatal("same price in different order")
+	}
+	req.Price.Currencies[0].Amount++
+	if order.matchesPurchase(&req) {
+		t.Fatal("changed price")
+	}
+	req.Price = &reward.Bundle{}
+	if order.matchesPurchase(&req) {
+		t.Fatal("missing currency")
+	}
+	order.Price = reward.Bundle{}
+	if !order.matchesPurchase(&req) {
+		t.Fatal("free order")
+	}
+	req.AgentTokenID++
+	if order.matchesPurchase(&req) {
+		t.Fatal("different key")
+	}
+}

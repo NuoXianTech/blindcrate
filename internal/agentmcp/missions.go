@@ -141,6 +141,7 @@ func missionAudit(in missionInput, out *mission.ClaimResult) map[string]string {
 	}
 	if out != nil {
 		fields["claimed_count"] = "1"
+		fields["rewards_received"] = assetSummary(out.Received)
 	}
 	return fields
 }
@@ -149,6 +150,7 @@ func allMissionsAudit(_ struct{}, out *mission.ClaimAllResult) map[string]string
 	fields := map[string]string{}
 	if out != nil {
 		fields["claimed_count"] = strconv.Itoa(out.ClaimedCount)
+		fields["rewards_received"] = assetSummary(out.Received)
 	}
 	return fields
 }

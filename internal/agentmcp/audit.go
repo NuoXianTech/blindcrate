@@ -27,6 +27,8 @@ package agentmcp
 import (
 	"strconv"
 	"strings"
+
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 )
 
 // 仅记录白名单字段。不复制请求体、余额、出价情报、错误原文或完整对局快照。
@@ -34,6 +36,20 @@ func addIdentifier(fields map[string]string, key, value string) {
 	if requestPattern.MatchString(value) && !strings.HasPrefix(value, "bc_") {
 		fields[key] = value
 	}
+}
+
+// 使用结算结果中的货币代码、物品 ID 和最小单位数量，不记录名称、链接或账户余额。
+func assetSummary(lines []reward.Line) string {
+	parts := make([]string, 0, len(lines))
+	for _, line := range lines {
+		switch {
+		case line.ItemID != 0:
+			parts = append(parts, "#"+strconv.FormatUint(line.ItemID, 10)+" × "+strconv.FormatInt(line.Amount, 10))
+		case line.Currency != "" && len(line.Currency) <= 32 && requestPattern.MatchString(line.Currency):
+			parts = append(parts, line.Currency+" "+strconv.FormatInt(line.Amount, 10))
+		}
+	}
+	return strings.Join(parts, "、")
 }
 
 func (t ticket) auditFields() map[string]string {

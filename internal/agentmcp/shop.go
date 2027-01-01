@@ -205,6 +205,14 @@ func purchaseAudit(in buyInput, out purchaseResult) map[string]string {
 	if out.Order != nil {
 		fields["order_id"] = strconv.FormatUint(out.Order.ID, 10)
 		fields["replayed"] = strconv.FormatBool(out.Replayed)
+		fields["order_status"] = out.Order.Status
+		if !out.Replayed {
+			fields["paid"] = assetSummary(out.Order.Price)
+			if len(out.Order.Price) == 0 {
+				fields["paid"] = "0"
+			}
+			fields["goods_received"] = assetSummary(out.Order.Goods)
+		}
 	}
 	return fields
 }

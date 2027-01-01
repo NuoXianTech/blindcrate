@@ -287,6 +287,8 @@ func failureOf(err error) failure {
 		f.Code, f.Next = "COLLECTIBLE_RESERVED", "list_collectibles"
 	case inventory.SellFeeRateChanged, inventory.SellPriceChanged, inventory.ItemNotSellable:
 		f.Code, f.Next = "SALE_CHANGED", "list_collectibles"
+	case shop.IdempotencyConflict:
+		f.Code = "IDEMPOTENCY_CONFLICT"
 	case shop.PriceChanged, shop.SoldOut, shop.OffShelf:
 		f.Code, f.Next = "SHOP_CHANGED", "list_shop"
 	case manualMission, manualShop:

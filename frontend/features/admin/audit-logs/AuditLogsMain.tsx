@@ -17,26 +17,43 @@ import {formatDateTime} from '@/lib/utils';
 import {ALL, PAGE_SIZE, SCOPE_LABELS} from './constants';
 
 const agentFields: Record<string, string> = {
+  rewards_received: '领取奖励', paid: '购买实付', goods_received: '购买所得', order_status: '订单状态',
+  sale_net: '出售净收入', sale_fees: '出售手续费',
   item_kinds: '藏品种类数', sold_items: '藏品 ID 与数量', sold_quantity: '出售总件数', keep_one_collectible: '收藏保护',
   mission_code: '任务代码', claimed_count: '领取任务数',
-  product_code: '商品代码', quantity: '份数', order_id: '订单编号', replayed: '重复请求',
+  product_code: '商品代码', quantity: '份数', order_id: '订单编号',
   request_id: '请求编号', match_id: '对局编号', match_status: '对局状态', round: '轮次', amount: '出价（最小单位）',
   item_id: '道具 ID', venue: '地图代码', mode: '模式', practice_policy: '练习策略', error_code: '错误代码',
 };
 
+function agentFieldValue(key: string, value: unknown) {
+  if (key === 'keep_one_collectible') return String(value) === 'true' ? '开启' : '关闭';
+  if (key === 'order_status') {
+    if (value === 'paid') return '已支付';
+    if (value === 'refunded') return '已退款';
+  }
+  return String(value);
+}
+
 function AgentDetail({detail}: Pick<AuditLog, 'detail'>) {
   const failed = detail?.result === 'failed';
-  const entries = Object.entries(detail ?? {}).filter(([key]) => key !== 'result');
-  const result = <Badge variant={failed ? 'destructive' : 'outline'}>{failed ? '调用失败' : '调用成功'}</Badge>;
+  const replayed = String(detail?.replayed) === 'true';
+  const entries = Object.entries(detail ?? {}).filter(([key]) => key !== 'result' && key !== 'replayed');
+  const label = failed ? '调用失败' : replayed ? '返回原订单' : '调用成功';
+  const result = <Badge variant={failed ? 'destructive' : 'outline'}>{label}</Badge>;
   if (!entries.length) return result;
   return (
     <details>
       <summary className="cursor-pointer">{result} <span className="text-xs text-muted-foreground">查看详情</span></summary>
+      {replayed && <p className="mt-2 text-xs text-muted-foreground">本次未重复扣款、发货或出售。</p>}
+      {entries.some(([key]) => ['paid', 'goods_received', 'sale_net', 'rewards_received'].includes(key)) && (
+        <p className="mt-2 text-xs text-muted-foreground">金额按货币最小单位显示，# 表示物品 ID。</p>
+      )}
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         {entries.map(([key, value]) => (
           <div key={key} className="contents">
             <dt className="text-muted-foreground">{agentFields[key] ?? key}</dt>
-            <dd className="break-all whitespace-normal font-mono">{key === 'keep_one_collectible' ? (String(value) === 'true' ? '开启' : '关闭') : String(value)}</dd>
+            <dd className="break-all whitespace-normal font-mono">{agentFieldValue(key, value)}</dd>
           </div>
         ))}
       </dl>

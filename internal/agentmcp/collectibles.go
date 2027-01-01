@@ -35,6 +35,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/inventory"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/playersettings"
+	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/db"
 	"github.com/NuoXianTech/blindcrate/internal/ratelimit"
@@ -155,6 +156,15 @@ func saleAudit(in saleInput, out saleResult) map[string]string {
 		}
 		fields["sold_items"] = strings.Join(lines, "、")
 		fields["sold_quantity"] = strconv.FormatInt(n, 10)
+		if !out.Replayed {
+			var net, fees []reward.Line
+			for _, income := range out.Order.Incomes {
+				net = append(net, reward.Line{Currency: income.Currency, Amount: income.Amount - income.Fee})
+				fees = append(fees, reward.Line{Currency: income.Currency, Amount: income.Fee})
+			}
+			fields["sale_net"] = assetSummary(net)
+			fields["sale_fees"] = assetSummary(fees)
+		}
 	}
 	return fields
 }
