@@ -211,15 +211,6 @@ http://localhost:8000/api/swagger/index.html
 - `GET /api/v1/health` - 健康检查
 - `GET /api/v1/ready` - 就绪检查
 
-### MCP 智能体接入
-
-1. 管理员在系统设置的「智能体接入」中开启服务，并分别选择允许的对局模式、任务和交易权限。
-2. 玩家在「游戏设置 → 智能体接入」创建密钥，也可以编辑、暂停、恢复或撤销已有密钥。编辑保留原到期时间和当天已用额度。
-3. 将密钥保存到客户端的 `BLINDCRATE_TOKEN` 环境变量。按页面示例连接 `/api/v1/mcp`，使用 Bearer 认证。明文密钥只在创建后显示一次。
-4. 点击「检查连接与权限」查看实际授权。客户端可调用 `get_capabilities` 复查。管理员可在操作日志中按智能体来源和密钥 ID 查询调用结果。
-
-任务与交易默认关闭，需要管理员与玩家同时授权。商店购买和对局共用每日预算。出售遵守玩家的收藏保护设置，智能体不能修改开关。详见[客户端使用指南](skills/blindcrate/SKILL.md)和[任务与交易说明](skills/blindcrate/references/automation.md)。
-
 ## 🧪 测试
 
 ```bash
