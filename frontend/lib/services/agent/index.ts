@@ -2,6 +2,8 @@ import type {ResourceScope} from '../options';
 import {BaseService, captchaConfig} from '../core';
 
 export interface AgentAutomation {
+  checkin: boolean;
+  claim_mail: boolean;
   claim_missions: boolean;
   buy_shop: boolean;
   sell_collectibles: boolean;
@@ -35,6 +37,7 @@ export interface AgentToken extends AgentPermissions {
 export interface AgentAccess {
   version: string;
   settings: AgentAutomation & {
+    checkin_requires_captcha: boolean;
     mission_requires_captcha: boolean;
     shop_requires_captcha: boolean;
     enabled: boolean;

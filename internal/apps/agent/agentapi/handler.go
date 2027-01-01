@@ -64,9 +64,12 @@ func init() {
 
 // AccessSettings 不返回管理员配置的地图编码，玩家可选范围由资源查询接口过滤。
 type AccessSettings struct {
+	CheckinRequiresCaptcha bool         `json:"checkin_requires_captcha"`
 	MissionRequiresCaptcha bool         `json:"mission_requires_captcha"`
 	ShopRequiresCaptcha    bool         `json:"shop_requires_captcha"`
 	ClaimMissions          bool         `json:"claim_missions"`
+	Checkin                bool         `json:"checkin"`
+	ClaimMail              bool         `json:"claim_mail"`
 	BuyShop                bool         `json:"buy_shop"`
 	SellCollectibles       bool         `json:"sell_collectibles"`
 	Enabled                bool         `json:"enabled"`
@@ -120,6 +123,8 @@ func List(c *gin.Context) {
 	reply.OK(c, Access{
 		Version: agentmcp.Version, Tokens: tokens,
 		Settings: AccessSettings{
+			CheckinRequiresCaptcha: captcha.RequiresHuman(policy, captcha.SceneCheckin),
+			Checkin:                cfg.Checkin, ClaimMail: cfg.ClaimMail,
 			MissionRequiresCaptcha: captcha.RequiresHuman(policy, captcha.SceneMission),
 			ShopRequiresCaptcha:    captcha.RequiresHuman(policy, captcha.SceneShop),
 			ClaimMissions:          cfg.ClaimMissions, BuyShop: cfg.BuyShop, SellCollectibles: cfg.SellCollectibles,

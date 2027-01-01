@@ -20,6 +20,8 @@ const agentFields: Record<string, string> = {
   rewards_received: '领取奖励', paid: '购买实付', goods_received: '购买所得', order_status: '订单状态',
   sale_net: '出售净收入', sale_fees: '出售手续费',
   item_kinds: '藏品种类数', sold_items: '藏品 ID 与数量', sold_quantity: '出售总件数', keep_one_collectible: '收藏保护',
+  checkin_day: '签到周期日', streak: '连续签到天数',
+  mail_id: '邮件 ID', mails_claimed: '已领取邮件数', mails_skipped: '跳过邮件数',
   mission_code: '任务代码', claimed_count: '领取任务数',
   product_code: '商品代码', quantity: '份数', order_id: '订单编号',
   request_id: '请求编号', match_id: '对局编号', match_status: '对局状态', round: '轮次', amount: '出价（最小单位）',

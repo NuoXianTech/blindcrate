@@ -29,7 +29,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mission"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
@@ -98,15 +97,9 @@ func listMissions(ctx context.Context, c caller, _ struct{}) (missionList, error
 }
 
 func (c caller) guardMission(tx *gorm.DB) error {
-	token, err := agent.Active(tx, c.token.ID, c.token.UserID)
-	if err != nil {
+	if err := c.refresh(tx); err != nil {
 		return err
 	}
-	cfg, err := settings.Agent.Load(tx)
-	if err != nil {
-		return err
-	}
-	c.token, c.cfg = token, cfg
 	if err := c.allowMissions(); err != nil {
 		return err
 	}

@@ -85,7 +85,7 @@ export function ConnectionCheck({secret}: {secret: string}) {
       )}
       {grants && (
         <p role="status" className="text-xs leading-5 text-muted-foreground">
-          连接正常。{grants.length ? `当前有效权限为${grants.join('、')}。` : '当前没有生效的对局、任务或交易权限。'}
+          连接正常。{grants.length ? `当前有效权限为${grants.join('、')}。` : '当前没有生效的权限。'}
         </p>
       )}
     </div>

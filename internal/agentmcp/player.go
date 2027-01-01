@@ -62,6 +62,7 @@ type playerInfo struct {
 
 // 只展示生效的权限。地图保留密钥自己的范围，不公开管理员排除的地图编码。
 func playerAccess(limits agent.Limits, grants agent.Capabilities) playerInfo {
+	limits.Checkin, limits.ClaimMail = grants.Checkin, grants.ClaimMail
 	limits.ClaimMissions, limits.BuyShop, limits.SellCollectibles = grants.ClaimMissions, grants.BuyShop, grants.SellCollectibles
 	limits.History, limits.DisablePVE = grants.AccountHistory, !grants.PVE
 	if !grants.UseItems {

@@ -103,7 +103,7 @@ var (
 		Label:       "智能体接入",
 		Category:    CategorySystem,
 		Sort:        23,
-		Description: "允许玩家通过 MCP 授权智能体参与对局、领取任务奖励和交易。关闭后停止接受请求，已开局的玩家可以自行接手。",
+		Description: "允许玩家通过 MCP 授权智能体参与对局、每日签到、领取任务和邮件奖励以及交易。关闭后停止接受请求，已开局的玩家可以自行接手。",
 		Defaults: func() *AgentSettings {
 			return &AgentSettings{Venues: options.AllowAll[options.Code](), PVE: true, DailyLimit: 20, RoundSeconds: 60}
 		},
@@ -371,6 +371,8 @@ type RankedSettings struct {
 // AgentSettings 智能体只能进入已开放的地图，排位还需要玩家单独授权。
 type AgentSettings struct {
 	ClaimMissions    bool                        `json:"claim_missions" label:"领取任务奖励" help:"仅允许领取已完成任务的奖励，还需玩家单独授权。"`
+	Checkin          bool                        `json:"checkin" label:"每日签到" help:"需玩家单独授权，启用签到人机验证时仍需玩家手动签到。"`
+	ClaimMail        bool                        `json:"claim_mail" label:"领取邮件奖励" help:"仅允许查看和领取邮件附件，领取后邮件标为已读，还需玩家单独授权。"`
 	BuyShop          bool                        `json:"buy_shop" label:"购买商店商品" help:"允许使用玩家余额购买商品和道具，还需玩家单独授权。"`
 	SellCollectibles bool                        `json:"sell_collectibles" label:"出售藏品" help:"需玩家单独授权，遵守玩家的收藏保护设置。关闭保护后可出售最后一件。"`
 	Enabled          bool                        `json:"enabled" label:"启用智能体接入"`

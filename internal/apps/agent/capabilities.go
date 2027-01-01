@@ -32,6 +32,8 @@ import (
 // Capabilities 只描述授权，不代表满足入场条件、还有预算或当前可以操作。
 type Capabilities struct {
 	ClaimMissions    bool         `json:"claim_missions"`
+	Checkin          bool         `json:"checkin"`
+	ClaimMail        bool         `json:"claim_mail"`
 	BuyShop          bool         `json:"buy_shop"`
 	SellCollectibles bool         `json:"sell_collectibles"`
 	PVE              bool         `json:"pve"`
@@ -49,6 +51,8 @@ func (t Token) Capabilities(cfg *settings.AgentSettings) Capabilities {
 	playable := pve || ranked
 	active := cfg.Enabled && !t.Paused
 	return Capabilities{
+		Checkin:          active && cfg.Checkin && t.Limits.Checkin,
+		ClaimMail:        active && cfg.ClaimMail && t.Limits.ClaimMail,
 		ClaimMissions:    active && cfg.ClaimMissions && t.Limits.ClaimMissions,
 		BuyShop:          active && cfg.BuyShop && t.Limits.BuyShop,
 		SellCollectibles: active && cfg.SellCollectibles && t.Limits.SellCollectibles,

@@ -20,12 +20,15 @@ import {AgentGuide, ConnectionCheck} from './AgentConnection';
 import {readLimits, type BudgetRow} from './agent-config';
 
 const automationOptions = [
+  {key: 'checkin', label: '每日签到', hint: '代为签到并领取当天奖励。'},
+  {key: 'claim_mail', label: '领取邮件奖励', hint: '可查看和领取附件，无法查看邮件正文。领取后邮件会标为已读。'},
   {key: 'claim_missions', label: '领取任务奖励', hint: '领取已完成任务的奖励。'},
   {key: 'buy_shop', label: '购买商店商品', hint: '允许用余额购买商品和道具，与对局共用每日预算。不会消耗背包物品。'},
   {key: 'sell_collectibles', label: '出售藏品', hint: '遵守游戏设置中的收藏保护。关闭保护后可出售最后一件，智能体不能修改此设置。'},
 ] as const;
 
 function verificationHint(settings: AgentAccess['settings'], key: typeof automationOptions[number]['key']) {
+  if (key === 'checkin' && settings.checkin_requires_captcha) return '当前需人机验证，请手动签到。若保留授权，验证关闭后智能体即可签到。';
   if (key === 'claim_missions' && settings.mission_requires_captcha) return '当前需人机验证，请手动领取。若保留授权，验证关闭后智能体即可领取。';
   if (key === 'buy_shop' && settings.shop_requires_captcha) return '当前需人机验证，请手动购买。若保留授权，验证关闭后智能体即可购买。';
   return '';
@@ -264,6 +267,8 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
   const [pve, setPve] = useState(settings.pve && !!token && !token.limits.disable_pve);
   const [history, setHistory] = useState(token?.limits.history ?? false);
   const [automation, setAutomation] = useState({
+    checkin: settings.checkin && !!token?.limits.checkin,
+    claim_mail: settings.claim_mail && !!token?.limits.claim_mail,
     claim_missions: settings.claim_missions && !!token?.limits.claim_missions,
     buy_shop: settings.buy_shop && !!token?.limits.buy_shop,
     sell_collectibles: settings.sell_collectibles && !!token?.limits.sell_collectibles,
@@ -311,7 +316,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
         </Select>}
       </div>
       <fieldset className="grid gap-3 rounded-md border p-3">
-        <legend className="px-1 font-medium">任务与交易</legend>
+        <legend className="px-1 font-medium">签到、领奖与交易</legend>
         {automationOptions.map(({key, label, hint}) => (
           <div key={key} className="flex items-center justify-between gap-3">
             <div className="space-y-1">
@@ -364,7 +369,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
             <p className="text-xs leading-5 text-muted-foreground">
               {token && (token.ranked || !token.limits.disable_pve) ?
                 '保存后将关闭地图、道具和战绩权限，保留原有局数和带入上限。' :
-                '仅领取任务或交易时，无需开启对局、道具和战绩权限。'}
+                '仅签到、领奖或交易时，无需开启对局、道具和战绩权限。'}
             </p>
           )}
         </fieldset>
@@ -410,7 +415,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
         {pve && <p>人机模式与手动游玩共用收益额度。达到地图或全局上限后转为练习局，仍计入每日局数。</p>}
         {ranked && <p className="font-medium text-foreground">排位会影响你的段位分，挂机可能导致禁赛。</p>}
       </div>
-      {!canSave && <p className="text-xs text-muted-foreground">请至少选择一项任务、交易或对局权限。</p>}
+      {!canSave && <p className="text-xs text-muted-foreground">请至少选择一项签到、领奖、交易或对局权限。</p>}
       <Button type="submit" disabled={busy || !name.trim() || (!token && full) || !canSave}>
         {busy ? <LoaderCircle className="animate-spin" /> : <KeyRound />}
         {token ? '保存权限' : full ? '已达到 10 个密钥上限' : '创建密钥'}

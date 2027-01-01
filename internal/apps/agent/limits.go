@@ -35,6 +35,8 @@ import (
 // 地图授权必须显式指定。设置每日预算后只允许消耗明确列出的货币。
 type Limits struct {
 	ClaimMissions    bool                        `json:"claim_missions"`
+	Checkin          bool                        `json:"checkin"`
+	ClaimMail        bool                        `json:"claim_mail"`
 	BuyShop          bool                        `json:"buy_shop"`
 	SellCollectibles bool                        `json:"sell_collectibles"`
 	DisablePVE       bool                        `json:"disable_pve"`

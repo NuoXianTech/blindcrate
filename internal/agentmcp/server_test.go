@@ -41,7 +41,9 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/checkin"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/mission"
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
@@ -113,7 +115,7 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 22 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 27 {
 		t.Fatal(err, raw)
 	}
 	registered := map[string]bool{}
@@ -161,13 +163,16 @@ func TestMCPTools(t *testing.T) {
 	if len(recorded) != 2 || recorded[1] != "mcp.start_match" || fields["result"] != "failed" || fields["error_code"] != "FORBIDDEN" || fields["request_id"] != "abc" || fields["venue"] != "dock" {
 		t.Fatal(recorded, fields)
 	}
-	for _, name := range []string{"list_collectibles", "sell_collectibles", "list_shop", "buy_shop_item", "list_missions", "claim_mission", "claim_all_missions"} {
+	for _, name := range []string{"list_collectibles", "sell_collectibles", "list_shop", "buy_shop_item", "list_missions", "claim_mission", "claim_all_missions", "get_checkin", "checkin", "list_mail_rewards", "claim_mail", "claim_all_mail"} {
 		args := "{}"
 		if name == "sell_collectibles" {
 			args = `{"request_id":"sell_1","game_settings_version":0,"fee_rate":200,"items":[{"item_id":1,"quantity":1,"sell_price":10,"sell_currency":"coin"}]}`
 		}
 		if name == "buy_shop_item" {
 			args = `{"request_id":"buy_1","code":"daily","version":"2026-01-01T00:00:00Z","unit_price":[],"quantity":1}`
+		}
+		if name == "claim_mail" {
+			args = `{"mail_id":1}`
 		}
 		if name == "claim_mission" {
 			args = `{"code":"daily_1"}`
@@ -289,7 +294,7 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 22 {
+	if err != nil || len(tools.Tools) != 27 {
 		t.Fatal(tools, err)
 	}
 	files, err := session.ListResources(t.Context(), nil)
@@ -421,6 +426,37 @@ func TestAutomationBlockers(t *testing.T) {
 		if err != nil || strings.Contains(string(raw), tc.field) {
 			t.Fatal(string(raw), err)
 		}
+	}
+}
+
+func TestDailyTools(t *testing.T) {
+	c := caller{token: &agent.Token{Limits: agent.Limits{Checkin: true, ClaimMail: true, DisablePVE: true}}, cfg: &settings.AgentSettings{Enabled: true, Checkin: true, ClaimMail: true}}
+	if c.allowCheckin() != nil || c.allowMail() != nil {
+		t.Fatal("daily permissions require no play access")
+	}
+	if _, err := claimMail(t.Context(), c, mailInput{}); fault.KindOf(err) != fault.KindInvalid {
+		t.Fatal(err)
+	}
+	if _, err := listMailRewards(t.Context(), c, mailPage{AfterID: ^uint64(0)}); fault.KindOf(err) != fault.KindInvalid {
+		t.Fatal(err)
+	}
+	if f := failureOf(fault.Forbidden(manualCheckin)); f.Code != "CAPTCHA_REQUIRED" || f.Next != "handoff" || f.Retryable {
+		t.Fatal(f)
+	}
+	if f := failureOf(fault.Conflict(checkin.AlreadyCheckedIn)); f.Next != "get_checkin" || f.Retryable {
+		t.Fatal(f)
+	}
+	if f := failureOf(fault.Conflict(mailbox.AlreadyClaimed)); f.Next != "list_mail_rewards" || f.Retryable {
+		t.Fatal(f)
+	}
+	if fields := checkinAudit(struct{}{}, &checkin.CheckinResult{Day: 2, Streak: 9}); fields["checkin_day"] != "2" || fields["streak"] != "9" {
+		t.Fatal(fields)
+	}
+	if fields := mailAudit(mailInput{ID: 15}, nil); len(fields) != 1 || fields["mail_id"] != "15" {
+		t.Fatal(fields)
+	}
+	if fields := allMailAudit(struct{}{}, &mailbox.ClaimResult{Claimed: 2, Skipped: 1}); fields["mails_claimed"] != "2" || fields["mails_skipped"] != "1" {
+		t.Fatal(fields)
 	}
 }
 

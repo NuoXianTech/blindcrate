@@ -43,6 +43,8 @@ const capabilityLabels = {
   ranked: '真人排位',
   use_items: '消耗对局道具',
   account_history: '账号战绩',
+  checkin: '每日签到',
+  claim_mail: '领取邮件奖励',
   claim_missions: '领取任务奖励',
   buy_shop: '购买商店商品',
   sell_collectibles: '出售藏品',

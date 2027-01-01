@@ -216,10 +216,11 @@ func Authenticate(tx *gorm.DB, raw string) (*Token, error) {
 }
 
 func (l Limits) validateAutomation(cfg *settings.AgentSettings, ranked bool) error {
-	if l.ClaimMissions && !cfg.ClaimMissions || l.BuyShop && !cfg.BuyShop || l.SellCollectibles && !cfg.SellCollectibles {
+	if l.Checkin && !cfg.Checkin || l.ClaimMail && !cfg.ClaimMail ||
+		l.ClaimMissions && !cfg.ClaimMissions || l.BuyShop && !cfg.BuyShop || l.SellCollectibles && !cfg.SellCollectibles {
 		return fault.Forbidden("管理员未开放所选的智能体权限")
 	}
-	if l.DisablePVE && !ranked && !l.ClaimMissions && !l.BuyShop && !l.SellCollectibles {
+	if l.DisablePVE && !ranked && !l.Checkin && !l.ClaimMail && !l.ClaimMissions && !l.BuyShop && !l.SellCollectibles {
 		return fault.Invalid("请至少选择一项智能体权限")
 	}
 	return nil

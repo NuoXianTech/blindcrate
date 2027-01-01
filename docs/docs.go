@@ -12614,6 +12614,12 @@ const docTemplate = `{
                 "buy_shop": {
                     "type": "boolean"
                 },
+                "checkin": {
+                    "type": "boolean"
+                },
+                "claim_mail": {
+                    "type": "boolean"
+                },
                 "claim_missions": {
                     "type": "boolean"
                 },
@@ -12743,6 +12749,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "buy_shop": {
+                    "type": "boolean"
+                },
+                "checkin": {
+                    "type": "boolean"
+                },
+                "checkin_requires_captcha": {
+                    "type": "boolean"
+                },
+                "claim_mail": {
                     "type": "boolean"
                 },
                 "claim_missions": {

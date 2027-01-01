@@ -3,6 +3,10 @@ definitions:
     properties:
       buy_shop:
         type: boolean
+      checkin:
+        type: boolean
+      claim_mail:
+        type: boolean
       claim_missions:
         type: boolean
       daily_games:
@@ -91,6 +95,12 @@ definitions:
   agentapi.AccessSettings:
     properties:
       buy_shop:
+        type: boolean
+      checkin:
+        type: boolean
+      checkin_requires_captcha:
+        type: boolean
+      claim_mail:
         type: boolean
       claim_missions:
         type: boolean
