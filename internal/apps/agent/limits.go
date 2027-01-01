@@ -66,13 +66,17 @@ func (l Limits) valid() bool {
 	return true
 }
 
+func (t Token) allowsPlay(cfg *settings.AgentSettings) bool {
+	return t.Allows(cfg, "pve") || t.Allows(cfg, "ranked")
+}
+
 func (t Token) AllowsVenue(cfg *settings.AgentSettings, code string) bool {
-	return !t.Paused && AllowsVenue(cfg, code) && t.Limits.Venues.Allows(options.Code(code))
+	return t.allowsPlay(cfg) && AllowsVenue(cfg, code) && t.Limits.Venues.Allows(options.Code(code))
 }
 
 // VenueScope 用于批量查询，单次鉴权直接检查两层，避免重复构造交集。
 func (t Token) VenueScope(cfg *settings.AgentSettings) options.Scope[options.Code] {
-	if t.Paused {
+	if !t.allowsPlay(cfg) {
 		return options.DenyAll[options.Code]()
 	}
 	return cfg.Venues.Intersect(t.Limits.Venues)

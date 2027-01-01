@@ -198,10 +198,10 @@ export function AgentSettings() {
                 <div className="break-all text-xs leading-5 text-muted-foreground">
                   <p>{[!t.limits.disable_pve && '人机', t.ranked && '排位', t.use_items && '可用道具', t.limits.history && '账号战绩',
                     ...automationOptions.map(({key, label}) => t.limits[key] && (settings[key] ? label : label + '（管理员已关闭）'))].filter(Boolean).join(' · ')}</p>
-                  {t.limits.daily_games > 0 && <p>每天最多 {t.limits.daily_games} 局</p>}
-                  {t.limits.max_carry > 0 && <p>单局带入上限 {t.limits.max_carry}</p>}
+                  {(t.ranked || !t.limits.disable_pve) && t.limits.daily_games > 0 && <p>每天最多 {t.limits.daily_games} 局</p>}
+                  {(t.ranked || !t.limits.disable_pve) && t.limits.max_carry > 0 && <p>单局带入上限 {t.limits.max_carry}</p>}
                   {t.limits.daily_spend && <p>每日预算 {Object.entries(t.limits.daily_spend).map(([code, n]) => `${currencyNames.labels.get(code)?.label ?? code} ${n}`).join('、')}</p>}
-                  <p>地图 · {venueSummary(t.limits.venues)}</p>
+                  {(t.ranked || !t.limits.disable_pve) && <p>地图 · {venueSummary(t.limits.venues)}</p>}
                   {!!t.limits.items?.length && <p>道具 {t.limits.items.map((id) => itemNames.labels.get(String(id))?.label ?? `#${id}`).join('、')}</p>}
                 </div>
                 <p className="text-xs text-muted-foreground">{formatDateTime(t.expires_at)} 到期</p>
@@ -251,7 +251,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
   );
   const [items, setItems] = useState<string[]>(() => token?.limits.items?.map(String) ?? []);
   const [useItems, setUseItems] = useState(token?.use_items ?? false);
-  const [pve, setPve] = useState(!token?.limits.disable_pve);
+  const [pve, setPve] = useState(settings.pve && !!token && !token.limits.disable_pve);
   const [history, setHistory] = useState(token?.limits.history ?? false);
   const [automation, setAutomation] = useState({
     claim_missions: settings.claim_missions && !!token?.limits.claim_missions,
@@ -260,17 +260,26 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
   });
   const [ranked, setRanked] = useState(settings.ranked && !!token?.ranked);
 
+  const play = pve || ranked;
+  const canSave = play || Object.values(automation).some(Boolean);
+
   const submit = (form: FormData) => {
+    if (!canSave) return;
     let limits;
     try {
-      const scope = readScope(venues);
+      const scope = play ? readScope(venues) : {mode: 'none' as const};
       if (!scope) throw new Error('请至少选择一张地图');
-      limits = readLimits(form, settings.pve && pve, history, scope, budget, useItems ? items : []);
+      limits = readLimits(form, pve, play && history, scope, budget, play && useItems ? items : []);
+      if (!play && token) {
+        // 隐藏的表单项不会写入 FormData，保留原有上限供以后重新授权时使用。
+        limits.daily_games = token.limits.daily_games;
+        limits.max_carry = token.limits.max_carry;
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '请检查密钥限制');
       return;
     }
-    void save({name: name.trim(), ranked, use_items: useItems, limits: {...limits, ...automation}}, Number(days));
+    void save({name: name.trim(), ranked, use_items: play && useItems, limits: {...limits, ...automation}}, Number(days));
   };
 
   return (
@@ -306,44 +315,61 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
           </div>
         ))}
       </fieldset>
-      {settings.pve && (
-        <div className="flex items-center justify-between">
-          <Label htmlFor="allow-agent-pve">允许参加人机对局</Label>
-          <Switch id="allow-agent-pve" checked={pve} disabled={busy} onCheckedChange={setPve} />
-        </div>
+      {(settings.pve || settings.ranked) && (
+        <fieldset className="grid min-w-0 gap-3 rounded-md border p-3">
+          <legend className="px-1 font-medium">对局权限</legend>
+          {settings.pve && (
+            <div className="flex items-center justify-between">
+              <Label htmlFor="allow-agent-pve">允许参加人机对局</Label>
+              <Switch id="allow-agent-pve" checked={pve} disabled={busy} onCheckedChange={setPve} />
+            </div>
+          )}
+          {settings.ranked && (
+            <div className="flex items-center justify-between">
+              <Label htmlFor="allow-agent-ranked">允许参加真人排位</Label>
+              <Switch id="allow-agent-ranked" checked={ranked} disabled={busy} onCheckedChange={setRanked} />
+            </div>
+          )}
+          {play ? (
+            <>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="allow-agent-items">允许消耗对局道具</Label>
+                <Switch id="allow-agent-items" checked={useItems} disabled={busy} onCheckedChange={setUseItems} />
+              </div>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="allow-agent-history">允许查看手动与其他密钥的战绩</Label>
+                <Switch id="allow-agent-history" checked={history} disabled={busy} onCheckedChange={setHistory} />
+              </div>
+              <div className="grid min-w-0 gap-2">
+                <Label htmlFor="agent-venues">允许的地图</Label>
+                <ResourceScopeEditor id="agent-venues" label="允许的地图" noun="地图" audience="player" source="venue"
+                  value={venues} onChange={setVenues} disabled={busy} />
+                <p className="text-xs text-muted-foreground">
+                  {venues.mode === 'none' ? '当前禁止所有地图。要授权对局，请先调整地图范围。' : '密钥只能在管理员允许的地图范围内使用，此限制也适用于战绩查询。'}
+                </p>
+              </div>
+            </>
+          ) : (
+            <p className="text-xs leading-5 text-muted-foreground">
+              {token && (token.ranked || !token.limits.disable_pve) ?
+                '保存后将关闭地图、道具和战绩权限，保留原有局数和带入上限。' :
+                '仅领取任务或交易时，无需开启对局、道具和战绩权限。'}
+            </p>
+          )}
+        </fieldset>
       )}
-      <div className="flex items-center justify-between">
-        <Label htmlFor="allow-agent-items">允许消耗对局道具</Label>
-        <Switch id="allow-agent-items" checked={useItems} disabled={busy} onCheckedChange={setUseItems} />
-      </div>
-      {settings.ranked && (
-        <div className="flex items-center justify-between">
-          <Label htmlFor="allow-agent-ranked">允许参加真人排位</Label>
-          <Switch id="allow-agent-ranked" checked={ranked} disabled={busy} onCheckedChange={setRanked} />
-        </div>
-      )}
-      <div className="flex items-center justify-between">
-        <Label htmlFor="allow-agent-history">允许查看手动与其他密钥的战绩</Label>
-        <Switch id="allow-agent-history" checked={history} disabled={busy} onCheckedChange={setHistory} />
-      </div>
-      <div className="grid min-w-0 gap-2">
-        <Label htmlFor="agent-venues">允许的地图</Label>
-        <ResourceScopeEditor id="agent-venues" label="允许的地图" noun="地图" audience="player" source="venue"
-          value={venues} onChange={setVenues} disabled={busy} />
-        <p className="text-xs text-muted-foreground">密钥只能在管理员允许的地图范围内使用，此限制也适用于战绩查询。</p>
-      </div>
-      <details open={token ? true : undefined} className="rounded-md border p-3">
-        <summary className="cursor-pointer font-medium">局数、预算与使用范围</summary>
+      <details hidden={!play && !automation.buy_shop && !budget.length} open={token || !play ? true : undefined} className="rounded-md border p-3">
+        <summary className="cursor-pointer font-medium">{play ? '局数、预算与使用范围' : '每日消费预算'}</summary>
         <fieldset disabled={busy} className="mt-3 grid min-w-0 gap-3">
-          <p className="text-xs text-muted-foreground">留空沿用账号和地图限制。金额均填货币最小单位。</p>
-          <div className="grid grid-cols-2 gap-2">
+          <p className="text-xs text-muted-foreground">{play && '留空沿用账号和地图限制。'}金额均填货币最小单位。</p>
+          <fieldset hidden={!play} disabled={!play} className="grid grid-cols-2 gap-2">
             <Label className="grid gap-2">每日局数
               <Input name="games" defaultValue={token?.limits.daily_games || undefined} type="number" min={1} max={settings.daily_limit} placeholder={`最多 ${settings.daily_limit}`} />
             </Label>
             <Label className="grid gap-2">单局带入上限
               <Input name="carry" defaultValue={token?.limits.max_carry || undefined} type="number" min={1} placeholder="不限" />
             </Label>
-          </div>
+          </fieldset>
           <div className="grid min-w-0 gap-2">
             <span className="font-medium">每日预算</span>
             {budget.map((row, index) => (
@@ -359,7 +385,7 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
               onClick={() => setBudget([...budget, {id: nanoid(), currency: '', amount: ''}])}>添加货币预算</Button>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">商店购买和对局共用预算。不添加则不限预算。设置后只能花费列出的货币，金额为 0 表示禁止支出。开局时须够带入资金和入场费，结算后按实际支出计入开局当天。</p>
-          {useItems && (
+          {play && useItems && (
             <div className="grid min-w-0 gap-2">
               <Label htmlFor="agent-items">允许消耗的对局道具</Label>
               <ResourceSelect id="agent-items" multiple audience="player" source="match_item" max={256}
@@ -370,10 +396,11 @@ function AgentTokenForm({token, settings, busy, full, save, cancel}: AgentTokenF
       </details>
       <div className="space-y-1 border-l-2 border-primary/40 pl-3 leading-6 text-muted-foreground">
         <p>智能体可查看余额和段位。授权对局后，智能体可用你的账号竞拍，按地图规则支付入场代价和成交价。</p>
-        <p>人机模式与手动游玩共用收益额度。达到地图或全局上限后转为练习局，仍计入每日局数。</p>
+        {pve && <p>人机模式与手动游玩共用收益额度。达到地图或全局上限后转为练习局，仍计入每日局数。</p>}
         {ranked && <p className="font-medium text-foreground">排位会影响你的段位分，挂机可能导致禁赛。</p>}
       </div>
-      <Button type="submit" disabled={busy || !name.trim() || (!token && full) || (!(settings.pve && pve) && !ranked && !Object.values(automation).some(Boolean))}>
+      {!canSave && <p className="text-xs text-muted-foreground">请至少选择一项任务、交易或对局权限。</p>}
+      <Button type="submit" disabled={busy || !name.trim() || (!token && full) || !canSave}>
         {busy ? <LoaderCircle className="animate-spin" /> : <KeyRound />}
         {token ? '保存权限' : full ? '已达到 10 个密钥上限' : '创建密钥'}
       </Button>

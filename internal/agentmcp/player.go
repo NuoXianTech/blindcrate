@@ -60,10 +60,25 @@ type playerInfo struct {
 	Busy                bool                 `json:"busy"`
 }
 
+// 只展示生效的权限。地图保留密钥自己的范围，不公开管理员排除的地图编码。
+func playerAccess(limits agent.Limits, grants agent.Capabilities) playerInfo {
+	limits.ClaimMissions, limits.BuyShop, limits.SellCollectibles = grants.ClaimMissions, grants.BuyShop, grants.SellCollectibles
+	limits.History, limits.DisablePVE = grants.AccountHistory, !grants.PVE
+	if !grants.UseItems {
+		limits.Items = nil
+	}
+	if !grants.PVE && !grants.Ranked {
+		limits.Venues = options.DenyAll[options.Code]()
+		limits.DailyGames, limits.MaxCarry = 0, 0
+	}
+	return playerInfo{Version: Version, Limits: playerLimits{Limits: limits, Venues: limits.Venues.Data()}, UseItems: grants.UseItems}
+}
+
 func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	uid := c.token.UserID
 	tx := db.DB(ctx)
-	p := playerInfo{Version: Version, Limits: playerLimits{Limits: c.token.Limits, Venues: c.token.Limits.Venues.Data()}, UseItems: c.token.UseItems}
+	grants := c.token.Capabilities(c.cfg)
+	p := playerAccess(c.token.Limits, grants)
 	prefs, err := playersettings.Read(tx, uid)
 	if err != nil {
 		return p, err
@@ -86,9 +101,11 @@ func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	if err != nil {
 		return p, err
 	}
-	p.Remaining, err = match.GamesLeft(tx, c.token, c.cfg, p.Today)
-	if err != nil {
-		return p, err
+	if grants.PVE || grants.Ranked {
+		p.Remaining, err = match.GamesLeft(tx, c.token, c.cfg, p.Today)
+		if err != nil {
+			return p, err
+		}
 	}
 	st, err := match.QueryMatchmakingStatus(ctx, uid)
 	if err != nil {

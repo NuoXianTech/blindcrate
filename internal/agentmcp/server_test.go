@@ -223,6 +223,32 @@ func TestOrigin(t *testing.T) {
 	}
 }
 
+func TestAutomationOnlyKey(t *testing.T) {
+	allow := options.AllowAll[options.Code]()
+	token := &agent.Token{UseItems: true, Limits: agent.Limits{DisablePVE: true, ClaimMissions: true, BuyShop: true, History: true, Venues: allow, Items: []uint64{1}, DailyGames: 5, MaxCarry: 30, DailySpend: map[string]int64{"coin": 60}}}
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: allow, ClaimMissions: true}
+	c := caller{token: token, cfg: cfg}
+	grants := token.Capabilities(cfg)
+	if grants.VenueMode != options.None || token.AllowsVenue(cfg, "dock") || grants.PVE || grants.Ranked || grants.BuyShop || !grants.ClaimMissions {
+		t.Fatal(grants)
+	}
+	venues, err := listVenues(t.Context(), c, struct{}{})
+	if err != nil || len(venues.Venues) != 0 {
+		t.Fatal(venues, err)
+	}
+	p := playerAccess(token.Limits, grants)
+	if p.UseItems || p.Limits.History || len(p.Limits.Items) > 0 || p.Limits.Venues.Mode != options.None || p.Limits.DailyGames != 0 || p.Limits.MaxCarry != 0 || p.Limits.BuyShop || !p.Limits.ClaimMissions {
+		t.Fatal(p)
+	}
+	if !token.Limits.BuyShop || token.Limits.Venues.Mode() != options.All || token.Limits.Items[0] != 1 || token.Limits.DailyGames != 5 {
+		t.Fatal("modified saved permissions")
+	}
+	cfg.BuyShop = true
+	if p := playerAccess(token.Limits, token.Capabilities(cfg)); !p.Limits.BuyShop || p.Limits.DailySpend["coin"] != 60 {
+		t.Fatal(p)
+	}
+}
+
 func TestModeFilter(t *testing.T) {
 	allowed, err := options.NewScope(options.Include, []options.Code{"dock", "yard"})
 	if err != nil {

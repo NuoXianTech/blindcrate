@@ -31,6 +31,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
 	"github.com/NuoXianTech/blindcrate/internal/apps/reward"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
@@ -99,8 +100,11 @@ func info(c caller, v venue.VenueView) venueInfo {
 }
 
 func listVenues(ctx context.Context, c caller, _ struct{}) (venueList, error) {
-	views, err := venue.QueryVenues(ctx, c.token.UserID)
 	result := venueList{Venues: []venueInfo{}}
+	if c.token.VenueScope(c.cfg).Mode() == options.None {
+		return result, nil
+	}
+	views, err := venue.QueryVenues(ctx, c.token.UserID)
 	if err != nil {
 		return result, err
 	}

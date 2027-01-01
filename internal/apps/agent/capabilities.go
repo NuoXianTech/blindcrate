@@ -43,9 +43,6 @@ type Capabilities struct {
 
 func (t Token) Capabilities(cfg *settings.AgentSettings) Capabilities {
 	scope := t.VenueScope(cfg)
-	if !cfg.Enabled {
-		scope = options.DenyAll[options.Code]()
-	}
 	hasVenue := scope.Mode() != options.None
 	pve, ranked := hasVenue && t.Allows(cfg, "pve"), hasVenue && t.Allows(cfg, "ranked")
 	// 不返回交集中的编码，避免向调用方披露管理员排除的地图。
