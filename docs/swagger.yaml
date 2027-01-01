@@ -1,6 +1,14 @@
 definitions:
   agent.Limits:
     properties:
+      buy_shop:
+        type: boolean
+      checkin:
+        type: boolean
+      claim_mail:
+        type: boolean
+      claim_missions:
+        type: boolean
       daily_games:
         type: integer
       daily_spend:
@@ -18,10 +26,27 @@ definitions:
         type: array
       max_carry:
         type: integer
+      sell_collectibles:
+        type: boolean
       venues:
         $ref: '#/definitions/options.ScopeData-options_Code'
     required:
     - venues
+    type: object
+  agent.Permissions:
+    properties:
+      limits:
+        $ref: '#/definitions/agent.Limits'
+      name:
+        maxLength: 48
+        type: string
+      ranked:
+        type: boolean
+      use_items:
+        type: boolean
+    required:
+    - limits
+    - name
     type: object
   agent.Token:
     properties:
@@ -37,10 +62,24 @@ definitions:
         $ref: '#/definitions/agent.Limits'
       name:
         type: string
+      paused:
+        type: boolean
       ranked:
         type: boolean
+      revision:
+        type: integer
       use_items:
         type: boolean
+    type: object
+  agent.UpdateRequest:
+    properties:
+      paused:
+        type: boolean
+      permissions:
+        $ref: '#/definitions/agent.Permissions'
+      revision:
+        minimum: 1
+        type: integer
     type: object
   agentapi.Access:
     properties:
@@ -55,13 +94,29 @@ definitions:
     type: object
   agentapi.AccessSettings:
     properties:
+      buy_shop:
+        type: boolean
+      checkin:
+        type: boolean
+      checkin_requires_captcha:
+        type: boolean
+      claim_mail:
+        type: boolean
+      claim_missions:
+        type: boolean
       daily_limit:
         type: integer
       enabled:
         type: boolean
+      mission_requires_captcha:
+        type: boolean
       pve:
         type: boolean
       ranked:
+        type: boolean
+      sell_collectibles:
+        type: boolean
+      shop_requires_captcha:
         type: boolean
       venue_mode:
         $ref: '#/definitions/options.Mode'
@@ -5948,7 +6003,7 @@ paths:
       - admin
   /api/v1/admin/audit-logs:
     get:
-      description: 包含用户和管理员的操作
+      description: 包含用户、智能体和管理员的操作
       parameters:
       - in: query
         maxLength: 64
@@ -5968,6 +6023,7 @@ paths:
       - enum:
         - user
         - admin
+        - agent
         in: query
         name: scope
         type: string
@@ -11066,7 +11122,7 @@ paths:
                 data:
                   $ref: '#/definitions/agentapi.Access'
               type: object
-      summary: 查看智能体接入设置和自己的有效密钥
+      summary: 查看智能体接入设置和自己未过期的密钥（含已暂停）
       tags:
       - agent
     post:
@@ -11110,6 +11166,63 @@ paths:
           schema:
             $ref: '#/definitions/reply.Response'
       summary: 撤销自己的智能体密钥
+      tags:
+      - agent
+    patch:
+      consumes:
+      - application/json
+      description: 传入当前 revision，permissions 与 paused 二选一。提交完整权限不改变暂停状态、密钥及有效期。
+      parameters:
+      - description: 密钥编号
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 权限或状态
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/agent.UpdateRequest'
+      - description: 编辑和恢复时的匹配或排位验证
+        in: header
+        name: X-Captcha-Token
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/reply.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/agent.Token'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/reply.Response'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/reply.Response'
+      summary: 修改自己的密钥权限或暂停、恢复密钥
       tags:
       - agent
   /api/v1/agent-tokens/skill:

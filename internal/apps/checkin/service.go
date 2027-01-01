@@ -213,6 +213,11 @@ type CheckinResult struct {
 // 签到记录的主键防止同一天重复签到, 发放的幂等键再兜底一次; 并发签到时只有一个能写入记录。
 // 奖励中已下架或已删除的物品按回收价折成货币; 货币已停用时返回 RewardUnavailable, 今天之后仍可以再签。
 func Checkin(ctx context.Context, userID uint64) (*CheckinResult, error) {
+	return CheckinGuarded(ctx, userID, nil)
+}
+
+// CheckinGuarded 在发放奖励的事务内复核调用方权限。
+func CheckinGuarded(ctx context.Context, userID uint64, guard func(*gorm.DB) error) (*CheckinResult, error) {
 	cfg, err := Settings.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -227,6 +232,11 @@ func Checkin(ctx context.Context, userID uint64) (*CheckinResult, error) {
 	now := time.Now()
 	today, yesterday := periods(now)
 	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		// 同一用户的签到串行执行, 避免跨零点的两次请求都读不到对方的记录而断开连续天数
 		if err := db.Lock(tx, fmt.Sprintf("checkin:%d", userID)); err != nil {
 			return err

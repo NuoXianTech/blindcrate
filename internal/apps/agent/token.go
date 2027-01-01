@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
@@ -45,6 +46,8 @@ const Disabled = "智能体接入未开启"
 const InvalidToken = "智能体密钥无效或已过期"
 
 type Token struct {
+	Paused     bool       `gorm:"not null;default:false" json:"paused"`
+	Revision   int64      `gorm:"not null;default:1" json:"revision"`
 	Limits     Limits     `gorm:"type:jsonb;serializer:json;not null" json:"limits"`
 	ID         uint64     `gorm:"primaryKey" json:"id"`
 	UserID     uint64     `gorm:"not null;index:idx_agent_tokens_user" json:"-"`
@@ -61,7 +64,7 @@ type Token struct {
 func (Token) TableName() string { return "agent_tokens" }
 
 func (t Token) Allows(cfg *settings.AgentSettings, mode string) bool {
-	return AllowsMode(cfg, mode) && (mode != "ranked" || t.Ranked) && (mode != "pve" || !t.Limits.DisablePVE)
+	return !t.Paused && AllowsMode(cfg, mode) && (mode != "ranked" || t.Ranked) && (mode != "pve" || !t.Limits.DisablePVE)
 }
 
 func AllowsMode(cfg *settings.AgentSettings, mode string) bool {
@@ -109,42 +112,52 @@ func newSecret() (string, []byte) {
 	return raw, hash[:]
 }
 
-func Issue(tx *gorm.DB, t *Token) (string, error) {
+func (t *Token) validate(q *gorm.DB) error {
 	t.Name = strings.TrimSpace(t.Name)
-	if t.Name == "" || !t.Limits.valid() || t.Limits.DisablePVE && !t.Ranked || !t.UseItems && len(t.Limits.Items) > 0 {
-		return "", fault.Invalid(fault.InvalidParams)
+	if t.Name == "" || !t.Limits.valid() || !t.UseItems && len(t.Limits.Items) > 0 {
+		return fault.Invalid(fault.InvalidParams)
 	}
+	cfg, err := settings.Agent.Load(q)
+	if err != nil {
+		return err
+	}
+	if !cfg.Enabled {
+		return fault.Forbidden(Disabled)
+	}
+	if t.Ranked && !cfg.Ranked {
+		return fault.Forbidden("未开放智能体排位")
+	}
+	if err := t.Limits.validateAutomation(cfg, t.Ranked); err != nil {
+		return err
+	}
+	if err := t.Limits.validateVenues(q, cfg); err != nil {
+		return err
+	}
+	currencies := make([]options.Code, 0, len(t.Limits.DailySpend))
+	for code := range t.Limits.DailySpend {
+		currencies = append(currencies, options.Code(code))
+	}
+	if err := validateSelection(q, "currency", currencies); err != nil {
+		return err
+	}
+	items := make([]options.ID, len(t.Limits.Items))
+	for i, id := range t.Limits.Items {
+		items[i] = options.ID(id)
+	}
+	if err := validateSelection(q, "match_item", items); err != nil {
+		return err
+	}
+	return nil
+}
+
+func Issue(tx *gorm.DB, t *Token) (string, error) {
 	raw, hash := newSecret()
 	t.TokenHash = hash
 	err := tx.Transaction(func(q *gorm.DB) error {
 		if err := db.Lock(q, fmt.Sprintf("agent_keys:%d", t.UserID)); err != nil {
 			return err
 		}
-		cfg, err := settings.Agent.Load(q)
-		if err != nil {
-			return err
-		}
-		if !cfg.Enabled {
-			return fault.Forbidden(Disabled)
-		}
-		if t.Ranked && !cfg.Ranked {
-			return fault.Forbidden("未开放智能体排位")
-		}
-		if err := t.Limits.validateVenues(q, cfg); err != nil {
-			return err
-		}
-		currencies := make([]options.Code, 0, len(t.Limits.DailySpend))
-		for code := range t.Limits.DailySpend {
-			currencies = append(currencies, options.Code(code))
-		}
-		if err := validateSelection(q, "currency", currencies); err != nil {
-			return err
-		}
-		items := make([]options.ID, len(t.Limits.Items))
-		for i, id := range t.Limits.Items {
-			items[i] = options.ID(id)
-		}
-		if err := validateSelection(q, "match_item", items); err != nil {
+		if err := t.validate(q); err != nil {
 			return err
 		}
 		if err := q.Where("user_id = ? AND expires_at <= ?", t.UserID, time.Now()).Delete(&Token{}).Error; err != nil {
@@ -167,13 +180,13 @@ func Issue(tx *gorm.DB, t *Token) (string, error) {
 
 // Active 重新检查密钥和账号，排队和长轮询期间也可能被撤销或封禁。
 func Active(tx *gorm.DB, id, userID uint64) (*Token, error) {
-	return lookup(tx.Where("agent_tokens.id = ? AND agent_tokens.user_id = ?", id, userID))
+	return lookup(tx.Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "agent_tokens"}}).Where("agent_tokens.id = ? AND agent_tokens.user_id = ?", id, userID))
 }
 
 func lookup(q *gorm.DB) (*Token, error) {
 	var t Token
 	err := q.Joins("JOIN users u ON u.id = agent_tokens.user_id").
-		Where("agent_tokens.expires_at > NOW() AND NOT u.is_disabled AND (u.banned_until IS NULL OR u.banned_until <= NOW())").
+		Where("NOT agent_tokens.paused AND agent_tokens.expires_at > NOW() AND NOT u.is_disabled AND (u.banned_until IS NULL OR u.banned_until <= NOW())").
 		Take(&t).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fault.Unauthenticated(InvalidToken)
@@ -200,4 +213,15 @@ func Authenticate(tx *gorm.DB, raw string) (*Token, error) {
 		}
 	}
 	return t, nil
+}
+
+func (l Limits) validateAutomation(cfg *settings.AgentSettings, ranked bool) error {
+	if l.Checkin && !cfg.Checkin || l.ClaimMail && !cfg.ClaimMail ||
+		l.ClaimMissions && !cfg.ClaimMissions || l.BuyShop && !cfg.BuyShop || l.SellCollectibles && !cfg.SellCollectibles {
+		return fault.Forbidden("管理员未开放所选的智能体权限")
+	}
+	if l.DisablePVE && !ranked && !l.Checkin && !l.ClaimMail && !l.ClaimMissions && !l.BuyShop && !l.SellCollectibles {
+		return fault.Invalid("请至少选择一项智能体权限")
+	}
+	return nil
 }

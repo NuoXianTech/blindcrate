@@ -22,7 +22,7 @@
  * SOFTWARE.
  */
 
-// Package audit 记录用户和管理员的操作日志(audit_logs 表)
+// Package audit 记录用户、智能体和管理员的操作日志(audit_logs 表)
 package audit
 
 import (
@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -86,8 +87,16 @@ func Record(c *gin.Context, actorID uint64, scope, action, targetType string, ta
 	}, detail)
 }
 
+// RecordAgent 以玩家为操作人，以密钥 ID 为对象，密钥撤销后仍可追溯。
+// MCP 长轮询结束时请求可能已经取消，单独限制日志写入时间。
+func RecordAgent(ctx context.Context, actorID, tokenID uint64, ip, userAgent, action string, fields map[string]string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	record(ctx, &Log{ActorID: actorID, Scope: ScopeAgent, Action: action, TargetType: "agent_token", TargetID: tokenID, IP: ip, UserAgent: truncate(userAgent, 512)}, fields)
+}
+
 // record 序列化 detail 后写库; 未登记的操作类型照常写入, 只记录警告
-func record(ctx context.Context, log *Log, detail map[string]interface{}) {
+func record[V any](ctx context.Context, log *Log, detail map[string]V) {
 	if !registered(log.Action) {
 		logger.WarnF(ctx, "[Audit] action %s not registered", log.Action)
 	}

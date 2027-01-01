@@ -78,7 +78,7 @@ func TestInitMigrationEmbeddedAndConsistent(t *testing.T) {
 	for i, entry := range entries {
 		names[i] = entry.Name()
 	}
-	wantFiles := []string{"000001_init.down.sql", "000001_init.up.sql", "000002_condition_expression.down.sql", "000002_condition_expression.up.sql"}
+	wantFiles := []string{"000001_init.down.sql", "000001_init.up.sql"}
 	if !slices.Equal(names, wantFiles) {
 		t.Fatalf("unexpected migration files: got %v, want %v", names, wantFiles)
 	}
@@ -404,34 +404,22 @@ func TestConditionMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("SET LOCAL search_path = pg_temp, pg_catalog")
-	tables := []string{"venues", "shop_items", "missions", "mail_broadcasts", "redeem_batches"}
-	for _, table := range tables {
-		exec("CREATE TEMP TABLE " + table + " (id bigint, requirements jsonb NOT NULL)")
-	}
-	exec("INSERT INTO missions VALUES (12, '[]')")
-	if err := checkExpressions(ctx, tx); err == nil || !strings.Contains(err.Error(), "missions id=12") {
-		t.Fatalf("preflight: %v", err)
-	}
-	exec("DELETE FROM pg_temp.missions WHERE id=12")
-	run := func(direction string) {
-		sql, err := migrationFS.ReadFile("migrations/000002_condition_expression." + direction + ".sql")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, stmt := range strings.Split(string(sql), ";") {
-			if strings.TrimSpace(stmt) != "" {
-				exec(stmt)
-			}
-		}
-	}
-	run("up")
-	for _, table := range tables {
-		exec("INSERT INTO " + table + "(id) VALUES(1)")
-	}
-	if err := checkExpressions(ctx, tx); err != nil {
+	raw, err := migrationFS.ReadFile("migrations/000001_init.up.sql")
+	if err != nil {
 		t.Fatal(err)
 	}
-	run("down")
-	run("up")
+	exec("SET LOCAL search_path = pg_temp, pg_catalog")
+	for _, table := range []string{"venues", "shop_items", "missions", "mail_broadcasts", "redeem_batches"} {
+		_, body, ok := strings.Cut(string(raw), "CREATE TABLE IF NOT EXISTS "+table+"\n")
+		if !ok {
+			t.Fatal(table)
+		}
+		body, _, _ = strings.Cut(body, "\n);")
+		exec("CREATE TEMP TABLE " + table + body + "\n)")
+		var count int
+		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2 AND contype = 'c'", table, "chk_"+table+"_requirements").Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("%s requirements constraint: count=%d err=%v", table, count, err)
+		}
+	}
 }

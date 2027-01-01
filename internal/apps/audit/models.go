@@ -26,7 +26,7 @@ package audit
 
 import "time"
 
-// Log 操作日志, 记录用户和管理员的操作, 只在管理后台查看
+// Log 操作日志, 记录用户、智能体和管理员的操作, 只在管理后台查看
 //
 // 联合索引：
 //   - idx_audit_logs_actor_id_created_at (actor_id, created_at)：按操作人查询

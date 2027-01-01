@@ -40,7 +40,12 @@ import (
 
 	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/auction"
+	"github.com/NuoXianTech/blindcrate/internal/apps/audit"
+	"github.com/NuoXianTech/blindcrate/internal/apps/checkin"
+	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mailbox"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
+	"github.com/NuoXianTech/blindcrate/internal/apps/mission"
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/venue"
@@ -83,13 +88,19 @@ func TestForwarded(t *testing.T) {
 func TestMCPTools(t *testing.T) {
 	s := newServer()
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	var recorded []string
+	var fields map[string]string
+	log := func(_ context.Context, action string, detail map[string]string) {
+		recorded = append(recorded, action)
+		fields = detail
+	}
 	call := func(body string) string {
 		r := httptest.NewRequest("POST", "https://game.example/mcp", strings.NewReader(body))
 		r.Header.Set("Accept", "application/json, text/event-stream")
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("MCP-Protocol-Version", "2025-11-25")
 		w := httptest.NewRecorder()
-		user := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true}}
+		user := caller{token: &agent.Token{}, cfg: &settings.AgentSettings{Enabled: true}, log: log}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, user)))
 		if w.Code != 200 {
 			t.Fatalf("%d: %s", w.Code, w.Body.String())
@@ -104,24 +115,84 @@ func TestMCPTools(t *testing.T) {
 		Result mcp.ListToolsResult `json:"result"`
 	}
 	raw := call(`{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}`)
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 14 {
+	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Result.Tools) != 27 {
 		t.Fatal(err, raw)
 	}
+	registered := map[string]bool{}
+	for _, a := range audit.Actions() {
+		registered[a.Code] = true
+	}
 	for _, tool := range list.Result.Tools {
+		if !registered["mcp."+tool.Name] {
+			t.Errorf("missing audit action for %s", tool.Name)
+		}
+		if strings.Contains(tool.Name, "settings") {
+			t.Errorf("unexpected settings tool %s", tool.Name)
+		}
 		if tool.Name == "get_player" {
 			output, err := json.Marshal(tool.OutputSchema)
+			if !strings.Contains(string(output), "keep_one_collectible") || !strings.Contains(string(output), "game_settings_version") {
+				t.Fatal(string(output))
+			}
 			if err != nil || !strings.Contains(string(output), `"venues"`) || !strings.Contains(string(output), `"mode"`) || !strings.Contains(string(output), `"values"`) {
 				t.Fatalf("missing map policy: %s", output)
 			}
 		}
 		schema, _ := json.Marshal(tool.InputSchema)
+		if strings.Contains(string(schema), "keep_one_collectible") {
+			t.Errorf("%s exposes player protection as input", tool.Name)
+		}
+		if tool.Name == "sell_collectibles" && (!strings.Contains(string(schema), "game_settings_version") || !strings.Contains(string(schema), "fee_rate")) {
+			t.Fatal(string(schema))
+		}
 		if tool.OutputSchema == nil || needsTicket(tool.Name) && !strings.Contains(string(schema), "request_id") {
 			t.Fatalf("%s: %s", tool.Name, schema)
 		}
 	}
+	if len(recorded) != 0 {
+		t.Fatal("protocol discovery recorded as a tool")
+	}
+	capabilities := call(`{"id":4,"jsonrpc":"2.0","method":"tools/call","params":{"name":"get_capabilities","arguments":{}}}`)
+	if !strings.Contains(capabilities, `"ranked":false`) || len(recorded) != 1 || recorded[0] != "mcp.get_capabilities" || fields["result"] != "success" {
+		t.Fatal(capabilities, recorded, fields)
+	}
 	reply := call(`{"id":2,"jsonrpc":"2.0","method":"tools/call","params":{"name":"start_match","arguments":{"request_id":"abc","venue":"dock","mode":"ranked"}}}`)
 	if !strings.Contains(reply, "未授权") || !strings.Contains(reply, `"isError":true`) || !strings.Contains(reply, `"code":"FORBIDDEN"`) {
 		t.Fatal(reply)
+	}
+	if len(recorded) != 2 || recorded[1] != "mcp.start_match" || fields["result"] != "failed" || fields["error_code"] != "FORBIDDEN" || fields["request_id"] != "abc" || fields["venue"] != "dock" {
+		t.Fatal(recorded, fields)
+	}
+	for _, name := range []string{"list_collectibles", "sell_collectibles", "list_shop", "buy_shop_item", "list_missions", "claim_mission", "claim_all_missions", "get_checkin", "checkin", "list_mail_rewards", "claim_mail", "claim_all_mail"} {
+		args := "{}"
+		if name == "sell_collectibles" {
+			args = `{"request_id":"sell_1","game_settings_version":0,"fee_rate":200,"items":[{"item_id":1,"quantity":1,"sell_price":10,"sell_currency":"coin"}]}`
+		}
+		if name == "buy_shop_item" {
+			args = `{"request_id":"buy_1","code":"daily","version":"2026-01-01T00:00:00Z","unit_price":[],"quantity":1}`
+		}
+		if name == "claim_mail" {
+			args = `{"mail_id":1}`
+		}
+		if name == "claim_mission" {
+			args = `{"code":"daily_1"}`
+		}
+		reply := call(`{"id":5,"jsonrpc":"2.0","method":"tools/call","params":{"name":"` + name + `","arguments":` + args + `}}`)
+		if !strings.Contains(reply, "FORBIDDEN") || recorded[len(recorded)-1] != "mcp."+name || fields["result"] != "failed" || name == "claim_mission" && fields["mission_code"] != "daily_1" {
+			t.Fatal(reply, fields)
+		}
+	}
+}
+
+func TestAuditFieldAllowlist(t *testing.T) {
+	secret := "bc_" + strings.Repeat("A", 43)
+	fields := gameAudit(bidInput{ticket: ticket{RequestID: secret}, Round: 3, Amount: 5600}, game{MatchID: "public_id", Status: "playing", Reason: secret})
+	if len(fields) != 4 || fields["match_id"] != "public_id" || fields["amount"] != "5600" || fields["round"] != "3" || fields["match_status"] != "playing" {
+		t.Fatal(fields)
+	}
+	fields = gameAudit(itemInput{ticket: ticket{RequestID: "game-1"}, ItemID: 9007199254740993, Round: 1}, game{})
+	if fields["item_id"] != "9007199254740993" || fields["request_id"] != "game-1" {
+		t.Fatal(fields)
 	}
 }
 
@@ -154,6 +225,32 @@ func TestOrigin(t *testing.T) {
 	r.Header.Add("Origin", "null")
 	if validOrigin(r, false) {
 		t.Fatal("ambiguous origin")
+	}
+}
+
+func TestAutomationOnlyKey(t *testing.T) {
+	allow := options.AllowAll[options.Code]()
+	token := &agent.Token{UseItems: true, Limits: agent.Limits{DisablePVE: true, ClaimMissions: true, BuyShop: true, History: true, Venues: allow, Items: []uint64{1}, DailyGames: 5, MaxCarry: 30, DailySpend: map[string]int64{"coin": 60}}}
+	cfg := &settings.AgentSettings{Enabled: true, PVE: true, Ranked: true, Venues: allow, ClaimMissions: true}
+	c := caller{token: token, cfg: cfg}
+	grants := token.Capabilities(cfg)
+	if grants.VenueMode != options.None || token.AllowsVenue(cfg, "dock") || grants.PVE || grants.Ranked || grants.BuyShop || !grants.ClaimMissions {
+		t.Fatal(grants)
+	}
+	venues, err := listVenues(t.Context(), c, struct{}{})
+	if err != nil || len(venues.Venues) != 0 {
+		t.Fatal(venues, err)
+	}
+	p := playerAccess(token.Limits, grants)
+	if p.UseItems || p.Limits.History || len(p.Limits.Items) > 0 || p.Limits.Venues.Mode != options.None || p.Limits.DailyGames != 0 || p.Limits.MaxCarry != 0 || p.Limits.BuyShop || !p.Limits.ClaimMissions {
+		t.Fatal(p)
+	}
+	if !token.Limits.BuyShop || token.Limits.Venues.Mode() != options.All || token.Limits.Items[0] != 1 || token.Limits.DailyGames != 5 {
+		t.Fatal("modified saved permissions")
+	}
+	cfg.BuyShop = true
+	if p := playerAccess(token.Limits, token.Capabilities(cfg)); !p.Limits.BuyShop || p.Limits.DailySpend["coin"] != 60 {
+		t.Fatal(p)
 	}
 }
 
@@ -197,7 +294,7 @@ func TestDiscovery(t *testing.T) {
 		t.Fatal(got)
 	}
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 14 {
+	if err != nil || len(tools.Tools) != 27 {
 		t.Fatal(tools, err)
 	}
 	files, err := session.ListResources(t.Context(), nil)
@@ -299,5 +396,99 @@ func TestHistoryVenueSQL(t *testing.T) {
 		if stmt.SQL.String() != `SELECT * FROM "matches"`+tc.where || len(stmt.Vars) != len(tc.values) {
 			t.Fatalf("%s: %s %v", tc.mode, stmt.SQL.String(), stmt.Vars)
 		}
+	}
+}
+
+func TestAutomationBlockers(t *testing.T) {
+	for _, tc := range []struct {
+		err               error
+		code, next, field string
+	}{
+		{fault.Forbidden(manualMission), "CAPTCHA_REQUIRED", "handoff", "claim_blocked"},
+		{fault.Forbidden(manualShop), "CAPTCHA_REQUIRED", "handoff", "purchase_blocked"},
+		{fault.Conflict(match.AgentPurchaseInMatch), "MATCH_IN_PROGRESS", "wait_for_match_end", "purchase_blocked"},
+	} {
+		blocked := blockedBy(tc.err)
+		if blocked.Code != tc.code || blocked.Next != tc.next || blocked.Retryable || *blocked != failureOf(tc.err) {
+			t.Fatal(blocked)
+		}
+		var data, clear any
+		if tc.field == "claim_blocked" {
+			data, clear = missionList{ClaimBlocked: blocked, Claimable: 1}, missionList{}
+		} else {
+			data, clear = catalog{PurchaseBlocked: blocked}, catalog{}
+		}
+		raw, err := json.Marshal(data)
+		if err != nil || !strings.Contains(string(raw), tc.field) || !strings.Contains(string(raw), tc.code) {
+			t.Fatal(string(raw), err)
+		}
+		raw, err = json.Marshal(clear)
+		if err != nil || strings.Contains(string(raw), tc.field) {
+			t.Fatal(string(raw), err)
+		}
+	}
+}
+
+func TestDailyTools(t *testing.T) {
+	c := caller{token: &agent.Token{Limits: agent.Limits{Checkin: true, ClaimMail: true, DisablePVE: true}}, cfg: &settings.AgentSettings{Enabled: true, Checkin: true, ClaimMail: true}}
+	if c.allowCheckin() != nil || c.allowMail() != nil {
+		t.Fatal("daily permissions require no play access")
+	}
+	if _, err := claimMail(t.Context(), c, mailInput{}); fault.KindOf(err) != fault.KindInvalid {
+		t.Fatal(err)
+	}
+	if _, err := listMailRewards(t.Context(), c, mailPage{AfterID: ^uint64(0)}); fault.KindOf(err) != fault.KindInvalid {
+		t.Fatal(err)
+	}
+	if f := failureOf(fault.Forbidden(manualCheckin)); f.Code != "CAPTCHA_REQUIRED" || f.Next != "handoff" || f.Retryable {
+		t.Fatal(f)
+	}
+	if f := failureOf(fault.Conflict(checkin.AlreadyCheckedIn)); f.Next != "get_checkin" || f.Retryable {
+		t.Fatal(f)
+	}
+	if f := failureOf(fault.Conflict(mailbox.AlreadyClaimed)); f.Next != "list_mail_rewards" || f.Retryable {
+		t.Fatal(f)
+	}
+	if fields := checkinAudit(struct{}{}, &checkin.CheckinResult{Day: 2, Streak: 9}); fields["checkin_day"] != "2" || fields["streak"] != "9" {
+		t.Fatal(fields)
+	}
+	if fields := mailAudit(mailInput{ID: 15}, nil); len(fields) != 1 || fields["mail_id"] != "15" {
+		t.Fatal(fields)
+	}
+	if fields := allMailAudit(struct{}{}, &mailbox.ClaimResult{Claimed: 2, Skipped: 1}); fields["mails_claimed"] != "2" || fields["mails_skipped"] != "1" {
+		t.Fatal(fields)
+	}
+}
+
+func TestMissionTools(t *testing.T) {
+	c := caller{token: &agent.Token{Limits: agent.Limits{ClaimMissions: true, DisablePVE: true}}, cfg: &settings.AgentSettings{Enabled: true, ClaimMissions: true}}
+	if err := c.allowMissions(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claimMission(t.Context(), c, missionInput{Code: "bad code"}); fault.KindOf(err) != fault.KindInvalid {
+		t.Fatal(err)
+	}
+	single := missionAudit(missionInput{Code: "daily_1"}, &mission.ClaimResult{})
+	if single["mission_code"] != "daily_1" || single["claimed_count"] != "1" {
+		t.Fatal(single)
+	}
+	if fields := missionAudit(missionInput{Code: "bc_secret"}, nil); len(fields) != 0 {
+		t.Fatal(fields)
+	}
+	if fields := allMissionsAudit(struct{}{}, &mission.ClaimAllResult{ClaimedCount: 3}); fields["claimed_count"] != "3" {
+		t.Fatal(fields)
+	}
+	if f := failureOf(fault.Conflict(mission.AlreadyClaimed)); f.Next != "list_missions" || f.Retryable {
+		t.Fatal(f)
+	}
+	if f := failureOf(fault.Forbidden(manualMission)); f.Next != "handoff" || f.Retryable {
+		t.Fatal(f)
+	}
+}
+
+func TestOldSaleGrantDoesNotExpand(t *testing.T) {
+	var limits agent.Limits
+	if err := json.Unmarshal([]byte(`{"sell_duplicates":true,"venues":{"mode":"all"}}`), &limits); err != nil || limits.SellCollectibles {
+		t.Fatal(limits, err)
 	}
 }

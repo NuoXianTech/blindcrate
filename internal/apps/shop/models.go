@@ -83,6 +83,7 @@ func (i *Item) OnShelf(now time.Time) bool {
 
 // Order 订单, 记录下单时的商品名称、价格和商品, 之后修改商品不影响已有订单
 type Order struct {
+	AgentTokenID   uint64        `gorm:"not null;default:0;index:idx_shop_orders_agent_day,priority:1" json:"-"`
 	ID             uint64        `gorm:"primaryKey;index:idx_shop_orders_user_id,priority:2" json:"id"`
 	UserID         uint64        `gorm:"not null;index:idx_shop_orders_user_id,priority:1;index:uniq_shop_orders_idempotency_key,unique,priority:1" json:"user_id"`
 	IdempotencyKey string        `gorm:"size:64;not null;index:uniq_shop_orders_idempotency_key,unique,priority:2" json:"-"` // 同一用户内唯一
@@ -95,7 +96,7 @@ type Order struct {
 	Status         string        `gorm:"size:16;not null;default:'paid'" json:"status"`                        // paid 或 refunded
 	RefundedAt     *time.Time    `json:"refunded_at"`
 	RefundedBy     uint64        `gorm:"not null;default:0" json:"refunded_by"` // 退款的管理员, 没有退款时为 0
-	CreatedAt      time.Time     `gorm:"not null;default:now();autoCreateTime" json:"created_at"`
+	CreatedAt      time.Time     `gorm:"not null;default:now();autoCreateTime;index:idx_shop_orders_agent_day,priority:2" json:"created_at"`
 }
 
 // TableName 自定义表名

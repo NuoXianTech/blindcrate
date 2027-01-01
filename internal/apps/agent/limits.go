@@ -34,13 +34,18 @@ import (
 
 // 地图授权必须显式指定。设置每日预算后只允许消耗明确列出的货币。
 type Limits struct {
-	DisablePVE bool                        `json:"disable_pve"`
-	DailyGames int64                       `json:"daily_games"`
-	MaxCarry   int64                       `json:"max_carry"`
-	DailySpend map[string]int64            `json:"daily_spend,omitempty"`
-	Venues     options.Scope[options.Code] `json:"venues" binding:"required"`
-	Items      []uint64                    `json:"items,omitempty"`
-	History    bool                        `json:"history"`
+	ClaimMissions    bool                        `json:"claim_missions"`
+	Checkin          bool                        `json:"checkin"`
+	ClaimMail        bool                        `json:"claim_mail"`
+	BuyShop          bool                        `json:"buy_shop"`
+	SellCollectibles bool                        `json:"sell_collectibles"`
+	DisablePVE       bool                        `json:"disable_pve"`
+	DailyGames       int64                       `json:"daily_games"`
+	MaxCarry         int64                       `json:"max_carry"`
+	DailySpend       map[string]int64            `json:"daily_spend,omitempty"`
+	Venues           options.Scope[options.Code] `json:"venues" binding:"required"`
+	Items            []uint64                    `json:"items,omitempty"`
+	History          bool                        `json:"history"`
 }
 
 func (l Limits) valid() bool {
@@ -63,15 +68,22 @@ func (l Limits) valid() bool {
 	return true
 }
 
+func (t Token) allowsPlay(cfg *settings.AgentSettings) bool {
+	return t.Allows(cfg, "pve") || t.Allows(cfg, "ranked")
+}
+
 func (t Token) AllowsVenue(cfg *settings.AgentSettings, code string) bool {
-	return AllowsVenue(cfg, code) && t.Limits.Venues.Allows(options.Code(code))
+	return t.allowsPlay(cfg) && AllowsVenue(cfg, code) && t.Limits.Venues.Allows(options.Code(code))
 }
 
 // VenueScope 用于批量查询，单次鉴权直接检查两层，避免重复构造交集。
 func (t Token) VenueScope(cfg *settings.AgentSettings) options.Scope[options.Code] {
+	if !t.allowsPlay(cfg) {
+		return options.DenyAll[options.Code]()
+	}
 	return cfg.Venues.Intersect(t.Limits.Venues)
 }
 
 func (t Token) AllowsItem(id uint64) bool {
-	return t.UseItems && (len(t.Limits.Items) == 0 || slices.Contains(t.Limits.Items, id))
+	return !t.Paused && t.UseItems && (len(t.Limits.Items) == 0 || slices.Contains(t.Limits.Items, id))
 }

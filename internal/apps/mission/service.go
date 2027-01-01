@@ -121,6 +121,8 @@ func init() {
 // codePattern 任务代码, 小写字母、数字和下划线
 var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+func ValidCode(code string) bool { return codePattern.MatchString(code) }
+
 // Cycle 一种任务周期
 type Cycle struct {
 	Code  string `json:"code"`
@@ -141,7 +143,7 @@ func ValidCycle(cycle string) bool {
 //
 // 配置不合法时返回 fault.KindInvalid 错误; 其他错误为查库失败等内部错误。名称等文本字段需要调用方先去掉首尾空白。
 func Validate(tx *gorm.DB, m *Mission) error {
-	if !codePattern.MatchString(m.Code) {
+	if !ValidCode(m.Code) {
 		return fault.Invalid(CodeInvalid)
 	}
 	if n := utf8.RuneCountInString(m.Name); n < 1 || n > maxNameLength {
@@ -397,8 +399,18 @@ type ClaimResult struct {
 // 领取记录的主键防止同一周期重复领取, 发放的幂等键再兜底一次; 不对配置表加共享锁, 避免跨日刷新时触发 MultiXact 争用。
 // 奖励中已下架或已删除的物品按回收价折成货币; 货币已停用时返回 RewardUnavailable, 可以之后再领取。
 func Claim(ctx context.Context, userID uint64, code string) (*ClaimResult, error) {
+	return ClaimGuarded(ctx, userID, code, nil)
+}
+
+// ClaimGuarded 在发奖事务内复查调用方的额外授权。
+func ClaimGuarded(ctx context.Context, userID uint64, code string, guard func(*gorm.DB) error) (*ClaimResult, error) {
 	var delivery *reward.Delivery
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		m, ok, err := cachedEnabledMissionByCode(tx, code)
 		if err != nil {
 			return err
@@ -463,10 +475,20 @@ type ClaimAllResult struct {
 // 单个任务奖励暂时无法发放时通过及时释放的保存点跳过该任务继续领取其余任务; 若全部可领任务都无法发放则返回对应错误。
 // 事务内一次预处理全部奖励并按统一顺序锁齐用户背包与余额行, 提交后合并推送与名称查询。
 func ClaimAll(ctx context.Context, userID uint64) (*ClaimAllResult, error) {
+	return ClaimAllGuarded(ctx, userID, nil)
+}
+
+// ClaimAllGuarded 在发奖事务内复查调用方的额外授权。
+func ClaimAllGuarded(ctx context.Context, userID uint64, guard func(*gorm.DB) error) (*ClaimAllResult, error) {
 	now := time.Now()
 	var batch *reward.BatchDelivery
 
 	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		missions, err := cachedEnabledMissions(tx)
 		if err != nil {
 			return err

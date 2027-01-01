@@ -34,6 +34,7 @@ import (
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/match"
 	"github.com/NuoXianTech/blindcrate/internal/apps/options"
+	"github.com/NuoXianTech/blindcrate/internal/apps/playersettings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/ranked"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/db"
@@ -46,21 +47,44 @@ type playerLimits struct {
 }
 
 type playerInfo struct {
-	Limits    playerLimits         `json:"limits"`
-	Version   string               `json:"server_version"`
-	UseItems  bool                 `json:"use_items"`
-	Balances  []wallet.BalanceItem `json:"balances"`
-	Rating    int32                `json:"rating"`
-	Tier      string               `json:"tier,omitempty"`
-	Today     int64                `json:"today"`
-	Remaining int64                `json:"games_left"`
-	Busy      bool                 `json:"busy"`
+	KeepOneCollectible  bool                 `json:"keep_one_collectible" jsonschema:"玩家的收藏保护开关，仅玩家可修改。开启时每种藏品至少保留一件"`
+	GameSettingsVersion int64                `json:"game_settings_version"`
+	Limits              playerLimits         `json:"limits"`
+	Version             string               `json:"server_version"`
+	UseItems            bool                 `json:"use_items"`
+	Balances            []wallet.BalanceItem `json:"balances"`
+	Rating              int32                `json:"rating"`
+	Tier                string               `json:"tier,omitempty"`
+	Today               int64                `json:"today"`
+	Remaining           int64                `json:"games_left"`
+	Busy                bool                 `json:"busy"`
+}
+
+// 只展示生效的权限。地图保留密钥自己的范围，不公开管理员排除的地图编码。
+func playerAccess(limits agent.Limits, grants agent.Capabilities) playerInfo {
+	limits.Checkin, limits.ClaimMail = grants.Checkin, grants.ClaimMail
+	limits.ClaimMissions, limits.BuyShop, limits.SellCollectibles = grants.ClaimMissions, grants.BuyShop, grants.SellCollectibles
+	limits.History, limits.DisablePVE = grants.AccountHistory, !grants.PVE
+	if !grants.UseItems {
+		limits.Items = nil
+	}
+	if !grants.PVE && !grants.Ranked {
+		limits.Venues = options.DenyAll[options.Code]()
+		limits.DailyGames, limits.MaxCarry = 0, 0
+	}
+	return playerInfo{Version: Version, Limits: playerLimits{Limits: limits, Venues: limits.Venues.Data()}, UseItems: grants.UseItems}
 }
 
 func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	uid := c.token.UserID
 	tx := db.DB(ctx)
-	p := playerInfo{Version: Version, Limits: playerLimits{Limits: c.token.Limits, Venues: c.token.Limits.Venues.Data()}, UseItems: c.token.UseItems}
+	grants := c.token.Capabilities(c.cfg)
+	p := playerAccess(c.token.Limits, grants)
+	prefs, err := playersettings.Read(tx, uid)
+	if err != nil {
+		return p, err
+	}
+	p.KeepOneCollectible, p.GameSettingsVersion = prefs.KeepOneCollectible, prefs.Version
 	balances, err := wallet.QueryBalances(ctx, uid, false)
 	if err != nil {
 		return p, err
@@ -78,9 +102,11 @@ func getPlayer(ctx context.Context, c caller, _ struct{}) (playerInfo, error) {
 	if err != nil {
 		return p, err
 	}
-	p.Remaining, err = match.GamesLeft(tx, c.token, c.cfg, p.Today)
-	if err != nil {
-		return p, err
+	if grants.PVE || grants.Ranked {
+		p.Remaining, err = match.GamesLeft(tx, c.token, c.cfg, p.Today)
+		if err != nil {
+			return p, err
+		}
 	}
 	st, err := match.QueryMatchmakingStatus(ctx, uid)
 	if err != nil {

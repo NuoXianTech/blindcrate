@@ -39,6 +39,7 @@ import (
 
 // ItemView 玩家看到的商品
 type ItemView struct {
+	UpdatedAt     time.Time      `json:"-" swaggerignore:"true"`
 	Code          string         `json:"code"`
 	Name          string         `json:"name"`
 	Description   string         `json:"description"`
@@ -127,6 +128,7 @@ func QueryItems(ctx context.Context, userID uint64) ([]ItemView, error) {
 			})
 		}
 		views[i] = ItemView{
+			UpdatedAt:     it.UpdatedAt,
 			Code:          it.Code,
 			Name:          it.Name,
 			Description:   it.Description,

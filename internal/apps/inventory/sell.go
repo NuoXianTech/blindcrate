@@ -33,13 +33,16 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/NuoXianTech/blindcrate/internal/apps/agent"
 	"github.com/NuoXianTech/blindcrate/internal/apps/fault"
 	"github.com/NuoXianTech/blindcrate/internal/apps/item"
 	"github.com/NuoXianTech/blindcrate/internal/apps/playersettings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/settings"
 	"github.com/NuoXianTech/blindcrate/internal/apps/wallet"
 	"github.com/NuoXianTech/blindcrate/internal/db"
+	"github.com/gin-gonic/gin/binding"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // SellIncome 出售单在一种货币上的入账, 实际到账为 Amount - Fee
@@ -67,11 +70,26 @@ type SellOrderDetail struct {
 // 请求带上手续费率时与当前不一致返回 SellFeeRateChanged。
 // 幂等键在同一用户内只生效一次, 重复提交返回原出售单且 replayed 为 true, 内容不同时返回 IdempotencyConflict。
 func doSellItems(ctx context.Context, userID uint64, req *SellItemsRequest) (*SellOrderDetail, bool, error) {
-	economySettings, err := settings.Economy.Get(ctx)
-	if err != nil {
-		return nil, false, err
+	return sellItems(ctx, userID, 0, req)
+}
+
+// SellCollectibles 仅供已授权的智能体使用。调用方只能提交看到的版本，不能指定收藏保护开关。
+func SellCollectibles(ctx context.Context, userID, tokenID uint64, req *SellItemsRequest) (*SellOrderDetail, bool, error) {
+	if tokenID == 0 || req == nil || req.GameSettingsVersion == nil || req.FeeRate == nil || binding.Validator.ValidateStruct(req) != nil {
+		return nil, false, fault.Invalid(fault.InvalidParams)
 	}
-	feeRate := int32(economySettings.SellFeeRate)
+	return sellItems(ctx, userID, tokenID, req)
+}
+
+func sellItems(ctx context.Context, userID, tokenID uint64, req *SellItemsRequest) (*SellOrderDetail, bool, error) {
+	var feeRate int32
+	if tokenID == 0 {
+		economySettings, err := settings.Economy.Get(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		feeRate = int32(economySettings.SellFeeRate)
+	}
 
 	// 按物品 ID 排序, 同一用户的并发出售按相同顺序锁背包行, 不会互相死锁
 	lines := slices.Clone(req.Items)
@@ -90,16 +108,32 @@ func doSellItems(ctx context.Context, userID uint64, req *SellItemsRequest) (*Se
 		itemTxns   []*Transaction
 		walletTxns []*wallet.Transaction
 	)
-	err = db.DB(ctx).Transaction(func(tx *gorm.DB) error {
+	err := db.DB(ctx).Transaction(func(tx *gorm.DB) error {
 		// 幂等: 同一个 key 的并发请求在咨询锁上排队, 后到的能看到先到的已提交出售单
 		if err := db.Lock(tx, fmt.Sprintf("inventory_sell:%d:%s", userID, req.IdempotencyKey)); err != nil {
 			return err
+		}
+		if tokenID != 0 {
+			token, err := agent.Active(tx, tokenID, userID)
+			if err != nil {
+				return err
+			}
+			cfg, err := settings.Agent.Load(tx)
+			if err != nil {
+				return err
+			}
+			if !token.Capabilities(cfg).SellCollectibles {
+				return fault.Forbidden(SaleDenied)
+			}
 		}
 		var existing SellOrder
 		if err := tx.Where("user_id = ? AND idempotency_key = ?", userID, req.IdempotencyKey).Limit(1).Find(&existing).Error; err != nil {
 			return err
 		}
 		if existing.ID != 0 {
+			if existing.AgentTokenID != tokenID {
+				return fault.Conflict(IdempotencyConflict)
+			}
 			details, err := loadSellOrders(tx, []SellOrder{existing})
 			if err != nil {
 				return err
@@ -121,11 +155,18 @@ func doSellItems(ctx context.Context, userID uint64, req *SellItemsRequest) (*Se
 		if req.GameSettingsVersion != nil && *req.GameSettingsVersion != preferences.Version {
 			return fault.Conflict(playersettings.Changed)
 		}
+		if tokenID != 0 {
+			economy, err := settings.Economy.Load(tx)
+			if err != nil {
+				return err
+			}
+			feeRate = int32(economy.SellFeeRate)
+		}
 		if req.FeeRate != nil && *req.FeeRate != feeRate {
 			return fault.Conflict(SellFeeRateChanged)
 		}
 
-		detail, itemTxns, walletTxns, err = sell(tx, userID, req.IdempotencyKey, feeRate, preferences.KeepOneCollectible, lines)
+		detail, itemTxns, walletTxns, err = sell(tx, userID, tokenID, req.IdempotencyKey, feeRate, preferences.KeepOneCollectible, lines)
 		return err
 	})
 	if err != nil {
@@ -136,22 +177,40 @@ func doSellItems(ctx context.Context, userID uint64, req *SellItemsRequest) (*Se
 	return detail, replayed, nil
 }
 
+func saleItems(tx *gorm.DB, ids []uint64, collectiblesOnly bool) (map[uint64]*item.Item, error) {
+	if !collectiblesOnly {
+		return item.Resolve(tx, ids)
+	}
+	// 直接检查实时类别和售价，防止缓存过期或占位物品绕过藏品授权。
+	var rows []*item.Item
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id IN ? AND category=?", ids, item.CategoryCollectible).Order("id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) != len(ids) {
+		return nil, fault.Forbidden("智能体仅可出售未删除的藏品")
+	}
+	items := make(map[uint64]*item.Item, len(rows))
+	for _, row := range rows {
+		items[row.ID] = row
+	}
+	return items, nil
+}
+
 // sell 创建出售单, 扣除物品后按货币汇总入账, 再按手续费率扣除手续费, lines 需已按物品 ID 排序且不重复
 //
 // 返回出售单以及产生的背包流水和余额流水, 流水用于提交后推送。
-func sell(tx *gorm.DB, userID uint64, idempotencyKey string, feeRate int32, keepOne bool, lines []SellItemsRequestItem) (*SellOrderDetail, []*Transaction, []*wallet.Transaction, error) {
+func sell(tx *gorm.DB, userID, tokenID uint64, idempotencyKey string, feeRate int32, keepOne bool, lines []SellItemsRequestItem) (*SellOrderDetail, []*Transaction, []*wallet.Transaction, error) {
 	ids := make([]uint64, len(lines))
 	for i := range lines {
 		ids[i] = lines[i].ItemID
 	}
 
-	// 无锁读取当前售价并比对客户端看到的售价, 避免高频出售在热门物品行上产生 MultiXact 争用
-	items, err := item.Resolve(tx, ids)
+	items, err := saleItems(tx, ids, tokenID != 0)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 
-	order := &SellOrder{UserID: userID, IdempotencyKey: idempotencyKey, FeeRate: feeRate, KeepOneCollectible: keepOne}
+	order := &SellOrder{UserID: userID, AgentTokenID: tokenID, IdempotencyKey: idempotencyKey, FeeRate: feeRate, KeepOneCollectible: keepOne}
 	if err := tx.Create(order).Error; err != nil {
 		// 咨询锁之外的兜底, 正常不会走到
 		if db.IsUniqueViolation(err) {

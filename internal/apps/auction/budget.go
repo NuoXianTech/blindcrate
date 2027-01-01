@@ -44,6 +44,7 @@ func AgentBudget(tx *gorm.DB, t *agent.Token) (map[string]int64, error) {
 	if len(left) == 0 {
 		return nil, nil
 	}
+	day := match.AgentDay()
 	var rows []struct {
 		Currency  string
 		Spent     int64
@@ -53,13 +54,25 @@ func AgentBudget(tx *gorm.DB, t *agent.Token) (map[string]int64, error) {
 		Select("am.venue->>'bid_currency' AS currency, ap.spent, ap.entry_cost").
 		Joins("JOIN auction_players ap ON ap.match_id=mp.match_id AND ap.user_id=mp.user_id").
 		Joins("JOIN auction_matches am ON am.match_id=mp.match_id").
-		Where("mp.user_id=? AND mp.agent_token_id=? AND mp.created_at>=? AND NOT ap.is_practice", t.UserID, t.ID, match.AgentDay()).Find(&rows).Error
+		Where("mp.user_id=? AND mp.agent_token_id=? AND mp.created_at>=? AND NOT ap.is_practice", t.UserID, t.ID, day).Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
 		left[row.Currency] = max(0, left[row.Currency]-row.Spent)
 		for _, line := range row.EntryCost.Currencies {
+			left[line.Currency] = max(0, left[line.Currency]-line.Amount)
+		}
+	}
+	// 商店按实付总价占用购买当天的预算，已退款订单不计入。
+	var orders []struct {
+		Price reward.Bundle `gorm:"serializer:json"`
+	}
+	if err := tx.Table("shop_orders").Select("price").Where("agent_token_id=? AND user_id=? AND created_at>=? AND status=?", t.ID, t.UserID, day, "paid").Find(&orders).Error; err != nil {
+		return nil, err
+	}
+	for _, order := range orders {
+		for _, line := range order.Price.Currencies {
 			left[line.Currency] = max(0, left[line.Currency]-line.Amount)
 		}
 	}
